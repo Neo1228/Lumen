@@ -21,8 +21,8 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
-    checkbox, dialog_surface, fixed_label, fixed_label_medium, hairline, is_hovered, spacer,
-    switch_control,
+    checkbox, dialog_surface, fixed_label, fixed_label_medium, hairline, is_hovered, line_label,
+    spacer, switch_control,
 };
 use lumen_i18n::Arg;
 
@@ -102,12 +102,7 @@ fn label_row_with(label: &str, optional: bool, height: f32, trailing: Option<El>
         .gap(SPACE_XS)
         .child(fixed_label_medium(label, FS_SMALL, muted(), LINE_H_SMALL));
     if optional {
-        line = line.child(fixed_label(
-            &tr("newws.optional"),
-            FS_SMALL,
-            dim(),
-            LINE_H_SMALL,
-        ));
+        line = line.child(line_label(&tr("newws.optional"), FS_SMALL, dim()));
     }
     line = line.child(spacer());
     if let Some(trailing) = trailing {
@@ -259,12 +254,7 @@ fn run_target_select(state: &State) -> El {
         ICON_MD,
         muted(),
     ))
-    .child(fixed_label(
-        &tr("newws.run_local"),
-        FS_EMPHASIS,
-        fg_text(),
-        LINE_H_BODY,
-    ))
+    .child(line_label(&tr("newws.run_local"), FS_EMPHASIS, fg_text()))
     .child(spacer())
     .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted()))
 }

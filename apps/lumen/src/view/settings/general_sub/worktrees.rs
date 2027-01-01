@@ -14,10 +14,10 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_group_marker, settings_group_marker_desc,
 };
 use crate::view::text::text_width_px;
-use crate::view::theme::{
-    FS_BODY, LINE_H_BODY, RADIUS_MD, SPACE_LG, SPACE_MD, divider, edges, fg_text, muted,
+use crate::view::theme::{FS_BODY, RADIUS_MD, SPACE_LG, SPACE_MD, divider, edges, fg_text, muted};
+use crate::view::widgets::{
+    blank, fixed_label_medium, is_hovered, line_label_medium, switch_control_with,
 };
-use crate::view::widgets::{blank, fixed_label_medium, is_hovered, switch_control_with};
 
 pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let width = cols.content_w;
@@ -84,7 +84,7 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         vec![other],
     ));
     let mut list = col()
-        .size(Size::Fixed(box_w), Size::Fixed(0.0))
+        .size_px(box_w, 0.0)
         .border(divider(), 1.0)
         .radius(RADIUS_MD)
         .clip();
@@ -104,30 +104,23 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
     let add_key = format!("{kp}settings.worktrees.add");
     let add_hover = is_hovered(state, &add_key);
     list = list.child(
-        row()
-            .size(Size::Fixed(inner_w), Size::Fixed(BUTTON_H))
-            .child(
-                crate::view::widgets::press::Pressable::new(add_key, add_label.clone())
-                    .rest(if add_hover {
-                        crate::view::widgets::ghost_hover_fill()
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .build(
-                        row()
-                            .size(Size::Fixed(add_w), Size::Fixed(BUTTON_H))
-                            .radius(RADIUS_MD)
-                            .padding(Edges::xy(SPACE_LG, 0.0))
-                            .align(Align::Center)
-                            .child(fixed_label_medium(
-                                &add_label,
-                                TITLE_FS_PX,
-                                fg_text(),
-                                LINE_H_BODY,
-                            )),
-                        |s: &mut State| s.pick_settings_folder(SettingsField::WorktreeRoot),
-                    ),
-            ),
+        row().size_px(inner_w, BUTTON_H).child(
+            crate::view::widgets::press::Pressable::new(add_key, add_label.clone())
+                .rest(if add_hover {
+                    crate::view::widgets::ghost_hover_fill()
+                } else {
+                    Color::TRANSPARENT
+                })
+                .build(
+                    row()
+                        .size_px(add_w, BUTTON_H)
+                        .radius(RADIUS_MD)
+                        .padding(Edges::xy(SPACE_LG, 0.0))
+                        .align(Align::Center)
+                        .child(line_label_medium(&add_label, TITLE_FS_PX, fg_text())),
+                    |s: &mut State| s.pick_settings_folder(SettingsField::WorktreeRoot),
+                ),
+        ),
     );
     list_h += BUTTON_H;
     let mut extra: Vec<El> = Vec::new();
@@ -138,7 +131,7 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         let add_btn_w = (text_width_px(&add_btn_label, TITLE_FS_PX, true) + 32.0).ceil();
         extra.push(
             row()
-                .size(Size::Fixed(width), Size::Fixed(INPUT_H))
+                .size_px(width, INPUT_H)
                 .gap(SPACE_MD)
                 .child(text_field_sized(
                     state,
@@ -190,7 +183,7 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         ))
         .child(hint_block(&intro_lines, muted(), width))
         .child(blank(8.0))
-        .child(list.size(Size::Fixed(box_w), Size::Fixed(list_h)));
+        .child(list.size_px(box_w, list_h));
     for item in extra {
         block = block.child(blank(8.0)).child(item);
     }

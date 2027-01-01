@@ -8,6 +8,7 @@ use crate::view::theme::{
     TEXT_PAIR_H, cyan, edges, field_edge, green, red, wash, yellow,
 };
 use crate::view::widgets::inline_empty;
+use crate::view::widgets::line_label;
 
 // ---- cleanup ---------------------------------------------------------------------------------
 
@@ -71,12 +72,7 @@ pub(super) fn cleanup_row(
             break;
         }
         used += w;
-        tags = tags.child(fixed_label(
-            &text,
-            FS_SMALL,
-            tone_color(tag.tone),
-            LINE_H_SMALL,
-        ));
+        tags = tags.child(line_label(&text, FS_SMALL, tone_color(tag.tone)));
     }
     let checked = row_view.selected;
     let path = row_view.path.clone();
@@ -119,11 +115,10 @@ pub(super) fn cleanup_row(
                     ))
                     .child(fixed_label(&branch, FS_SMALL, muted(), LINE_H_SMALL))
                     .then_if(row_view.blocked.is_some(), |r| {
-                        r.child(fixed_label(
+                        r.child(line_label(
                             row_view.blocked.as_deref().unwrap_or(""),
                             FS_SMALL,
                             red(),
-                            LINE_H_SMALL,
                         ))
                     })
                     .child(spacer())
@@ -169,11 +164,10 @@ pub(super) fn cleanup_dialog(state: &State, view: &CleanupView, width: f32, heig
                     .align(Align::Center)
                     .gap(SPACE_MD)
                     .child(crate::view::widgets::loading_spinner(ICON_MD, cyan()))
-                    .child(fixed_label(
+                    .child(line_label(
                         &fit_text(&view.progress, FS_BODY, inner - 24.0, false),
                         FS_BODY,
                         fg_body(),
-                        LINE_H_BODY,
                     )),
                 40.0,
             ));
@@ -246,11 +240,10 @@ pub(super) fn cleanup_review_panel(
                     Size::Fixed(24.0),
                 ),
         )
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&meta, FS_SMALL, 220.0, false),
             FS_SMALL,
             dim(),
-            LINE_H_SMALL,
         ))
         .child(spacer())
         .child(fixed_label(&shown, FS_SMALL, muted(), LINE_H_SMALL))
@@ -296,11 +289,10 @@ pub(super) fn cleanup_review_panel(
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_SM)
                 .align(Align::Center)
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(&query_text, FS_SMALL, inner - sort_w - 80.0, false),
                     FS_SMALL,
                     if query_empty { dim() } else { fg_text() },
-                    LINE_H_SMALL,
                 )),
             |s: &mut State| s.cleanup_focus_search(true),
         );
@@ -395,11 +387,10 @@ pub(super) fn cleanup_review_panel(
         .padding(Edges::xy(SPACE_XL, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&summary, FS_SMALL, inner - 300.0, false),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ))
         .child(spacer())
         .child(footer_button(
@@ -475,12 +466,7 @@ pub(super) fn cleanup_pill(state: &State, filter: CleanupFilter, count: usize, a
                 .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(fixed_label_medium(&label, FS_SMALL, text, LINE_H_SMALL))
-                .child(fixed_label(
-                    &count_text,
-                    FS_SMALL,
-                    count_color,
-                    LINE_H_SMALL,
-                )),
+                .child(line_label(&count_text, FS_SMALL, count_color)),
             move |s: &mut State| s.cleanup_set_filter(filter),
         )
 }
@@ -533,14 +519,13 @@ pub(super) fn cleanup_confirm(
         blocks.push((
             row()
                 .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
-                .child(fixed_label(
+                .child(line_label(
                     &tr_args(
                         "cleanup.and_more",
                         &[("n", Arg::Usize(view.selected - view.rows.len()))],
                     ),
                     FS_SMALL,
                     muted(),
-                    LINE_H_SMALL,
                 )),
             16.0,
         ));
@@ -563,11 +548,10 @@ pub(super) fn cleanup_confirm(
             .size(Size::Grow(1.0), Size::Fixed(height))
             .gap(0.0);
         for line in lines {
-            list = list.child(fixed_label(
+            list = list.child(line_label(
                 &fit_text(&line, FS_SMALL, inner, false),
                 FS_SMALL,
                 yellow(),
-                LINE_H_SMALL,
             ));
         }
         blocks.push((list, height));
@@ -618,11 +602,10 @@ pub(super) fn cleanup_done(
     let mut list = col().size(Size::Grow(1.0), Size::Fixed(height)).gap(0.0);
     for line in shown {
         let failed = line.outcome == CleanupOutcome::Failed;
-        list = list.child(fixed_label(
+        list = list.child(line_label(
             &fit_text(&line.text, FS_BODY, inner, false),
             FS_BODY,
             if failed { red() } else { fg_body() },
-            LINE_H_BODY,
         ));
     }
     blocks.push((list, height));

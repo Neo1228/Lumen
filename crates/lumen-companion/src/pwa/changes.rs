@@ -92,16 +92,8 @@ impl FileDiff {
 
 /// Run `git -C dir args`; the exit status and stdout, `Err` when git could not run or hung.
 fn git(dir: &Path, args: &[&str], cap: usize) -> Result<(bool, Vec<u8>, bool), String> {
-    let mut command = proc::git_command();
+    let mut command = proc::git_in(dir, args);
     command
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "core.quotepath=off", "-c", "core.fsmonitor=false"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

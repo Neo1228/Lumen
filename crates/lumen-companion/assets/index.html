@@ -656,10 +656,11 @@ function renderApprovals() {
         button('approve', _t('step.done')) + button('deny', _t('step.cannot'), true));
     }
     const secrets = Array.isArray(item.gets_secrets) ? '<div class="muted">' + esc(_t('approvals.gets_secrets', { names: item.gets_secrets.join(', ') })) + '</div>' : '';
+    const leaves = item.leaves_sandbox ? '<div><b>' + esc(_t('approvals.leaves_sandbox')) + '</b></div>' : '';
     const network = item.needs_network ? '<div class="muted">' + esc(_t('approvals.needs_network')) + '</div>' : '';
     // What this phone cannot be shown whole is approved on the computer.
     if (item.hidden) {
-      return card(title, network + secrets + detail + '<div class="muted">' + esc(_t('approvals.on_computer')) + '</div>', button('deny', _t('approvals.deny'), true));
+      return card(title, leaves + network + secrets + detail + '<div class="muted">' + esc(_t('approvals.on_computer')) + '</div>', button('deny', _t('approvals.deny'), true));
     }
     const end = more ? '' : '<div data-end="' + esc(item.id) + '" aria-hidden="true" style="height:1px"></div>';
     const hint = '<div class="muted" data-hint role="note">' + esc(_t('approvals.read_first')) + '</div>';
@@ -671,7 +672,7 @@ function renderApprovals() {
     const label = !unseen.length ? _t('approvals.approve')
       : _t('approvals.approve_unseen', { name: unseen.map((file) => file.path).join(', ') });
     const approve = '<button data-gated data-approve="' + esc(item.id) + '"' + (unseen.length ? ' data-unseen="1"' : '') + ' disabled>' + esc(label) + '</button>';
-    return card(title, network + secrets + detail + unviewed + more + end + hint, approve + button('deny', _t('approvals.deny'), true));
+    return card(title, leaves + network + secrets + detail + unviewed + more + end + hint, approve + button('deny', _t('approvals.deny'), true));
   }).join('') + closed.map(([id, how]) => answeredHtml(id, how)).join(''));
   for (const end of $('approvals').querySelectorAll('[data-end]')) endSeen.observe(end);
   syncApprove();

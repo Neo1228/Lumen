@@ -2,7 +2,7 @@
 //! finishing or aborting an unfinished merge, rebase, cherry-pick or revert, and the bulk
 //! actions on the selected files.
 
-use super::{Effect, Step, StepKind, git_step, paths_step, strings};
+use super::{Effect, OperationStep, Step, StepKind, git_step, paths_step, strings};
 use std::path::Path;
 use std::time::Duration;
 
@@ -10,48 +10,13 @@ use crate::State;
 use crate::git::scm::{NoticeKind, ScmBusy, ScmNotice};
 use crate::status::StatusMessage;
 use lumen_git::GitError;
-use lumen_git::scm::ScmArea;
 use lumen_git::scm::git_text;
 use lumen_git::scm::history::{BranchEdit, DepthConfirm, ScmView};
+use lumen_git::scm::{ScmArea, ScmEntry};
 use lumen_i18n::tr;
 
-/// The unfinished operation of a repository.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OperationKind {
-    Merge,
-    Rebase,
-    CherryPick,
-    Revert,
-}
-
-impl OperationKind {
-    pub(crate) fn from_label(label: &str) -> Option<Self> {
-        match label {
-            "Merge in progress" => Some(Self::Merge),
-            "Rebase in progress" => Some(Self::Rebase),
-            "Cherry-pick in progress" => Some(Self::CherryPick),
-            "Revert in progress" => Some(Self::Revert),
-            _ => None,
-        }
-    }
-
-    fn verb(self) -> &'static str {
-        match self {
-            Self::Merge => "merge",
-            Self::Rebase => "rebase",
-            Self::CherryPick => "cherry-pick",
-            Self::Revert => "revert",
-        }
-    }
-}
-
-/// What the banner of an unfinished operation does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OperationStep {
-    Continue,
-    Skip,
-    Abort,
-}
+/// Most files a stash is told to leave out; their names go into one command line.
+const MAX_LEFT_OUT: usize = 200;
 
 /// Fast-forward `origin`'s copy of `upstream`'s default branch without touching the
 /// working tree. Refused when the fork has commits of its own on that branch.
@@ -130,7 +95,13 @@ impl State {
         self.scm.notice = Some(ScmNotice { kind, text });
     }
 
-    fn depth_run(&mut self, label: &str, steps: Vec<Step>, done: String, effect: Effect) {
+    pub(super) fn depth_run(
+        &mut self,
+        label: &str,
+        steps: Vec<Step>,
+        done: String,
+        effect: Effect,
+    ) {
         let op = self.scm_op(ScmBusy::Stage, label, steps, &done, effect);
         self.scm_queue(op);
     }
@@ -139,11 +110,26 @@ impl State {
 
     /// Stash the working changes (untracked files included) with the text of the field as name.
     pub fn scm_stash_push(&mut self) {
-        let changes = self.scm.snapshot.as_ref().map_or(0, |s| {
-            s.count(ScmArea::Changes) + s.count(ScmArea::Staged) + s.count(ScmArea::Untracked)
+        let (changes, held) = self.scm.snapshot.as_ref().map_or((0, Vec::new()), |s| {
+            let held = s.held_by_filter.iter().chain(&s.unfiltered);
+            let tracked = |path: &&String| {
+                let untracked = |e: &ScmEntry| e.area == ScmArea::Untracked && e.path == **path;
+                !s.entries.iter().any(untracked)
+            };
+            let changed = |e: &&ScmEntry| match e.area {
+                ScmArea::Changes => !s.unfiltered.contains(&e.path),
+                area => matches!(area, ScmArea::Staged | ScmArea::Untracked),
+            };
+            let held: Vec<String> = held.filter(tracked).cloned().collect();
+            (s.entries.iter().filter(changed).count(), held)
         });
-        if changes == 0 {
-            self.depth_notice(NoticeKind::Info, tr("git.depth.nothing_to_stash"));
+        if changes == 0 || held.len() > MAX_LEFT_OUT {
+            let id = if held.is_empty() {
+                "git.depth.nothing_to_stash"
+            } else {
+                "git.filter.kept"
+            };
+            self.depth_notice(NoticeKind::Info, tr(id));
             return;
         }
         let message = self.scm.filter.text().trim().to_owned();
@@ -156,6 +142,15 @@ impl State {
         ];
         if !message.is_empty() {
             args.extend(["-m", &message]);
+        }
+        // Git takes a stashed file back to what it stored, without what the filter removed.
+        let left_out: Vec<String> = held
+            .iter()
+            .map(|path| format!(":(top,exclude,literal){path}"))
+            .collect();
+        if !left_out.is_empty() {
+            args.extend(["--", ":/"]);
+            args.extend(left_out.iter().map(String::as_str));
         }
         let steps = vec![git_step("Stash", &args)];
         self.scm.filter.set_text("");
@@ -555,7 +550,7 @@ impl State {
             .collect()
     }
 
-    fn scm_head_id(&self) -> Option<String> {
+    pub(super) fn scm_head_id(&self) -> Option<String> {
         self.scm
             .snapshot
             .as_ref()
@@ -643,71 +638,6 @@ impl State {
         self.depth_run("git rebase", steps, done, Effect::None);
     }
 
-    /// The unfinished operation the repository records, if any.
-    pub fn scm_operation(&self) -> Option<OperationKind> {
-        self.scm
-            .snapshot
-            .as_ref()
-            .and_then(|s| s.operation)
-            .and_then(OperationKind::from_label)
-    }
-
-    /// Continue, skip or abort the unfinished operation.
-    pub fn scm_operation_step(&mut self, step: OperationStep) {
-        let Some(kind) = self.scm_operation() else {
-            return;
-        };
-        match step {
-            OperationStep::Abort => {
-                self.scm.depth.confirm = Some(DepthConfirm::AbortOperation);
-            }
-            OperationStep::Skip if kind != OperationKind::Merge => {
-                self.scm.depth.confirm_id = self.scm_head_id();
-                self.scm.depth.confirm = Some(DepthConfirm::SkipCommit);
-            }
-            _ => self.scm_operation_run(step),
-        }
-    }
-
-    fn scm_operation_run(&mut self, step: OperationStep) {
-        self.scm_operation_run_after(step, Vec::new());
-    }
-
-    fn scm_operation_run_after(&mut self, step: OperationStep, mut steps: Vec<Step>) {
-        let Some(kind) = self.scm_operation() else {
-            return;
-        };
-        if step == OperationStep::Continue
-            && self
-                .scm
-                .snapshot
-                .as_ref()
-                .is_some_and(|s| s.count(ScmArea::Conflicts) > 0)
-        {
-            self.depth_notice(NoticeKind::Error, tr("git.depth.resolve_first"));
-            return;
-        }
-        let verb = kind.verb();
-        let args: Vec<&str> = match (kind, step) {
-            (OperationKind::Merge, OperationStep::Continue) => {
-                vec!["-c", "core.editor=true", "commit", "--no-edit"]
-            }
-            (OperationKind::Merge, OperationStep::Skip) => {
-                self.depth_notice(NoticeKind::Info, tr("git.depth.no_skip"));
-                return;
-            }
-            (_, OperationStep::Continue) => vec!["-c", "core.editor=true", verb, "--continue"],
-            (_, OperationStep::Skip) => vec![verb, "--skip"],
-            (_, OperationStep::Abort) => vec![verb, "--abort"],
-        };
-        let done = match step {
-            OperationStep::Abort => tr("git.depth.operation_aborted"),
-            _ => tr("git.depth.operation_continued"),
-        };
-        steps.push(git_step("Operation", &args));
-        self.depth_run("git operation", steps, done, Effect::None);
-    }
-
     // ---- bulk selection --------------------------------------------------------------------
 
     /// The pointer went down with these modifiers (the next row press reads them).
@@ -717,7 +647,7 @@ impl State {
 
     /// A press on a file row: Cmd/Ctrl toggles it in the selection, Shift selects the range from
     /// the last one, a plain press opens its diff.
-    pub fn scm_entry_press(&mut self, entry: &lumen_git::scm::ScmEntry) {
+    pub fn scm_entry_press(&mut self, entry: &ScmEntry) {
         let (shift, cmd) = self
             .scm
             .depth
@@ -868,20 +798,25 @@ impl State {
 
     /// Ask before discarding every selected unstaged file.
     pub fn scm_bulk_request_discard(&mut self) {
-        if self
-            .selected_in(&[ScmArea::Changes, ScmArea::Untracked])
-            .is_empty()
-        {
+        let tracked = self.selected_in(&[ScmArea::Changes]);
+        let mut paths = self.selected_in(&[ScmArea::Untracked]);
+        if let Some(tracked) = self.scm_without_filtered(ScmArea::Changes, tracked) {
+            paths.extend(tracked);
+        }
+        if paths.is_empty() {
             return;
         }
-        let paths = self.selected_in(&[ScmArea::Changes, ScmArea::Untracked]);
         self.scm.depth.confirm_files = self.scm_file_marks(&paths);
         self.scm.confirm = None;
         self.scm.depth.confirm = Some(DepthConfirm::DiscardSelection);
     }
 
     fn scm_bulk_discard_now(&mut self) {
-        let paths = self.selected_in(&[ScmArea::Changes, ScmArea::Untracked]);
+        let tracked = self.selected_in(&[ScmArea::Changes]);
+        let tracked = self.scm_without_filtered(ScmArea::Changes, tracked);
+        let tracked = tracked.unwrap_or_default();
+        let untracked = self.selected_in(&[ScmArea::Untracked]);
+        let paths = [untracked.as_slice(), &tracked].concat();
         let marks = self.scm_file_marks(&paths);
         if marks != self.scm.depth.confirm_files {
             // Written while the question was up: ask again about what is there now.
@@ -890,8 +825,6 @@ impl State {
             self.depth_notice(NoticeKind::Error, tr("git.depth.changed_since_confirm"));
             return;
         }
-        let tracked = self.selected_in(&[ScmArea::Changes]);
-        let untracked = self.selected_in(&[ScmArea::Untracked]);
         let total = tracked.len() + untracked.len();
         let mut steps = Vec::new();
         if !tracked.is_empty() {

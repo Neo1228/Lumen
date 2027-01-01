@@ -7,9 +7,10 @@ use crate::view::field::{FieldLook, query_line};
 use crate::view::theme::{
     ALPHA_EDGE, ALPHA_FAINT, ALPHA_HOVER_STRONG, ALPHA_ROW_HOVER, ALPHA_TINT, CONTROL,
     CONTROL_COMPACT, CONTROL_LARGE, Elevation, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, ICON_LG,
-    ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over,
+    ICON_MD, ICON_SM, RADIUS_LG, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over,
 };
 use crate::view::widgets::menu::MenuItem;
+use crate::view::widgets::{line_label, line_label_medium};
 
 /// Jump palette dialog: a 900px surface with a bordered 58px search field inset 12px that carries
 /// the Filter pill, uppercase section labels, 48px rows (status dot, bold name, age and branch,
@@ -222,11 +223,10 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
                         ICON_SM,
                         if active { fg_text() } else { muted() },
                     ))
-                    .child(fixed_label_medium(
+                    .child(line_label_medium(
                         &filter_label,
                         FS_SMALL,
                         if active { fg_text() } else { muted() },
-                        LINE_H_SMALL,
                     )),
                 |s: &mut State| s.toggle_jump_filter_menu(),
             );
@@ -293,12 +293,7 @@ pub(super) fn jump_filter_chips(state: &State) -> El {
                         .padding(Edges::xy(SPACE_MD, 0.0))
                         .gap(SPACE_SM)
                         .align(Align::Center)
-                        .child(fixed_label_medium(
-                            &label,
-                            FS_SMALL,
-                            fg_text(),
-                            LINE_H_SMALL,
-                        ))
+                        .child(line_label_medium(&label, FS_SMALL, fg_text()))
                         .child(El::icon(icons::svg(AppIcon::Close), ICON_SM, muted())),
                     |s: &mut State| s.set_jump_filter(JumpFilter::All),
                 ),
@@ -321,12 +316,9 @@ pub(super) fn jump_footer() -> El {
         ("@", tr("picker.key.bots")),
     ];
     for (key, caption) in captions {
-        footer = footer.child(keycap(key)).child(fixed_label(
-            &caption,
-            FS_CAPTION,
-            muted(),
-            LINE_H_SMALL,
-        ));
+        footer = footer
+            .child(keycap(key))
+            .child(line_label(&caption, FS_CAPTION, muted()));
     }
     footer
 }

@@ -19,7 +19,7 @@ use crate::view::prelude::*;
 use crate::view::text::{text_width_px, text_width_px_weight};
 use lumen_i18n::Arg;
 
-use crate::view::widgets::{elevate, fixed_label, is_hovered, overlay_root, popover_surface};
+use crate::view::widgets::{elevate, is_hovered, line_label, overlay_root, popover_surface};
 use lumen_framework::AccessInfo;
 
 /// Height of the menu bar band above the 36px header.
@@ -120,12 +120,7 @@ pub(in crate::view) fn menu_bar(state: &State, width: f32) -> El {
                 Size::Fixed(LINE_H_SMALL),
             ));
         } else {
-            item = item.child(fixed_label(
-                &title_of(id),
-                FS_SMALL,
-                fg_body(),
-                LINE_H_SMALL,
-            ));
+            item = item.child(line_label(&title_of(id), FS_SMALL, fg_body()));
         }
         bar = bar.child(item);
     }

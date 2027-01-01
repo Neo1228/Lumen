@@ -16,7 +16,8 @@ use crate::view::theme::{
 };
 use crate::view::widgets::text_area::text_area;
 use crate::view::widgets::{
-    fixed_label, fixed_label_semibold, paragraph, segment_group, segment_group_height, spacer,
+    fixed_label, fixed_label_semibold, line_label, paragraph, segment_group, segment_group_height,
+    spacer,
 };
 use lumen_core::textfield::TextField;
 use lumen_core::visible::reveal;
@@ -156,11 +157,10 @@ fn plan_rows(state: &State, form: &OrchestrationStart<'_>, width: f32, blocks: &
             .gap(SPACE_MD)
             .align(Align::Center)
             .child(fixed_label_semibold(&id, FS_SMALL, fg_text(), LINE_H_SMALL))
-            .child(fixed_label(
+            .child(line_label(
                 &fit_text(&title, FS_SMALL, title_w, false),
                 FS_SMALL,
                 fg_text(),
-                LINE_H_SMALL,
             ))
             .child(spacer())
             .child(button);

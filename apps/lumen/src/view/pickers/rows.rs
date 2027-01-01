@@ -16,7 +16,8 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
-    choice_row, fixed_label, fixed_label_medium, fixed_label_semibold, small_button, spacer,
+    choice_row, fixed_label, fixed_label_medium, line_label, line_label_medium,
+    line_label_semibold, small_button, spacer,
 };
 use lumen_framework::{AccessInfo, Live};
 use lumen_provider::{Effort, ModelSpec};
@@ -74,7 +75,7 @@ pub(super) fn connect_empty(state: &State, width: f32) -> El {
         .gap(SPACE_MD)
         .justify(Justify::Center)
         .align(Align::Center)
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(
                 &tr("sidebar_home.connect.none"),
                 FS_SMALL,
@@ -83,7 +84,6 @@ pub(super) fn connect_empty(state: &State, width: f32) -> El {
             ),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ))
         .child(
             Button::new(
@@ -286,11 +286,10 @@ fn quick_symbol_error_row(state: &State, inner_w: f32, missing_rg: bool, message
         .padding(Edges::xy(SPACE_LG, 0.0))
         .gap(SPACE_XS)
         .justify(Justify::Center)
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&text, FS_SMALL, (inner_w - 24.0).max(40.0), false),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ));
     let mut actions = row()
         .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
@@ -617,12 +616,7 @@ fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
                     Size::Fixed(LINE_H_SMALL),
                 )),
         )
-        .child(fixed_label_semibold(
-            &name,
-            FS_CAPTION,
-            fg_text(),
-            LINE_H_SMALL,
-        ));
+        .child(line_label_semibold(&name, FS_CAPTION, fg_text()));
     Some((chip, width))
 }
 
@@ -650,21 +644,12 @@ fn jump_option_row(
         .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(
-            &name,
-            FS_EMPHASIS,
-            name_color,
-            LINE_H_BODY,
-        ));
+        .child(line_label_semibold(&name, FS_EMPHASIS, name_color));
     if !entry.meta.age.is_empty() {
         let age_w = text_width_px(&entry.meta.age, FS_CAPTION, true) + 1.0;
         used += 8.0 + age_w;
-        line = line.child(fixed_label_medium(
-            &entry.meta.age,
-            FS_CAPTION,
-            dim(),
-            LINE_H_SMALL,
-        ));
+        let age = fixed_label_medium(&entry.meta.age, FS_CAPTION, dim(), LINE_H_SMALL);
+        line = line.child(age);
     }
     if entry.meta.current {
         let word = tr("picker.jump.current");
@@ -727,11 +712,10 @@ fn jump_option_row(
                 .radius(RADIUS_SM)
                 .border(over(t().border, t().surface_raised), 1.0)
                 .center()
-                .child(fixed_label(
+                .child(line_label(
                     &crate::state::localize_keys(&chord, crate::state::DesktopOs::current()),
                     FS_CAPTION,
                     muted(),
-                    LINE_H_SMALL,
                 )),
         );
     }
@@ -776,11 +760,10 @@ fn picker_option_row(
             ICON_MD,
             if selected { t().text } else { muted() },
         ))
-        .child(fixed_label_medium(
+        .child(line_label_medium(
             label,
             FS_BODY,
             if selected { t().text } else { fg_text() },
-            LINE_H_BODY,
         ));
     if !inline_detail {
         item = item.child(spacer());
@@ -859,14 +842,13 @@ pub(in crate::view) fn model_row(
         } else {
             row().size(Size::Fixed(ICON_MD), Size::Fixed(ICON_MD))
         })
-        .child(fixed_label_medium(
+        .child(line_label_medium(
             &label_text,
             FS_BODY,
             if model.available { fg_text() } else { dim() },
-            LINE_H_BODY,
         ))
         .child(spacer())
-        .child(fixed_label(
+        .child(line_label(
             &note,
             FS_SMALL,
             if !model.available {
@@ -876,7 +858,6 @@ pub(in crate::view) fn model_row(
             } else {
                 dim()
             },
-            LINE_H_SMALL,
         ));
     if selected {
         item = item.fill(t().selected);

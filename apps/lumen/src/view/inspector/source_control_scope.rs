@@ -376,7 +376,7 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
         .key("scm.scope.menu")
         .role("menu")
         .label(tr("scm.scope.menu"))
-        .size(Size::Fixed(w), Size::Fixed(h))
+        .size_px(w, h)
         .fill(t().surface_raised)
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
@@ -420,25 +420,19 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
         ));
     }
     menu = menu
-        .child(row().size(Size::Fixed(1.0), Size::Fixed(SPACE_XS)))
+        .child(row().size_px(1.0, SPACE_XS))
         .child(hairline(t().border, 1.0))
-        .child(row().size(Size::Fixed(1.0), Size::Fixed(SPACE_XS)));
+        .child(row().size_px(1.0, SPACE_XS));
     let heading = if state.scm().compare().is_some() {
         tr("scm.scope.commits_branch")
     } else {
         tr("scm.scope.commits_recent")
     };
-    menu = menu.child(micro_row(
-        w - 8.0,
-        CONTROL_COMPACT,
-        El::text(heading, FS_CAPTION, muted()).medium(),
-    ));
+    let heading = El::text(heading, FS_CAPTION, muted()).medium();
+    menu = menu.child(micro_row(w - 8.0, CONTROL_COMPACT, heading));
     if let Some(note) = note {
-        menu = menu.child(micro_row(
-            w - 8.0,
-            CONTROL_COMPACT,
-            El::text(note, FS_CAPTION, muted()),
-        ));
+        let note = El::text(note, FS_CAPTION, muted());
+        menu = menu.child(micro_row(w - 8.0, CONTROL_COMPACT, note));
     }
     let shown = commits.len().min(MENU_COMMITS);
     if shown > 0 {
@@ -465,7 +459,7 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
     }
     let older_hover = is_hovered(state, "scm.scope.older");
     menu = menu
-        .child(row().size(Size::Fixed(1.0), Size::Fixed(SPACE_XS)))
+        .child(row().size_px(1.0, SPACE_XS))
         .child(hairline(t().border, 1.0))
         .child(
             crate::view::widgets::press::Pressable::new("scm.scope.older", tr("scm.scope.older"))
@@ -477,7 +471,7 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
                 .build(
                     row()
                         .role("menuitem")
-                        .size(Size::Fixed(w - 8.0), Size::Fixed(OLDER_H))
+                        .size_px(w - 8.0, OLDER_H)
                         .radius(RADIUS_SM)
                         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                         .align(Align::Center)
@@ -501,7 +495,7 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
             ),
         ));
     col()
-        .size(Size::Fixed(width), Size::Fixed(panel_h))
+        .size_px(width, panel_h)
         .absolute(0.0, 0.0)
         .layer(1)
         .child(
@@ -509,7 +503,7 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
                 .key("scm.menu.scrim")
                 .role("presentation")
                 .label(tr("shell.popovers.close_menu"))
-                .size(Size::Fixed(width), Size::Fixed(panel_h))
+                .size_px(width, panel_h)
                 .on_press(|s: &mut State| s.scm_close_menu())
                 .absolute(0.0, 0.0),
         )

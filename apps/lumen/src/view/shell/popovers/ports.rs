@@ -4,9 +4,10 @@ use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM};
 use crate::view::theme::{
     ALPHA_HALF, ALPHA_TINT, CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD,
-    ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, SPACE_XS, dim, edges,
-    fg_text, muted, over, red,
+    ICON_XL, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, SPACE_XS, dim, edges, fg_text,
+    muted, over, red,
 };
+use crate::view::widgets::{line_label, line_label_medium, line_label_semibold};
 
 // ---- ports -----------------------------------------------------------------------------------
 
@@ -113,11 +114,10 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
                     ICON_XL,
                     over(fg_u8(ALPHA_HALF), t().surface_raised),
                 ))
-                .child(fixed_label(
+                .child(line_label(
                     &tr("terminal_browser.ports.empty"),
                     FS_BODY,
                     muted(),
-                    LINE_H_BODY,
                 )),
         );
     }
@@ -181,18 +181,16 @@ fn ports_header(state: &State, listening: usize) -> El {
         .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(
+        .child(line_label_semibold(
             &tr("shell.popovers.ports").to_uppercase(),
             FS_CAPTION,
             muted(),
-            LINE_H_SMALL,
         ))
         .child(spacer())
-        .child(fixed_label(
+        .child(line_label(
             &tr_args("shell.popovers.listening", &[("n", Arg::Usize(listening))]),
             FS_CAPTION,
             dim(),
-            LINE_H_SMALL,
         ))
         .child(
             port_action(
@@ -212,11 +210,10 @@ fn section_row(inner: f32, title: String) -> El {
         .size(Size::Grow(1.0), Size::Fixed(PORT_SECTION_H))
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
-        .child(fixed_label_semibold(
+        .child(line_label_semibold(
             &fit_text(&title.to_uppercase(), FS_CAPTION, inner - 16.0, true),
             FS_CAPTION,
             dim(),
-            LINE_H_SMALL,
         ))
 }
 
@@ -264,17 +261,15 @@ fn forward_row(state: &State, entry: &crate::state::PortForward, inner: f32) -> 
                 .child(
                     col()
                         .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H - 8.0))
-                        .child(fixed_label_semibold(
+                        .child(line_label_semibold(
                             &fit_text(&head, FS_SMALL, text_w, true),
                             FS_SMALL,
                             fg_text(),
-                            LINE_H_SMALL,
                         ))
-                        .child(fixed_label(
+                        .child(line_label(
                             &fit_text(&sub, FS_CAPTION, text_w, false),
                             FS_CAPTION,
                             dim(),
-                            LINE_H_SMALL,
                         )),
                 ),
         )
@@ -353,19 +348,13 @@ fn port_row(
                 .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .gap(SPACE_MD)
                 .align(Align::Center)
-                .child(fixed_label_semibold(
-                    &label_shown,
-                    FS_SMALL,
-                    fg_text(),
-                    LINE_H_SMALL,
-                ))
+                .child(line_label_semibold(&label_shown, FS_SMALL, fg_text()))
                 .child(fixed_label(&process_shown, FS_SMALL, muted(), LINE_H_SMALL)),
         )
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&port.address, FS_CAPTION, text_w, false),
             FS_CAPTION,
             dim(),
-            LINE_H_SMALL,
         ));
     if !owner.is_empty() {
         text = text.child(fixed_label(&owner, FS_CAPTION, dim(), LINE_H_SMALL));
@@ -463,12 +452,7 @@ fn forward_footer(state: &State) -> El {
                 })
                 .on_press(|s: &mut State| s.ports_open_forward(None))
                 .child(El::icon(icons::svg(AppIcon::Plug), ICON_MD, muted()))
-                .child(fixed_label_medium(
-                    &forward_label,
-                    FS_SMALL,
-                    muted(),
-                    LINE_H_SMALL,
-                )),
+                .child(line_label_medium(&forward_label, FS_SMALL, muted())),
         )
 }
 
@@ -493,11 +477,10 @@ pub(super) fn remote_port_rows(state: &State, inner: f32) -> (Vec<El>, f32) {
                 .size(Size::Grow(1.0), Size::Fixed(PORT_SECTION_H))
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
-                .child(fixed_label_semibold(
+                .child(line_label_semibold(
                     &fit_text(&title.to_uppercase(), FS_CAPTION, inner - 16.0, true),
                     FS_CAPTION,
                     dim(),
-                    LINE_H_SMALL,
                 )),
         );
         height += PORT_SECTION_H;
@@ -521,7 +504,7 @@ pub(super) fn remote_port_rows(state: &State, inner: f32) -> (Vec<El>, f32) {
                             .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                             .gap(SPACE_MD)
                             .child(fixed_label(&address, FS_SMALL, fg_text(), LINE_H_SMALL))
-                            .child(fixed_label(
+                            .child(line_label(
                                 &fit_text(
                                     &port.process,
                                     FS_SMALL,
@@ -530,7 +513,6 @@ pub(super) fn remote_port_rows(state: &State, inner: f32) -> (Vec<El>, f32) {
                                 ),
                                 FS_SMALL,
                                 fg_text(),
-                                LINE_H_SMALL,
                             )),
                     )
                     .child(
@@ -553,14 +535,13 @@ pub(super) fn remote_port_rows(state: &State, inner: f32) -> (Vec<El>, f32) {
                     .size(Size::Grow(1.0), Size::Fixed(PORT_SECTION_H))
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)
-                    .child(fixed_label(
+                    .child(line_label(
                         &tr_args(
                             "terminal_browser.remote.more",
                             &[("n", Arg::Usize(host.ports.len() - shown))],
                         ),
                         FS_CAPTION,
                         dim(),
-                        LINE_H_SMALL,
                     )),
             );
             height += PORT_SECTION_H;

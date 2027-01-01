@@ -19,6 +19,7 @@ pub(super) mod source_control_history;
 pub(super) mod source_control_icons;
 pub(super) mod source_control_list;
 pub(super) mod source_control_menus;
+mod source_control_note;
 pub(super) mod source_control_pr;
 pub(super) mod source_control_refs;
 pub(super) mod source_control_scope;

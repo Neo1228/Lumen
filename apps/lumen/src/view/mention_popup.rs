@@ -107,7 +107,7 @@ pub(in crate::view) fn mention_popup(
         ))
         .role("listbox")
         .label(label.clone())
-        .size(Size::Fixed(width), Size::Fixed(panel_h))
+        .size_px(width, panel_h)
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), BORDER)
         .radius(RADIUS_MD)
@@ -119,19 +119,16 @@ pub(in crate::view) fn mention_popup(
         let shown_text = fit_text(&label, FS_SMALL, text_w, false);
         let shown_w = text_width_px(&shown_text, FS_SMALL, false) + 1.0;
         let mut status = row()
-            .size(Size::Fixed(inner_w), Size::Fixed(STATUS_H))
+            .size_px(inner_w, STATUS_H)
             .padding(edges(ROW_PX, 0.0, ROW_PX, 0.0))
             .gap(SPACE_MD)
             .align(Align::Center);
         if loading {
             status = status.child(loading_spinner(ICON_MD, muted()));
         }
-        panel = panel.child(
-            status.child(
-                El::text(shown_text, FS_SMALL, muted())
-                    .size(Size::Fixed(shown_w.min(text_w)), Size::Fixed(LINE_H_SMALL)),
-            ),
-        );
+        panel = panel.child(status.child(
+            El::text(shown_text, FS_SMALL, muted()).size_px(shown_w.min(text_w), LINE_H_SMALL),
+        ));
     }
     // Text left of the row's right padding once the glyph and its gap are taken off.
     let text_w = (inner_w - ROW_PX * 2.0 - GLYPH - GLYPH_GAP).max(40.0);
@@ -153,7 +150,7 @@ pub(in crate::view) fn mention_popup(
             .role("option")
             .label(item.path.clone())
             .checked(is_selected)
-            .size(Size::Fixed(inner_w), Size::Fixed(ROW_H))
+            .size_px(inner_w, ROW_H)
             .gap(GLYPH_GAP)
             .padding(edges(ROW_PX, 0.0, ROW_PX, 0.0))
             .radius(RADIUS_XS)
@@ -173,10 +170,7 @@ pub(in crate::view) fn mention_popup(
             .child(name_runs(&name, &query));
         if !dir.is_empty() {
             let shown_w = text_width_px(&dir, FS_CAPTION, false) + 1.0;
-            line = line.child(
-                El::text(dir, FS_CAPTION, dim())
-                    .size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)),
-            );
+            line = line.child(El::text(dir, FS_CAPTION, dim()).size_px(shown_w, LINE_H_SMALL));
         }
         panel = panel.child(line.on_press(move |s: &mut State| s.mention_popup_accept(index)));
     }
@@ -197,7 +191,7 @@ pub(in crate::view) fn mention_popup(
     // The card starts 8px below the composer row top: float 5px above it.
     let y = (body_h - composer_h - approval_h - todo_h - panel_h + 8.0 - GAP).max(0.0);
     let outer = row()
-        .size(Size::Fixed(pane_w), Size::Fixed(panel_h))
+        .size_px(pane_w, panel_h)
         .align(Align::Center)
         .child(spacer())
         .child(panel)

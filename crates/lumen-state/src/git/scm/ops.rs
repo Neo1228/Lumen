@@ -9,7 +9,7 @@ mod pr_dialog;
 pub(crate) use pr_dialog::create_request;
 mod recovery;
 
-pub use history::{OperationKind, OperationStep};
+pub use unfinished::{OperationKind, OperationStep};
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -26,6 +26,7 @@ use lumen_git::scm::{ScmArea, ScmEntry};
 mod actions;
 mod run;
 mod state;
+mod unfinished;
 mod upstream;
 use run::*;
 pub(crate) use run::{Effect, OpQueue, ScmOp, Step, StepKind, run_steps};

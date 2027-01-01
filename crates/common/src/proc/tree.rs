@@ -100,6 +100,55 @@ fn quiet(command: &mut Command) -> std::io::Result<ExitStatus> {
         .status()
 }
 
+/// How long the shell of a macOS sandbox may take to end what is left of its command.
+#[cfg(target_os = "macos")]
+const SWEEP_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// When `root` is the shell around a macOS sandbox, end its command and let the shell inside end
+/// what left the command's tree: only from inside can it be told.
+#[cfg(target_os = "macos")]
+fn let_sandbox_sweep(root: i32) {
+    if !sweepers().contains(&root) {
+        return;
+    }
+    let own = i32::try_from(std::process::id()).unwrap_or(0);
+    let started = std::time::Instant::now();
+    while started.elapsed() < SWEEP_WAIT {
+        let spared = sweepers();
+        // Ended, and waiting to be reaped.
+        if !spared.contains(&root) {
+            return;
+        }
+        let Some(procs) = snapshot() else {
+            return;
+        };
+        let own_group = procs.iter().find(|p| p.pid == own).map(|p| p.pgid);
+        let mut victims = members(&procs, root, own, own_group);
+        victims.retain(|pid| !spared.contains(pid));
+        sigkill(&victims);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// The running shells that end what a confined command leaves.
+#[cfg(target_os = "macos")]
+fn sweepers() -> HashSet<i32> {
+    let output = crate::proc::login_env::system_command("ps")
+        .args(["-A", "-ww", "-o", "pid=,command="])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    let Ok(output) = output else {
+        return HashSet::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim_start().split_once(' '))
+        .filter(|(_, command)| crate::sandbox::inside::sweeps(command))
+        .filter_map(|(pid, _)| pid.parse().ok())
+        .collect()
+}
+
 /// `kill -KILL` the pids (`--` first: group ids are negative).
 #[cfg(unix)]
 fn sigkill(targets: &[i32]) {
@@ -165,6 +214,8 @@ pub fn kill_process_tree(root_pid: u32, foreground: Option<i32>) {
         return;
     };
     let own = i32::try_from(std::process::id()).unwrap_or(0);
+    #[cfg(target_os = "macos")]
+    let_sandbox_sweep(shell);
     // Two passes: a child forked while the first snapshot was being acted on
     // is caught by the second. The killed root lingers as a zombie until reaped.
     for pass in 0..2 {

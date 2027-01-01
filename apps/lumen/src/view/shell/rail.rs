@@ -18,7 +18,8 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
+    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, keycap, line_label_medium,
+    sized_label, spacer,
 };
 use lumen_core::layout::RAIL_PITCH;
 use lumen_framework::FontWeight;
@@ -697,11 +698,10 @@ pub(in crate::view) fn clear_search_button(state: &State, key: &str) -> El {
                 .size(Size::Fixed(label_w + 12.0), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_SM)
                 .center()
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &label,
                     FS_CAPTION,
                     if hovered { fg_text() } else { muted() },
-                    LINE_H_SMALL,
                 )),
             |s: &mut State| s.clear_search(),
         )

@@ -101,7 +101,11 @@ pub(crate) fn run_confined_streaming(
     let mut shell = build_shell_command(cwd, command, event);
     shell.envs(env.iter().map(|(name, value)| (name, value)));
     match confined_shell(&shell, cwd, level, data_dir) {
-        Ok(confined) => stream_child(confined, command, event, payload, timeout, cancel, sink),
+        // The hold stays until the command has ended.
+        Ok((mut confined, mut hold)) => {
+            hold.complete(&mut confined);
+            stream_child(confined, command, event, payload, timeout, cancel, sink)
+        }
         Err(reason) => not_run(event, command, reason),
     }
 }
@@ -112,26 +116,9 @@ fn confined_shell(
     workspace: &Path,
     level: Level,
     data_dir: &Path,
-) -> Result<Command, String> {
-    let home = lumen_common::host::home_dir()
-        .ok_or_else(|| sandbox::refusal("the home folder is unknown"))?;
-    let mut policy = Policy::new(workspace, &home, data_dir, &[], level != Level::Offline)?;
-    policy.seal(&sandbox::secret_root()?, None);
-    let args: Vec<OsString> = shell.get_args().map(OsStr::to_owned).collect();
-    let confined = sandbox::confine(shell.get_program(), &args, &policy)?;
-    let mut command = lumen_common::proc::command(confined.program);
-    command.args(confined.args);
-    for (name, value) in shell.get_envs() {
-        match value {
-            Some(value) => command.env(name, value),
-            None => command.env_remove(name),
-        };
-    }
-    if let Some(dir) = shell.get_current_dir() {
-        command.current_dir(dir);
-    }
+) -> Result<(Command, sandbox::Hold), String> {
+    let (mut command, hold) = sandbox::confined(shell, workspace, level, data_dir, &[])?;
     command
-        .env("TMPDIR", &policy.tmpdir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -140,7 +127,7 @@ fn confined_shell(
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    Ok(command)
+    Ok((command, hold))
 }
 
 /// The outcome of a command that could not be started.

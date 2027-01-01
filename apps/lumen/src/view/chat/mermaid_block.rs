@@ -17,9 +17,9 @@ use crate::view::chat::metrics::{
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_SMALL, LINE_H_SMALL, RADIUS_MD, code_bg, code_border, dim, edges};
+use crate::view::theme::{FS_SMALL, RADIUS_MD, code_bg, code_border, dim, edges};
 use crate::view::widgets::{
-    TextButtonTone, blank, fixed_label, spacer, text_button, text_button_metrics,
+    TextButtonTone, blank, line_label, spacer, text_button, text_button_metrics,
 };
 
 /// Tallest a diagram is drawn.
@@ -96,11 +96,10 @@ pub(super) fn mermaid_items(
         let wanted = source.to_owned();
         header = header
             .child(spacer())
-            .child(fixed_label(
+            .child(line_label(
                 &fit_text(&notice, FS_SMALL, room, false),
                 FS_SMALL,
                 dim(),
-                LINE_H_SMALL,
             ))
             .child(text_button(
                 ctx.state,

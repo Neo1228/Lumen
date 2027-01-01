@@ -677,11 +677,15 @@ fn error_detail(body: &[u8]) -> String {
 }
 
 fn run_cli(program: &str, args: &[String]) -> Result<std::process::Output, ShareError> {
-    let mut child = lumen_common::proc::command(lumen_common::host::program(program))
+    let mut command = lumen_common::proc::command(lumen_common::host::program(program));
+    command
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    // `gh` starts git by itself; a gist needs no repository.
+    lumen_common::proc::guard_tool(&mut command, &std::env::temp_dir());
+    let mut child = command
         .spawn()
         .map_err(|err| ShareError::Destination(format!("could not run {program}: {err}")))?;
     let captured = lumen_common::proc::capture(

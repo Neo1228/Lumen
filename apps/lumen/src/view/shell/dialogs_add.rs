@@ -22,7 +22,8 @@ use crate::view::theme::{
     fg_text, muted, over,
 };
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, hairline, is_hovered, keycap, popover_surface, spacer,
+    fixed_label, fixed_label_medium, hairline, is_hovered, keycap, line_label, line_label_medium,
+    popover_surface, spacer,
 };
 use lumen_i18n::Arg;
 
@@ -64,11 +65,10 @@ pub(in crate::view) fn add_repo_dialog(
             blocks.push((
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
-                    .child(fixed_label(
+                    .child(line_label(
                         &tr("nav_flows.addrepo.drop_hint"),
                         FS_SMALL,
                         dim(),
-                        LINE_H_SMALL,
                     )),
                 16.0,
             ));
@@ -208,11 +208,10 @@ fn page_head(state: &State, title: &str, hint: &str, inner: f32, blocks: &mut Ve
                             ICON_SM,
                             if hovered { fg_text() } else { muted() },
                         ))
-                        .child(fixed_label(
+                        .child(line_label(
                             &back,
                             FS_SMALL,
                             if hovered { fg_text() } else { muted() },
-                            LINE_H_SMALL,
                         )),
                     |s: &mut State| s.add_repo_back(),
                 ),
@@ -416,11 +415,10 @@ fn progress_block(view: &AddRepoView, inner: f32) -> (El, f32) {
                     .align(Align::Center)
                     .child(crate::view::widgets::loading_spinner(ICON_SM, cyan()))
                     .child(row().size(Size::Fixed(6.0), Size::Fixed(1.0)))
-                    .child(fixed_label(
+                    .child(line_label(
                         &fit_text(&phase, FS_SMALL, inner - 60.0, false),
                         FS_SMALL,
                         muted(),
-                        LINE_H_SMALL,
                     ))
                     .child(spacer())
                     .child(fixed_label(&percent, FS_SMALL, muted(), LINE_H_SMALL)),
@@ -497,12 +495,7 @@ fn start_action(
         .size(Size::Grow(1.0), Size::Fixed(40.0 + extra))
         .gap(0.0)
         .justify(Justify::Center)
-        .child(fixed_label_medium(
-            &title,
-            FS_EMPHASIS,
-            fg_text(),
-            LINE_H_BODY,
-        ));
+        .child(line_label_medium(&title, FS_EMPHASIS, fg_text()));
     for line in lines {
         words = words.child(fixed_label(&line, FS_SMALL, muted(), line_h));
     }
@@ -569,12 +562,7 @@ fn host_row(state: &State, view: &AddRepoView) -> El {
         .size(Size::Grow(1.0), Size::Fixed(HOST_H))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_medium(
-            &tr("addrepo.host"),
-            FS_SMALL,
-            muted(),
-            LINE_H_SMALL,
-        ))
+        .child(line_label_medium(&tr("addrepo.host"), FS_SMALL, muted()))
         .child(
             crate::view::widgets::press::Pressable::new("addrepo.host", tr("addrepo.host_menu"))
                 .rest(if hovered || view.host_open {
@@ -590,12 +578,7 @@ fn host_row(state: &State, view: &AddRepoView) -> El {
                         .padding(edges(SPACE_LG, 0.0, 0.0, 0.0))
                         .gap(SPACE_XS)
                         .align(Align::Center)
-                        .child(fixed_label_medium(
-                            &label,
-                            FS_SMALL,
-                            fg_text(),
-                            LINE_H_SMALL,
-                        ))
+                        .child(line_label_medium(&label, FS_SMALL, fg_text()))
                         .child(El::icon(
                             icons::svg(AppIcon::ChevronsUpDown),
                             ICON_MD,
@@ -638,20 +621,14 @@ fn host_menu(state: &State, view: &AddRepoView, host_top: f32) -> El {
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .gap(SPACE_MD)
                     .align(Align::Center)
-                    .child(fixed_label_medium(
-                        &shown,
-                        FS_SMALL,
-                        fg_text(),
-                        LINE_H_SMALL,
-                    )),
+                    .child(line_label_medium(&shown, FS_SMALL, fg_text())),
                 move |s: &mut State| s.add_repo_select_host(index),
             );
         if !address.is_empty() {
-            item = item.child(fixed_label(
+            item = item.child(line_label(
                 &fit_text(address, FS_CAPTION, 80.0, false),
                 FS_CAPTION,
                 muted(),
-                LINE_H_SMALL,
             ));
         }
         item = item.child(spacer());
@@ -704,11 +681,10 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
                     ),
             )
             .then_if(view.projects == 0, |el| {
-                el.child(fixed_label(
+                el.child(line_label(
                     &fit_text(&description, FS_BODY, inner, false),
                     FS_BODY,
                     muted(),
-                    LINE_H_BODY,
                 ))
             }),
         head_h,

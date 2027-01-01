@@ -53,7 +53,7 @@ pub(super) fn browser_prompt_layer(
             .border(over(t().border, field_fill), 1.0)
             .radius(RADIUS_SM)
             .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
-            .size(Size::Fixed(inner_w), Size::Fixed(CONTROL))
+            .size_px(inner_w, CONTROL)
     };
     let (title, body) = prompt_text(prompt, ui.file_chooser);
     // Absolute cards do not size to their content: add the child heights up front. When the page
@@ -103,7 +103,7 @@ pub(super) fn browser_prompt_layer(
         .key("browser.prompt.card")
         .role("dialog")
         .label(title.clone())
-        .size(Size::Fixed(card_w), Size::Fixed(card_h))
+        .size_px(card_w, card_h)
         .absolute(((width - card_w) / 2.0).round(), card_top)
         .fill(card_fill)
         .border(over(t().border, card_fill), 1.0)
@@ -115,18 +115,15 @@ pub(super) fn browser_prompt_layer(
                 .medium()
                 .wrap()
                 .max_lines(2)
-                .size(
-                    Size::Fixed(inner_w),
-                    Size::Fixed(LINE_H_BODY * title_lines as f32),
-                ),
+                .size_px(inner_w, LINE_H_BODY * title_lines as f32),
         )
         .child(
             El::text(body, FS_SMALL, fg_body())
                 .wrap()
                 .max_lines(body_max as u16)
-                .size(
-                    Size::Fixed(inner_w),
-                    Size::Fixed(LINE_H_SMALL * body_lines.min(body_max).max(1) as f32),
+                .size_px(
+                    inner_w,
+                    LINE_H_SMALL * body_lines.min(body_max).max(1) as f32,
                 ),
         );
     if let PagePromptKind::HttpAuth { retry: true } = prompt.kind {
@@ -197,13 +194,13 @@ pub(super) fn browser_prompt_layer(
     // The scrim and the card are siblings so both paint above the page content.
     col()
         .key("browser.prompt")
-        .size(Size::Fixed(width), Size::Fixed(height))
+        .size_px(width, height)
         .absolute(0.0, 0.0)
         .layer(4)
         .child(
             row()
                 .key("browser.prompt.scrim")
-                .size(Size::Fixed(width), Size::Fixed(height))
+                .size_px(width, height)
                 .absolute(0.0, 0.0)
                 .fill(over(crate::view::brand::black(110), canvas())),
         )

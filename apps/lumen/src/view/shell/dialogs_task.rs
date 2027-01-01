@@ -16,7 +16,8 @@ use crate::view::theme::{
     yellow,
 };
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, fixed_label_semibold, hairline, spacer,
+    fixed_label, fixed_label_medium, fixed_label_semibold, hairline, line_label,
+    line_label_semibold, spacer,
 };
 use lumen_i18n::Arg;
 
@@ -68,13 +69,8 @@ fn member_card(
         .size(Size::Grow(1.0), Size::Fixed(TITLE_H))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(
-            &label,
-            FS_BODY,
-            fg_text(),
-            LINE_H_SMALL,
-        ))
-        .child(fixed_label(&branch, FS_SMALL, muted(), LINE_H_SMALL))
+        .child(line_label_semibold(&label, FS_BODY, fg_text()))
+        .child(line_label(&branch, FS_SMALL, muted()))
         .child(spacer());
     if let Some(current) = current {
         title = title.child(fixed_label(&current, FS_SMALL, green(), CAPTION_LINE_H));
@@ -86,7 +82,7 @@ fn member_card(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(SUMMARY_H))
                 .align(Align::Center)
-                .child(fixed_label(&line, FS_SMALL, tone, LINE_H_SMALL)),
+                .child(line_label(&line, FS_SMALL, tone)),
             SUMMARY_H,
         ));
     }
@@ -108,11 +104,12 @@ fn member_card(
                 .size(Size::Grow(1.0), Size::Fixed(FILE_H))
                 .gap(SPACE_MD)
                 .align(Align::Center)
-                .child(
-                    row()
-                        .size(Size::Fixed(20.0), Size::Fixed(CAPTION_LINE_H))
-                        .child(fixed_label(code, FS_SMALL, muted(), CAPTION_LINE_H)),
-                )
+                .child(row().size_px(20.0, CAPTION_LINE_H).child(fixed_label(
+                    code,
+                    FS_SMALL,
+                    muted(),
+                    CAPTION_LINE_H,
+                )))
                 .child(fixed_label(
                     &fit_text(path, FS_SMALL, inner - 28.0, false),
                     FS_SMALL,
@@ -141,11 +138,10 @@ fn member_card(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(SUMMARY_H))
                     .align(Align::Center)
-                    .child(fixed_label(
+                    .child(line_label(
                         &line,
                         FS_SMALL,
                         if note.ok { green() } else { red() },
-                        LINE_H_SMALL,
                     )),
                 SUMMARY_H,
             ));
@@ -317,14 +313,7 @@ pub(super) fn task_group_dialog(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
-                .child(
-                    El::text(title.clone(), FS_TITLE, fg_text())
-                        .semibold()
-                        .size(
-                            Size::Fixed(text_width_px(&title, FS_TITLE, true) + 1.0),
-                            Size::Fixed(CONTROL_COMPACT),
-                        ),
-                )
+                .child(line_label_semibold(&title, FS_TITLE, fg_text()))
                 .child(spacer())
                 .child(crate::view::widgets::controls::dialog_close(
                     state,
@@ -335,7 +324,7 @@ pub(super) fn task_group_dialog(
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(4.0)));
     for line in &desc_lines {
-        head = head.child(fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL));
+        head = head.child(line_label(line, FS_SMALL, muted()));
     }
     blocks.push((head, head_h));
     for (index, member) in view.members.iter().enumerate() {
@@ -381,7 +370,7 @@ pub(super) fn task_group_dialog(
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(crate::view::widgets::loading_spinner(ICON_MD, muted()))
-                .child(fixed_label(label, FS_SMALL, fg_body(), LINE_H_SMALL)),
+                .child(line_label(label, FS_SMALL, fg_body())),
             20.0,
         ));
     }

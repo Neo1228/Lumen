@@ -45,10 +45,7 @@ pub(super) fn editor_row_marks(
         if a < b {
             let (left, right) = (x_at(a), x_at(b));
             let mut mark = row()
-                .size(
-                    Size::Fixed((right - left).max(2.0)),
-                    Size::Fixed(LINE_H_SMALL),
-                )
+                .size_px((right - left).max(2.0), LINE_H_SMALL)
                 .radius(RADIUS_XS)
                 .fill(if span.current {
                     t().warning.alpha(110)
@@ -67,10 +64,7 @@ pub(super) fn editor_row_marks(
             if line == line_index && col >= chunk_range.0 && col < chunk_range.1 {
                 line_row = line_row.child(
                     row()
-                        .size(
-                            Size::Fixed(mono_width("m", font_size).max(7.0)),
-                            Size::Fixed(LINE_H_SMALL),
-                        )
+                        .size_px(mono_width("m", font_size).max(7.0), LINE_H_SMALL)
                         .radius(RADIUS_XS)
                         .border(fg_u8(ALPHA_SECONDARY), 1.0)
                         .absolute(x_at(col), SPACE_2XS),
@@ -83,10 +77,7 @@ pub(super) fn editor_row_marks(
         let (left, right) = (x_at(a.min(chunk_range.1)), x_at(b.max(a)));
         line_row = line_row.child(
             row()
-                .size(
-                    Size::Fixed((right - left).max(mono_width("m", font_size) * 0.6)),
-                    Size::Fixed(20.0),
-                )
+                .size_px((right - left).max(mono_width("m", font_size) * 0.6), 20.0)
                 .fill(selection_fill())
                 .absolute(left, 0.0),
         );
@@ -104,10 +95,7 @@ pub(super) fn editor_row_marks(
             let right = x_at(b.max(a)) + if continues { 6.0 } else { 0.0 };
             line_row = line_row.child(
                 row()
-                    .size(
-                        Size::Fixed((right - left).max(2.0)),
-                        Size::Fixed(CONTROL_INNER),
-                    )
+                    .size_px((right - left).max(2.0), CONTROL_INNER)
                     .fill(selection_fill())
                     .absolute(left, 0.0),
             );
@@ -127,10 +115,7 @@ pub(super) fn editor_row_marks(
                 let right = x_at(b.max(a)) + if continues { 6.0 } else { 0.0 };
                 line_row = line_row.child(
                     row()
-                        .size(
-                            Size::Fixed((right - left).max(2.0)),
-                            Size::Fixed(CONTROL_INNER),
-                        )
+                        .size_px((right - left).max(2.0), CONTROL_INNER)
                         .fill(selection_fill())
                         .absolute(left, 0.0),
                 );
@@ -145,7 +130,7 @@ pub(super) fn editor_row_marks(
         {
             line_row = line_row.child(
                 row()
-                    .size(Size::Fixed(1.5), Size::Fixed(LINE_H_SMALL))
+                    .size_px(1.5, LINE_H_SMALL)
                     .fill(fg_text())
                     .absolute(x_at(caret_col), 2.0)
                     .blink(),
@@ -177,7 +162,7 @@ pub(super) fn editor_row_marks(
         .max(7.0);
         return line_row.child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
+                .size_px(width, LINE_H_SMALL)
                 .fill(fg_text().alpha(150))
                 .absolute(x_at(caret_col), 1.0)
                 .blink(),
@@ -189,7 +174,7 @@ pub(super) fn editor_row_marks(
     {
         line_row = line_row.child(
             row()
-                .size(Size::Fixed(1.5), Size::Fixed(LINE_H_SMALL))
+                .size_px(1.5, LINE_H_SMALL)
                 .fill(fg_text())
                 .absolute(x_at(caret_col), 2.0)
                 .blink(),

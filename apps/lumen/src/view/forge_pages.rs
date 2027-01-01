@@ -12,12 +12,12 @@ use crate::view::inspector::fit_path::text_width;
 use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::{CONTROL, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, SPACE_MD, fg_text};
+use crate::view::theme::{CONTROL, FS_SMALL, LINE_H_BODY, SPACE_MD, fg_text};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 pub(super) use crate::view::widgets::text_line as line;
 use crate::view::widgets::{
-    blank, fixed_label_semibold, hairline, icon_button, is_hovered, loading_row, spacer,
+    blank, hairline, icon_button, is_hovered, line_label_semibold, loading_row, spacer,
 };
 use lumen_i18n::Arg;
 use lumen_integrations::forge::MergeMethod;
@@ -43,12 +43,7 @@ pub(super) fn heading_row(key: &str, title: &str, width: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(fixed_label_semibold(
-            title,
-            FS_SMALL,
-            fg_text(),
-            LINE_H_SMALL,
-        ))
+        .child(line_label_semibold(title, FS_SMALL, fg_text()))
 }
 
 pub(super) use crate::view::widgets::feedback::error_box;

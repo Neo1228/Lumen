@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self};
 use std::time::Duration;
 
-use lumen_editor::diagnostics::{Diagnostic, cargo_diagnostics};
+use lumen_common::sandbox::Tools;
+use lumen_editor::diagnostics::{Checked, Diagnostic, cargo_diagnostics};
 use lumen_editor::limits::LARGE_FILE_BYTES;
 use lumen_editor::lsp::{Detection, Event, Session};
 
 use crate::State;
 use crate::status::StatusMessage;
+use crate::tool_trust::ToolThen;
 
 /// Bound for a `cargo` diagnostics pass.
 const DIAGNOSTICS_TIMEOUT: Duration = Duration::from_secs(20);
@@ -124,6 +126,13 @@ impl State {
         }
     }
 
+    /// Get what the running server needs for `path`; nothing when its files are as before.
+    fn lsp_fetch(&mut self, path: &Path) {
+        if let Some(plan) = self.code.tools.lsp_plan.clone() {
+            self.tool_fetch(plan.binary.as_os_str(), path, Some(plan.clone()));
+        }
+    }
+
     fn lsp_send_open(&mut self, path: &Path, language: &str) {
         let text = self
             .code
@@ -134,17 +143,23 @@ impl State {
         if let Some(session) = self.code.tools.lsp.as_mut() {
             session.did_open(path, language, &text);
         }
+        self.lsp_fetch(path);
         self.lsp_schedule_decor(true);
     }
 
     /// Spawn the server for `plan` (replacing a running one) and open the editor's document.
     pub(crate) fn lsp_start(&mut self, plan: LspPlan, open: &Path) {
         self.lsp_stop_session();
+        let then = ToolThen::Serve(plan.clone(), open.to_path_buf());
+        if !self.tool_may_start(&plan.binary, then) {
+            return;
+        }
         match Session::spawn_with(
             &plan.binary,
             &plan.args,
             &self.ws.cwd,
             self.code.remote_schemas,
+            &self.tools(),
         ) {
             Ok(session) => {
                 self.code.tools.lsp = Some(session);
@@ -226,6 +241,7 @@ impl State {
         if let Some(session) = self.code.tools.lsp.as_mut() {
             session.did_save(&path);
         }
+        self.lsp_fetch(&path);
     }
 
     /// Drain the session, restart a dead one when its backoff is due, keep the tick polling while
@@ -238,7 +254,8 @@ impl State {
 
     fn poll_lsp_sessions(&mut self) -> bool {
         let now = self.store.clock.now();
-        let mut changed = self.poll_parked_servers();
+        let mut changed = self.poll_tool_fetch();
+        changed |= self.poll_parked_servers();
         changed |= self.poll_lsp_apply();
         let applying = self.code.tools.lsp_x.apply.is_some();
         if self.code.tools.lsp.is_none() && self.code.tools.lsp_backoff.take_due(now) {
@@ -312,6 +329,16 @@ impl State {
                 result,
             } => self.lsp_response(kind, token, &path, version, result),
             Event::ApplyEdit { id, label, edit } => self.lsp_server_apply_edit(id, label, &edit),
+            Event::Refused(refused) => {
+                if let Some(plan) = self.code.tools.lsp_plan.clone() {
+                    self.tool_was_refused(refused, Some(plan));
+                }
+            }
+            Event::RefusedElsewhere(path) => {
+                if let Some(plan) = self.code.tools.lsp_plan.clone() {
+                    self.tool_was_refused_elsewhere(&path, &plan);
+                }
+            }
             Event::Exited(reason) => self.lsp_exited(&reason),
         }
     }
@@ -360,7 +387,7 @@ impl State {
         self.status = StatusMessage::from(self.code.tools.lsp_note.clone().unwrap_or_default());
     }
 
-    fn lsp_restart(&mut self) -> bool {
+    pub(crate) fn lsp_restart(&mut self) -> bool {
         let Some(plan) = self.code.tools.lsp_plan.clone() else {
             return false;
         };
@@ -503,6 +530,7 @@ impl State {
                 StatusMessage::info(lumen_i18n::tr("state.msg.open_a_file_in_the_editor_first"));
             return;
         };
+        self.code.tools.fetch.again();
         self.lsp_start(plan, &path);
         if self.code.tools.lsp.is_some() {
             self.code.tools.lsp_x.restart_pending = true;
@@ -587,18 +615,40 @@ impl State {
             }
             return;
         }
-        // Unbounded: one result per run.
-        let (tx, rx) = mpsc::channel();
-        self.code.diag.rx = Some(rx);
         self.code.diag.running = true;
         self.code.diag.requested = print_when_done;
         self.status = StatusMessage::info(lumen_i18n::tr("state.msg.running_diagnostics"));
         let cwd = self.ws.cwd.clone();
+        // It only reads the package cache: what is missing there comes first.
+        if self.tool_fetch("cargo".as_ref(), &cwd, None) {
+            self.code.diag.after_fetch = true;
+            return;
+        }
+        self.start_check();
+    }
+
+    /// Start the check that waited for a download.
+    pub(crate) fn check_after_fetch(&mut self) {
+        if std::mem::take(&mut self.code.diag.after_fetch) {
+            self.start_check();
+        }
+    }
+
+    fn start_check(&mut self) {
+        // Unbounded: one result per run.
+        let (tx, rx) = mpsc::channel();
+        self.code.diag.rx = Some(rx);
+        let cwd = self.ws.cwd.clone();
+        let tools = self.tools();
         let check = self.code.diag.check.unwrap_or(cargo_diagnostics);
         std::thread::spawn(lumen_i18n::inherit(move || {
-            let diagnostics = check(&cwd, DIAGNOSTICS_TIMEOUT);
-            let _ = tx.send(diagnostics);
+            let _ = tx.send(check(&tools, &cwd, DIAGNOSTICS_TIMEOUT));
         }));
+    }
+
+    /// Why the last check is not the whole truth: one line, when the tool failed.
+    pub fn diagnostics_failure(&self) -> Option<&str> {
+        self.code.diag.failure.as_deref()
     }
 
     /// True once a diagnostics run has completed for this state, even when the
@@ -608,6 +658,9 @@ impl State {
     }
 }
 
+/// What reads the diagnostics of a folder in the time given.
+pub(crate) type Checker = fn(&Tools, &Path, Duration) -> Checked;
+
 /// Background `cargo check` diagnostics run and its completion channel.
 #[derive(Default)]
 pub(crate) struct DiagState {
@@ -615,7 +668,11 @@ pub(crate) struct DiagState {
     pub(crate) running: bool,
     pub(crate) requested: bool,
     pub(crate) auto_pending: bool,
+    /// It starts when a download has ended.
+    pub(crate) after_fetch: bool,
+    /// What the last run failed with.
+    pub(crate) failure: Option<String>,
     /// Stands in for `cargo check` in tests, which must not build whatever surrounds them.
-    pub(crate) check: Option<fn(&Path, Duration) -> Vec<Diagnostic>>,
-    pub(crate) rx: Option<mpsc::Receiver<Vec<Diagnostic>>>,
+    pub(crate) check: Option<Checker>,
+    pub(crate) rx: Option<mpsc::Receiver<Checked>>,
 }

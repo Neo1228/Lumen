@@ -8,13 +8,13 @@ use crate::view::i18n::{align_start, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::rail::{HistoryDir, history_button};
 use crate::view::theme::{
-    CONTROL_COMPACT, CONTROL_LARGE, FS_EMPHASIS, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL,
-    RADIUS_MD, RADIUS_XS, SPACE_MD, canvas, divider, edges, fg_text, frame_divider, muted,
+    CONTROL_COMPACT, CONTROL_LARGE, FS_EMPHASIS, FS_SMALL, ICON_MD, RADIUS_MD, RADIUS_XS, SPACE_MD,
+    canvas, divider, edges, fg_text, frame_divider, muted,
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
-    ScrollThumb, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
+    ScrollThumb, fixed_label, hairline, is_hovered, line_label_medium, line_label_semibold,
     scroll_thumb, spacer, thumb_len,
 };
 use lumen_i18n::Arg;
@@ -175,12 +175,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
             row()
                 .heading(1)
                 .label(title.clone())
-                .child(fixed_label_semibold(
-                    &title,
-                    FS_EMPHASIS,
-                    fg_text(),
-                    LINE_H_BODY,
-                )),
+                .child(line_label_semibold(&title, FS_EMPHASIS, fg_text())),
         )
         .child(spacer())
         .then_if(kind == PageKind::Skills, |el| {
@@ -234,12 +229,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                             .center()
                             .gap(SPACE_SM)
                             .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, t().on_accent))
-                            .child(fixed_label_medium(
-                                &new,
-                                FS_SMALL,
-                                t().on_accent,
-                                LINE_H_SMALL,
-                            )),
+                            .child(line_label_medium(&new, FS_SMALL, t().on_accent)),
                         |s: &mut State| s.open_row_menu("page.skills.new"),
                     )
                     .access(lumen_framework::AccessInfo::default().with_menu_popup())

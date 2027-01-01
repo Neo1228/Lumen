@@ -19,8 +19,8 @@ use crate::view::widgets::controls::{
     footer_button, row_overflow,
 };
 use crate::view::widgets::{
-    dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, icon_button,
-    is_hovered, modal_overlay, scrim, spacer,
+    dialog_surface, fixed_label, fixed_label_semibold, hairline, icon_button, is_hovered,
+    modal_overlay, scrim, spacer,
 };
 use lumen_i18n::Arg;
 
@@ -110,6 +110,7 @@ fn checkable_button(state: &State, label: &str, key: &str, active: bool, width: 
 }
 
 mod editor_dialog;
+mod empty;
 mod list;
 mod sidebar;
 pub(in crate::view) use editor_dialog::automations_overlay;

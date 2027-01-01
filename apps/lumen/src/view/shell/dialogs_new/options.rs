@@ -6,6 +6,7 @@ use crate::view::theme::{
     FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H,
     TEXT_PAIR_H, edges, red,
 };
+use crate::view::widgets::{line_label, line_label_medium};
 
 /// One `PROPERTY_ROW`: 107px key, then the value, below a 1px rule.
 pub(super) fn property_row(key: &str, value: El) -> El {
@@ -46,7 +47,7 @@ pub(super) fn disclosure(
                 .padding(edges(0.0, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_MD)
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     label,
                     FS_BODY,
                     if strong || hovered {
@@ -54,7 +55,6 @@ pub(super) fn disclosure(
                     } else {
                         muted()
                     },
-                    LINE_H_BODY,
                 ))
                 .child(
                     El::icon(
@@ -171,13 +171,12 @@ pub(super) fn also_section(state: &State, view: &NewWorkspaceView, inner: f32, s
             .child(
                 col()
                     .size(Size::Fixed(text_w), Size::Fixed(TEXT_PAIR_H))
-                    .child(fixed_label(
+                    .child(line_label(
                         &name,
                         FS_BODY,
                         if project.git { fg_text() } else { dim() },
-                        LINE_H_BODY,
                     ))
-                    .child(fixed_label(
+                    .child(line_label(
                         &detail,
                         FS_CAPTION,
                         if project.failed && project.git {
@@ -185,7 +184,6 @@ pub(super) fn also_section(state: &State, view: &NewWorkspaceView, inner: f32, s
                         } else {
                             dim()
                         },
-                        LINE_H_SMALL,
                     )),
             );
         stack.push(

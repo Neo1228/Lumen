@@ -5,6 +5,7 @@ pub use crate::app_state::{
     DEFAULT_SIZE, INBOX_TAB, PULL_REQUEST_TAB, SETTINGS_TAB, TASKS_TAB, default_data_dir,
     install_mcp_token_source, localized_error,
 };
+pub use crate::command_sandbox::{sandbox_says_more, sandbox_sentence};
 pub use crate::cost::{BreakTotal, UsageParts, UsageSummary};
 pub use crate::drag::WorkspaceDropZone;
 pub use crate::settings::{EditorPreview, PreviewLine};
@@ -17,6 +18,7 @@ pub use crate::tabs::{BROWSER_TAB, DIFF_TAB, EDITOR_TAB_PREFIX};
 #[cfg(any(test, feature = "test-support"))]
 pub use crate::test_hooks::RawFields;
 pub use lumen_common::sandbox::Level as CommandSandboxLevel;
+pub use lumen_common::sandbox::Standing as SandboxStanding;
 pub use lumen_provider::approval_risk;
 /// The declarative plugin UI tree and JSON values, for the views that draw plugin panels.
 pub mod plugin_ui {
@@ -62,6 +64,7 @@ pub use crate::sidebar_plan::{
 };
 pub use crate::starter_tasks::Starter;
 pub use crate::test_explorer::{TestRow, TestStatus};
+pub use crate::tool_fetch::ToolNotice;
 pub use crate::user_input_cards::{MIN_SECRET_CHARS, secret_field_key};
 pub use crate::workspaces::port_forward::{
     ForwardError, ForwardField, ForwardForm, PortForward, PortsDialog, parse_forward,

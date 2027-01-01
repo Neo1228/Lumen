@@ -16,7 +16,7 @@ use crate::view::theme::{
     green, muted, yellow,
 };
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
-use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered, spacer};
+use crate::view::widgets::{fixed_label, is_hovered, line_label, line_label_semibold, spacer};
 use lumen_i18n::Arg;
 
 const LANE_GAP: f32 = SPACE_MD;
@@ -97,11 +97,10 @@ fn dashboard_toolbar(state: &State, width: f32) -> El {
                 .gap(SPACE_MD)
                 .on_press(|_s: &mut State| {})
                 .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(&shown, FS_BODY, (search_w - 48.0).max(40.0), false),
                     FS_BODY,
                     if query.is_empty() { dim() } else { fg_text() },
-                    LINE_H_BODY,
                 )),
         )
         .child(
@@ -180,7 +179,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                 .size(Size::Fixed(width), Size::Fixed(120.0))
                 .center()
                 .gap(SPACE_MD)
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(
                         &tr("a11y_i18n.dashboard.no_matches"),
                         FS_BODY,
@@ -189,7 +188,6 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                     ),
                     FS_BODY,
                     muted(),
-                    LINE_H_BODY,
                 )),
         );
         total += 120.0 + 12.0;
@@ -205,18 +203,12 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                     ICON_XL,
                     muted(),
                 ))
-                .child(fixed_label_semibold(
+                .child(line_label_semibold(
                     &tr("dashboard.empty_title"),
                     FS_BODY,
                     fg_text(),
-                    LINE_H_BODY,
                 ))
-                .child(fixed_label(
-                    &tr("dashboard.empty_detail"),
-                    FS_SMALL,
-                    muted(),
-                    LINE_H_SMALL,
-                ))
+                .child(line_label(&tr("dashboard.empty_detail"), FS_SMALL, muted()))
                 .child(
                     crate::view::widgets::small_button(
                         state,
@@ -266,17 +258,11 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                             .fill(lane_color(*lane))
                             .radius(RADIUS_XS),
                     )
-                    .child(fixed_label_semibold(
-                        &lane_label(*lane),
-                        FS_SMALL,
-                        fg_text(),
-                        LINE_H_SMALL,
-                    ))
-                    .child(fixed_label(
+                    .child(line_label_semibold(&lane_label(*lane), FS_SMALL, fg_text()))
+                    .child(line_label(
                         &lane_cards.len().to_string(),
                         FS_CAPTION,
                         muted(),
-                        LINE_H_SMALL,
                     ));
                 state.kanban_lane(
                     &format!("dashboard.column.{}", lane.key()),
@@ -307,7 +293,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                         row()
                             .size(Size::Fixed(inner - 16.0), Size::Fixed(ROW_DETAIL_H))
                             .center()
-                            .child(fixed_label(
+                            .child(line_label(
                                 &fit_text(
                                     &tr("dashboard.lane_empty"),
                                     FS_SMALL,
@@ -316,7 +302,6 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                                 ),
                                 FS_SMALL,
                                 dim(),
-                                LINE_H_SMALL,
                             )),
                     );
                     lane_h += 44.0 + CARD_GAP;

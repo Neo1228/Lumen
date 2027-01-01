@@ -19,7 +19,7 @@ use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::search_box;
 use crate::view::widgets::text_line as line;
-use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, is_hovered, spacer};
+use crate::view::widgets::{hairline, is_hovered, line_label, line_label_medium, spacer};
 use lumen_core::timeutil::now_secs;
 use lumen_i18n::Arg;
 
@@ -65,11 +65,10 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
                 .key("history.action")
                 .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(&action, FS_CAPTION, width - 8.0, false),
                     FS_CAPTION,
                     dim(),
-                    LINE_H_SMALL,
                 )),
         );
         total += LINE_H_SMALL + GAP;
@@ -346,11 +345,10 @@ fn bulk_row(state: &State, width: f32, rows: &[HistoryRow], selected: usize) -> 
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .gap(SPACE_SM)
-        .child(fixed_label_medium(
+        .child(line_label_medium(
             &tr_args("history.selected_n", &[("n", Arg::Usize(selected))]),
             FS_SMALL,
             fg_text(),
-            LINE_H_SMALL,
         ))
         .child({
             let all_label = if all_selected {
@@ -473,18 +471,16 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .align(Align::Center)
                 .gap(SPACE_SM)
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &fit_text(&title, FS_BODY, text_w - 60.0, false),
                     FS_BODY,
                     fg_text(),
-                    LINE_H_BODY,
                 ))
                 .then_if(item.errors > 0, |el| {
-                    el.child(fixed_label(
+                    el.child(line_label(
                         &tr_args("history.error_count", &[("n", Arg::Usize(item.errors))]),
                         FS_CAPTION,
                         red(),
-                        LINE_H_SMALL,
                     ))
                 }),
         )

@@ -72,7 +72,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
         El::text(counter, FS_SMALL, fg_text())
             .key("viewer.pdf.counter")
             .medium()
-            .size(Size::Fixed(counter_w), Size::Fixed(LINE_H_SMALL)),
+            .size_px(counter_w, LINE_H_SMALL),
         image_tool_icon(
             icons::svg(AppIcon::ChevronRight),
             &tr("inspector.pdf.next"),
@@ -130,7 +130,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
     let mut tools = Vec::new();
     let mut zoom_row = if one_row {
         let mut joined = nav;
-        joined.push(row().size(Size::Fixed(12.0), Size::Fixed(1.0)));
+        joined.push(row().size_px(12.0, 1.0));
         joined.extend(zooms);
         joined
     } else {
@@ -160,11 +160,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
     if thumbs_w > 0.0 {
         middle = middle
             .child(thumb_strip(state, page, pages, content_h))
-            .child(
-                col()
-                    .size(Size::Fixed(1.0), Size::Fixed(content_h))
-                    .fill(divider()),
-            );
+            .child(col().size_px(1.0, content_h).fill(divider()));
     }
     middle = middle.child(canvas);
 
@@ -207,7 +203,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
                 )
                 .key("viewer.pdf.name")
                 .medium()
-                .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
+                .size_px(name_w, LINE_H_SMALL),
             )
             .child(spacer())
             .child(
@@ -217,7 +213,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
                     muted(),
                 )
                 .key("viewer.pdf.details")
-                .size(Size::Fixed(meta_w), Size::Fixed(LINE_H_SMALL)),
+                .size_px(meta_w, LINE_H_SMALL),
             ),
     )
 }

@@ -16,6 +16,7 @@ pub use lumen_common::guarded;
 pub use lumen_common::host;
 pub use lumen_common::open_files;
 pub use lumen_common::proc;
+pub use lumen_common::sandbox;
 pub use lumen_common::scratch;
 pub use lumen_common::visible;
 

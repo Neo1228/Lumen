@@ -55,6 +55,12 @@ pub(super) fn browser_menu_item(
     *menu = std::mem::replace(menu, col()).child(child);
 }
 
+/// `menu` at `width`, as tall as its rows.
+fn sized_to_content(menu: El, width: f32) -> El {
+    let height = crate::view::dialog_scroll::content_height(&menu);
+    menu.size_px(width, height)
+}
+
 /// Toolbar overflow menu anchored under the ellipsis button.
 pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f32) -> El {
     let menu_w = 236.0_f32.min((panel_w - 24.0).max(180.0));
@@ -63,7 +69,7 @@ pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f
         .key("browser.menu")
         .role("menu")
         .label(tr("browser.menu.title"))
-        .size(Size::Fixed(menu_w), Size::Fixed(0.0))
+        .size_px(menu_w, 0.0)
         .absolute(
             panel_x + (panel_w - menu_w - 10.0).max(8.0),
             panel_y + HEADER_H + ADDRESS_H + 3.0,
@@ -205,8 +211,7 @@ pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f
         "",
         |s| s.browser_open_settings(),
     );
-    let menu_h = crate::view::dialog_scroll::content_height(&menu);
-    menu.size(Size::Fixed(menu_w), Size::Fixed(menu_h))
+    sized_to_content(menu, menu_w)
 }
 
 /// Minus, percent, plus and reset.

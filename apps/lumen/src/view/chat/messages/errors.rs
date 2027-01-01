@@ -5,6 +5,7 @@ use crate::theme_tokens::SPACE_3XL;
 use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_SMALL, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
 };
+use crate::view::widgets::line_label;
 
 /// A text-only button in the Retry button's style, with its width.
 pub(super) fn recovery_button(
@@ -66,11 +67,10 @@ pub(super) fn decision_row(text: &str, chat_w: f32) -> El {
     row()
         .size(Size::Grow(1.0), Size::Fixed(DECISION_H))
         .align(Align::Center)
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(text, FS_SMALL, chat_w - 8.0, false),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ))
 }
 

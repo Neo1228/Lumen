@@ -7,6 +7,7 @@ use crate::view::theme::{
     LINE_H_SMALL, RADIUS_MD, RADIUS_SM, edges,
 };
 use crate::view::widgets::inline_empty;
+use crate::view::widgets::{line_label, line_label_medium};
 
 // ---- quick commands --------------------------------------------------------------------------
 
@@ -76,11 +77,10 @@ pub(super) fn quick_manage_dialog(
             })
             .border(over(t().border, t().surface_raised), 1.0)
             .center()
-            .child(fixed_label(
+            .child(line_label(
                 &label,
                 FS_SMALL,
                 if on { t().text } else { fg_body() },
-                LINE_H_SMALL,
             ))
     };
     use crate::state::QuickAction;
@@ -144,12 +144,7 @@ pub(super) fn quick_manage_dialog(
                 view.enter,
                 |s: &mut State, _on| s.quick_manage_toggle_enter(),
             ))
-            .child(fixed_label_medium(
-                &tr("quick.enter"),
-                FS_SMALL,
-                fg_body(),
-                LINE_H_SMALL,
-            )),
+            .child(line_label_medium(&tr("quick.enter"), FS_SMALL, fg_body())),
         24.0,
     ));
     if let Some(message) = view.error.as_deref() {

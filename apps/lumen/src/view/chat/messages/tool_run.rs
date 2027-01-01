@@ -5,6 +5,7 @@ use crate::theme_tokens::{SPACE_2XS, SPACE_SM};
 use crate::view::theme::{
     CONTROL_INNER, FS_BODY, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
 };
+use crate::view::widgets::line_label;
 
 /// The seconds a settled turn's process folds under, `None` while it runs or without tool calls.
 pub(in crate::view) fn worked_fold(msg: &Msg, streaming: bool) -> Option<u32> {
@@ -68,7 +69,7 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
     let counts_ink = if failed > 0 { red() } else { dim() };
     let count_label = |text: String| {
         let w = (text_width_px(&text, FS_SMALL, false) + 1.0).ceil();
-        El::text(text, FS_SMALL, counts_ink).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
+        El::text(text, FS_SMALL, counts_ink).size_px(w, LINE_H_SMALL)
     };
     let counts = (!marks.is_empty()).then(|| count_label(format!("· {}", marks.join(", "))));
     let counts_w = counts.as_ref().map_or(0.0, |_| {
@@ -143,10 +144,7 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
             .align(Align::Center)
             .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
             .child(El::icon(icons::svg(icon), ICON_MD, dim()))
-            .child(
-                El::text(label, FS_BODY, color)
-                    .size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)),
-            );
+            .child(El::text(label, FS_BODY, color).size_px(label_w, LINE_H_BODY));
         if let Some(counts) = counts {
             toggle = toggle.child(counts);
         }
@@ -154,10 +152,8 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
             toggle = toggle.child(El::icon(icons::svg(AppIcon::Check), ICON_SM, dim()));
         }
         if let Some(latest) = latest_text {
-            toggle = toggle.child(
-                El::text(latest, FS_SMALL, dim())
-                    .size(Size::Fixed(latest_w), Size::Fixed(LINE_H_SMALL)),
-            );
+            toggle =
+                toggle.child(El::text(latest, FS_SMALL, dim()).size_px(latest_w, LINE_H_SMALL));
         }
         return (META_TOGGLE_H, toggle);
     }
@@ -167,7 +163,7 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         .size(Size::Grow(1.0), Size::Fixed(height - 4.0))
         .gap(0.0);
     for line in &lines {
-        text = text.child(fixed_label(line, FS_BODY, color, LINE_H_BODY));
+        text = text.child(line_label(line, FS_BODY, color));
     }
     let mut toggle = row()
         .key(toggle_key)
@@ -183,7 +179,7 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
         .child(
             row()
-                .size(Size::Fixed(14.0), Size::Fixed(CONTROL_INNER))
+                .size_px(14.0, CONTROL_INNER)
                 .align(Align::Center)
                 .child(El::icon(icons::svg(icon), ICON_MD, color)),
         )

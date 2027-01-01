@@ -48,13 +48,13 @@ pub(super) fn git(
     path: &Path,
     args: &[&str],
 ) -> Result<(Option<i32>, String, String), WorkspaceError> {
-    run_git(proc::git_command(), path, args, Stdio::null())
+    run_git(proc::git_in(path, args), args, Stdio::null())
 }
 
 /// [`git`] without hooks, for what changes worktrees and branches: creating and removing them
 /// runs nothing the repository brought.
 pub(super) fn quiet_git_ok(path: &Path, args: &[&str]) -> Result<String, WorkspaceError> {
-    let (code, out, err) = run_git(proc::engine_git(), path, args, Stdio::null())?;
+    let (code, out, err) = run_git(proc::engine_git(path, args), args, Stdio::null())?;
     if code == Some(0) {
         return Ok(out);
     }
@@ -68,32 +68,25 @@ pub(super) fn engine_output(
     args: &[&str],
     input: Stdio,
 ) -> Result<(Option<i32>, String, String), WorkspaceError> {
-    let mut command = proc::engine_git();
-    command
-        .args([
-            "-c",
-            "core.splitIndex=false",
-            "-c",
-            "core.untrackedCache=false",
-            // git looks for changes inside a submodule by running there, with whatever
-            // settings that folder carries. A `.gitmodules` can say otherwise, so no
-            // command is let at a gitlink's folder either.
-            "-c",
-            "diff.ignoreSubmodules=dirty",
-            "-c",
-            "submodule.recurse=false",
-        ])
-        .envs(env.iter().copied());
-    run_git(command, path, args, input)
+    let mut all = vec![
+        "-c",
+        "core.splitIndex=false",
+        "-c",
+        "core.untrackedCache=false",
+    ];
+    // A `.gitmodules` can have git look inside a submodule after all, so no command is let at
+    // a gitlink's folder either.
+    all.extend(args);
+    let mut command = proc::engine_git(path, &all);
+    command.envs(env.iter().copied());
+    run_git(command, args, input)
 }
 
 fn run_git(
     mut command: std::process::Command,
-    path: &Path,
     args: &[&str],
     input: Stdio,
 ) -> Result<(Option<i32>, String, String), WorkspaceError> {
-    command.arg("-C").arg(path).args(args);
     if matches!(args, ["worktree", "add", ..]) {
         // Its refusals are told apart by their words.
         command.env("LC_ALL", "C");

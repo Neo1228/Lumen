@@ -13,9 +13,10 @@ use crate::view::settings::rows::{
 use crate::view::text::fit_text;
 use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_MD,
-    LINE_H_BODY, LINE_H_SMALL, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL,
+    LINE_H_SMALL, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL,
 };
 use crate::view::widgets::controls::ConfirmButton;
+use crate::view::widgets::line_label_medium;
 use lumen_i18n::Arg;
 
 mod links;
@@ -59,7 +60,7 @@ const PROMPTS: [&str; 3] = [
 fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     use crate::icons::{self, AppIcon};
     use crate::view::theme::{fg_text, muted, over};
-    use crate::view::widgets::{fixed_label, fixed_label_medium, ghost_svg_button, prompt_card};
+    use crate::view::widgets::{fixed_label, ghost_svg_button, prompt_card};
     const PAD: f32 = SPACE_XL;
     const BOX_PAD_X: f32 = SPACE_LG;
     const BOX_PAD_Y: f32 = SPACE_MD;
@@ -122,11 +123,10 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(El::icon(icons::svg(AppIcon::Sparkles), ICON_MD, muted()))
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &tr("Try it — suggested prompts"),
                     FS_EMPHASIS,
                     fg_text(),
-                    LINE_H_BODY,
                 )),
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(4.0)))
@@ -569,11 +569,7 @@ pub(in crate::view) fn browser_dialog_overlay(
         return None;
     }
     let dialog_error = state.pane_prefs().browser_dialog_error.clone();
-    let error_h = if dialog_error.is_empty() {
-        0.0
-    } else {
-        LINE_H_SMALL + SPACE_MD
-    };
+    let error_h = f32::from(!dialog_error.is_empty()) * (LINE_H_SMALL + SPACE_MD);
     let (panel_w, panel_h, title): (f32, f32, &str) =
         (520.0, 228.0 + error_h, "Import browser cookies");
     let panel_w = panel_w.min(width - 32.0).max(280.0);
@@ -582,7 +578,7 @@ pub(in crate::view) fn browser_dialog_overlay(
     let y = ((height - panel_h) / 2.0).max(0.0);
     let inner_w = panel_w - 40.0;
     let header = row()
-        .size(Size::Fixed(panel_w), Size::Fixed(52.0))
+        .size_px(panel_w, 52.0)
         .align(Align::Center)
         .padding(Edges::xy(SPACE_2XL, 0.0))
         .child(
@@ -598,7 +594,7 @@ pub(in crate::view) fn browser_dialog_overlay(
         ));
     let footer = |buttons: Vec<El>| {
         row()
-            .size(Size::Fixed(panel_w), Size::Fixed(64.0))
+            .size_px(panel_w, 64.0)
             .align(Align::Center)
             .justify(Justify::End)
             .padding(Edges::xy(SPACE_2XL, 0.0))
@@ -631,11 +627,11 @@ pub(in crate::view) fn browser_dialog_overlay(
         );
         let lines = crate::view::text::wrap_help(&description, FS_SMALL, inner_w);
         let desc_h = lines.len().max(1) as f32 * 16.0;
-        let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
+        let mut desc_col = col().size_px(inner_w, desc_h);
         for line in lines {
             desc_col = desc_col.child(
                 El::text(line, FS_SMALL, crate::view::theme::muted())
-                    .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
+                    .size_px(inner_w, LINE_H_SMALL),
             );
         }
         let mut body = col()
@@ -649,7 +645,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                     FS_SMALL,
                     crate::view::theme::muted(),
                 )
-                .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
+                .size_px(inner_w, LINE_H_SMALL),
             )
             .child(field);
         if !dialog_error.is_empty() {
@@ -659,7 +655,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                     FS_SMALL,
                     t().danger,
                 )
-                .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
+                .size_px(inner_w, LINE_H_SMALL),
             );
         }
         if stored > 0 {
@@ -669,7 +665,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                     FS_SMALL,
                     crate::view::theme::muted(),
                 )
-                .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
+                .size_px(inner_w, LINE_H_SMALL),
             );
         }
         body
@@ -703,7 +699,7 @@ pub(in crate::view) fn browser_dialog_overlay(
         buttons
     };
     let panel = dialog_surface("settings.browser.dialog")
-        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .size_px(panel_w, panel_h)
         .absolute(x, y)
         .gap(0.0)
         .child(header)

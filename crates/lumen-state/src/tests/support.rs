@@ -218,6 +218,7 @@ pub(super) fn disk_ids(data: &Path) -> Vec<String> {
 }
 
 pub(super) fn slow_upper(
+    _tools: &lumen_common::sandbox::Tools,
     _path: &Path,
     text: &str,
     _timeout: Duration,
@@ -227,6 +228,7 @@ pub(super) fn slow_upper(
 }
 
 pub(super) fn failing_format(
+    _tools: &lumen_common::sandbox::Tools,
     _path: &Path,
     _text: &str,
     _timeout: Duration,
@@ -270,6 +272,7 @@ pub(super) fn gated_index(root: &Path) -> lumen_workspace::quick::QuickIndex {
 
 /// Format runner that waits for `release` next to the file.
 pub(super) fn gated_upper(
+    _tools: &lumen_common::sandbox::Tools,
     path: &Path,
     text: &str,
     _timeout: Duration,
@@ -388,7 +391,7 @@ pub(super) fn open_in(state: &mut State, path: &str) {
 /// A state with a turn streaming into a new session; the sender feeds its events.
 pub(super) fn streaming_state(tag: &str) -> (State, TestDir, mpsc::Sender<ChatEvent>) {
     let (mut state, dir) = fresh_state(tag);
-    state.code.diag.check = Some(|_, _| Vec::new());
+    state.code.diag.check = Some(|_, _, _| lumen_editor::diagnostics::Checked::default());
     state.new_session();
     let index = state.active_index();
     if let Some(session) = state.chats.sessions.get_mut(index) {

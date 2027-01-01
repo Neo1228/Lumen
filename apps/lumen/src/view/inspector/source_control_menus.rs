@@ -442,6 +442,10 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
         } else {
             return None;
         };
+    let body = match state.scm_discard_note() {
+        Some(note) => format!("{body}\n{note}"),
+        None => body,
+    };
     let dialog_w = 420.0_f32.min((width - 32.0).max(160.0));
     let inner_w = (dialog_w - 42.0).max(80.0);
     let title_shown = fit_text(&title, DIALOG_TITLE_FS, inner_w, true);
@@ -483,6 +487,12 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
                         .on_press(cancel)
                         .build(state),
                 )
+                .children(state.scm_discard_opens().map(|_| {
+                    let label = tr("git.filter.open");
+                    DialogButton::new("scm.confirm.open", &label, ButtonVariant::Outline)
+                        .on_press(|s: &mut State| s.scm_discard_open())
+                        .build(state)
+                }))
                 .child(
                     DialogButton::new(
                         go_key,

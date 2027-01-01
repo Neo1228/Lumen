@@ -3,9 +3,9 @@
 use super::*;
 use crate::view::theme::{
     ALPHA_FADED, ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD,
-    ICON_SM, LINE_H_SMALL, RADIUS_SM, RADIUS_XS, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges, muted,
-    red,
+    ICON_SM, RADIUS_SM, RADIUS_XS, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges, muted, red,
 };
+use crate::view::widgets::line_label_medium;
 
 /// Title (standalone terminal only), tabs, split controls, floating toggle, quick commands,
 /// history, broadcast, find, copy, restart and the overflow menu. A terminal in its own centre
@@ -144,11 +144,10 @@ fn title_parts(
                     .padding(Edges::xy(SPACE_XS, 0.0))
                     .gap(SPACE_XS)
                     .align(Align::Center)
-                    .child(fixed_label_medium(
+                    .child(line_label_medium(
                         &shown,
                         FS_CAPTION,
                         if hovered { t().text } else { muted() },
-                        LINE_H_SMALL,
                     ))
                     .child(El::icon(
                         icons::svg(AppIcon::Pencil),

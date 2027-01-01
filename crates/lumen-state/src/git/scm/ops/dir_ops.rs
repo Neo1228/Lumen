@@ -60,9 +60,9 @@ impl State {
             .into_iter()
             .map(|(path, _)| path)
             .collect();
-        if paths.is_empty() {
+        let Some(paths) = self.scm_without_filtered(area, paths) else {
             return;
-        }
+        };
         self.scm.menu = None;
         self.scm.confirm_seen.files = self.scm_file_marks(&paths);
         self.scm.confirm = Some(ScmConfirm::Discard { area, paths });

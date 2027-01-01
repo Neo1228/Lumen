@@ -11,7 +11,7 @@ use crate::view::theme::{
     SPACE_SM, SPACE_XS, cyan, dim, divider, fg_text, muted,
 };
 use crate::view::widgets::text_line as line;
-use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, spacer};
+use crate::view::widgets::{hairline, line_label, line_label_medium, spacer};
 use lumen_i18n::Arg;
 
 const MODE_H: f32 = CONTROL;
@@ -117,11 +117,10 @@ pub(super) fn cli_blocks(state: &State, width: f32) -> (Vec<El>, f32) {
                 .key("history.cli.notice")
                 .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(&notice, FS_CAPTION, width - 8.0, false),
                     FS_CAPTION,
                     dim(),
-                    LINE_H_SMALL,
                 )),
         );
         total += LINE_H_SMALL + GAP;
@@ -153,17 +152,15 @@ pub(super) fn cli_blocks(state: &State, width: f32) -> (Vec<El>, f32) {
             .size(Size::Fixed(width), Size::Fixed(h))
             .center()
             .gap(SPACE_XS)
-            .child(fixed_label_medium(
+            .child(line_label_medium(
                 &fit_text(&tr(title), FS_BODY, width - 16.0, false),
                 FS_BODY,
                 fg_text(),
-                LINE_H_BODY,
             ))
-            .child(fixed_label(
+            .child(line_label(
                 &fit_text(&tr(hint), FS_SMALL, width - 16.0, false),
                 FS_SMALL,
                 muted(),
-                LINE_H_SMALL,
             ));
         if let Some((open, _)) = crate::view::settings::fields::open_pane_button(
             state,
@@ -242,11 +239,10 @@ fn session_row(state: &State, width: f32, item: &CliSessionRow, now: u64, stacke
         )
         .justify(Justify::Center)
         .gap(0.0)
-        .child(fixed_label_medium(
+        .child(line_label_medium(
             &fit_text(&title, FS_BODY, text_w, false),
             FS_BODY,
             fg_text(),
-            LINE_H_BODY,
         ))
         .child(line(
             fit_text(&second, FS_SMALL, text_w, false),

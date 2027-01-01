@@ -7,6 +7,7 @@ use crate::view::theme::{
     CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, ICON_LG, ICON_MD, ICON_XL, LINE_H_BODY, RADIUS_MD,
     RADIUS_SM, SPACE_XS, red, yellow,
 };
+use crate::view::widgets::line_label;
 
 // ---- confirmation ------------------------------------------------------------------
 
@@ -36,11 +37,10 @@ pub(super) fn confirm_checkbox(state: &State, confirm: &ConfirmState) -> El {
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(boxed)
-                .child(fixed_label(
+                .child(line_label(
                     &tr("overlay.confirm.dont_ask"),
                     FS_BODY,
                     muted(),
-                    LINE_H_BODY,
                 )),
             |s: &mut State| {
                 s.confirm_toggle_dont_ask();

@@ -3,11 +3,12 @@
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::theme::{
-    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, ICON_SM, LINE_H_BODY,
-    LINE_H_SMALL, RADIUS_MD, RADIUS_XS, ROW_DETAIL_H, SPACE_XL, TEXT_PAIR_H, control_border, edges,
-    fg_text, muted, select_fill,
+    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, ICON_SM, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_XS, ROW_DETAIL_H, SPACE_XL, TEXT_PAIR_H, control_border, edges, fg_text,
+    muted, select_fill,
 };
 use crate::view::widgets::chip::Chip;
+use crate::view::widgets::{line_label, line_label_medium};
 
 pub(super) fn header(state: &State, panel_w: f32) -> El {
     let title = tr("Bot templates");
@@ -154,11 +155,10 @@ pub(super) fn list_pane(
                     ICON_SM,
                     muted(),
                 ))
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &category_label(category),
                     FS_SMALL,
                     muted(),
-                    LINE_H_SMALL,
                 )),
         );
         content_h += HEAD_H;
@@ -177,12 +177,7 @@ pub(super) fn list_pane(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(ROW_DETAIL_H))
                 .align(Align::Center)
-                .child(fixed_label(
-                    &tr("No templates match."),
-                    FS_BODY,
-                    muted(),
-                    LINE_H_BODY,
-                )),
+                .child(line_label(&tr("No templates match."), FS_BODY, muted())),
         );
         content_h = 40.0;
     }
@@ -272,11 +267,10 @@ pub(super) fn template_row(
         .size(Size::Fixed(text_w), Size::Fixed(CONTROL_INNER))
         .align(Align::Center)
         .gap(SPACE_MD);
-    title_row = title_row.child(fixed_label_medium(
+    title_row = title_row.child(line_label_medium(
         &fit_text(&title, FS_BODY, text_w - 90.0, true),
         FS_BODY,
         fg_text(),
-        LINE_H_BODY,
     ));
     if template.needs_setup() {
         let label = tr("Needs setup");

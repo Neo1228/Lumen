@@ -6,6 +6,7 @@ use crate::view::theme::{
     LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_XS, accent, cyan, dim, divider,
     fg_text, muted, red, yellow,
 };
+use crate::view::widgets::line_label;
 use crate::view::widgets::search_box;
 pub(super) use crate::view::widgets::text_line as line;
 
@@ -177,11 +178,10 @@ pub(super) fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -
                 .on_press(|s: &mut State| s.open_row_menu("skills.filter")),
         )
         .child(spacer())
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&count, FS_SMALL, (width - select_w - 8.0).max(24.0), false),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ))
 }
 
@@ -293,12 +293,7 @@ pub(super) fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEn
                 .fill(crate::theme_tokens::fg_u8(ALPHA_SOFT))
                 .radius(RADIUS_MD)
                 .center()
-                .child(fixed_label(
-                    &kind_label(entry.kind),
-                    FS_CAPTION,
-                    kind_color,
-                    LINE_H_SMALL,
-                )),
+                .child(line_label(&kind_label(entry.kind), FS_CAPTION, kind_color)),
         )
         .child(skill_text(entry, &shown_path, text_budget))
         .child(
@@ -425,12 +420,7 @@ fn skill_text(entry: &SkillEntry, shown_path: &str, text_budget: f32) -> El {
                 .gap(SPACE_SM)
                 .child(fixed_label_medium(&name, FS_BODY, fg_text(), LINE_H_BODY))
                 .then_if(!entry.enabled, |el| {
-                    el.child(fixed_label(
-                        &tr("skills.disabled"),
-                        FS_CAPTION,
-                        yellow(),
-                        LINE_H_SMALL,
-                    ))
+                    el.child(line_label(&tr("skills.disabled"), FS_CAPTION, yellow()))
                 })
                 .then_if(changed_badge.is_some(), |el| {
                     let text = changed_badge.as_deref().unwrap_or_default();
@@ -441,7 +431,7 @@ fn skill_text(entry: &SkillEntry, shown_path: &str, text_budget: f32) -> El {
                     el.child(fixed_label(text, FS_CAPTION, yellow(), LINE_H_SMALL))
                 })
                 .then_if(!entry.argument_hint.is_empty(), |el| {
-                    el.child(fixed_label(
+                    el.child(line_label(
                         &fit_text(
                             &tr_args("skills.args", &[("hint", Arg::Str(&entry.argument_hint))]),
                             FS_CAPTION,
@@ -450,23 +440,20 @@ fn skill_text(entry: &SkillEntry, shown_path: &str, text_budget: f32) -> El {
                         ),
                         FS_CAPTION,
                         dim(),
-                        LINE_H_SMALL,
                     ))
                 })
                 .then_if(entry.freshness == SkillFreshness::UpdateAvailable, |el| {
-                    el.child(fixed_label(
+                    el.child(line_label(
                         &tr("skills.freshness.update_available"),
                         FS_CAPTION,
                         yellow(),
-                        LINE_H_SMALL,
                     ))
                 })
                 .then_if(entry.freshness == SkillFreshness::UpToDate, |el| {
-                    el.child(fixed_label(
+                    el.child(line_label(
                         &tr("skills.freshness.up_to_date"),
                         FS_CAPTION,
                         cyan(),
-                        LINE_H_SMALL,
                     ))
                 }),
         )
@@ -476,10 +463,9 @@ fn skill_text(entry: &SkillEntry, shown_path: &str, text_budget: f32) -> El {
             muted(),
             LINE_H_SMALL,
         ))
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&detail, FS_CAPTION, text_budget, false),
             FS_CAPTION,
             dim(),
-            LINE_H_SMALL,
         ))
 }

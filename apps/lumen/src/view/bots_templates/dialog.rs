@@ -421,7 +421,7 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
         |s: &mut State| s.bots_close_share(),
     );
     let header = row()
-        .size(Size::Fixed(panel_w), Size::Fixed(56.0))
+        .size_px(panel_w, 56.0)
         .padding(edges(SPACE_XL, 0.0, SPACE_LG, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
@@ -432,15 +432,17 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
         )
         .child(close);
     let check = |key: String, label: String, on: bool, press: fn(&mut State)| {
-        crate::view::widgets::press::Pressable::new(key, label.clone()).build(
+        let text = El::text(label.clone(), FS_BODY, fg_text())
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY));
+        crate::view::widgets::press::Pressable::new(key, label).build(
             row()
-                .size(Size::Fixed(content_w), Size::Fixed(CONTROL_LARGE))
+                .size_px(content_w, CONTROL_LARGE)
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .radius(RADIUS_MD)
                 .child(
                     row()
-                        .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
+                        .size_px(LINE_H_SMALL, LINE_H_SMALL)
                         .radius(RADIUS_XS)
                         .border(control_border(), 1.0)
                         .fill(if on { t().selected } else { Color::TRANSPARENT })
@@ -449,16 +451,13 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
                             el.child(El::icon(icons::svg(AppIcon::Check), ICON_SM, fg_text()))
                         }),
                 )
-                .child(
-                    El::text(label, FS_BODY, fg_text())
-                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
-                ),
+                .child(text),
             press,
         )
     };
     let info = |label: &str, value: &str| {
         row()
-            .size(Size::Fixed(content_w), Size::Fixed(CONTROL))
+            .size_px(content_w, CONTROL)
             .align(Align::Center)
             .gap(SPACE_MD)
             .child(
@@ -475,7 +474,7 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
         .gap(SPACE_MD)
         .child(
             El::text(tr("settings_a.bot_share.subtitle"), FS_SMALL, muted())
-                .size(Size::Fixed(content_w), Size::Fixed(LINE_H_SMALL)),
+                .size_px(content_w, LINE_H_SMALL),
         )
         .child(info(
             &tr("settings_a.bot_share.base"),
@@ -508,7 +507,7 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
     if active {
         body = body.child(
             row()
-                .size(Size::Fixed(content_w), Size::Fixed(CONTROL_LARGE))
+                .size_px(content_w, CONTROL_LARGE)
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(
@@ -540,7 +539,7 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
     }
     body = body.child(
         El::text(tr("settings_a.bot_share.install_note"), FS_SMALL, muted())
-            .size(Size::Fixed(content_w), Size::Fixed(LINE_H_SMALL)),
+            .size_px(content_w, LINE_H_SMALL),
     );
     let cancel = footer_button(
         state,

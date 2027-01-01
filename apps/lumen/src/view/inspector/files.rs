@@ -14,8 +14,8 @@ use crate::view::theme::{
 };
 use crate::view::widgets::surfaces::Banner;
 use crate::view::widgets::{
-    ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, scroll_thumb, spacer,
-    thumb_len,
+    ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, line_label,
+    scroll_thumb, spacer, thumb_len,
 };
 
 pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
@@ -513,11 +513,10 @@ fn inspector_file_row_with(
                 move |s: &mut State| s.file_row_pressed(&path, true),
             );
         if let Some(mark) = entry.git_mark {
-            row_el = row_el.child(spacer()).child(fixed_label(
+            row_el = row_el.child(spacer()).child(line_label(
                 mark.letter(),
                 FS_CAPTION,
                 git_color(mark),
-                LINE_H_SMALL,
             ));
         }
         if selected {
@@ -577,12 +576,10 @@ fn inspector_file_row_with(
             move |s: &mut State| s.file_row_pressed(&path, false),
         );
     if let Some(mark) = entry.git_mark {
-        row_el = row_el.child(spacer()).child(fixed_label(
-            mark.letter(),
-            FS_CAPTION,
-            git_color(mark),
-            LINE_H_SMALL,
-        ));
+        row_el =
+            row_el
+                .child(spacer())
+                .child(line_label(mark.letter(), FS_CAPTION, git_color(mark)));
     }
     if selected || active {
         // Selected explorer row: accent wash + inset border hairline (no ring in dark).

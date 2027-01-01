@@ -208,12 +208,7 @@ impl<'a> Banner<'a> {
         self.surface()
             .size(Size::Fixed(self.width), Size::Fixed(self.height))
             .padding(Edges::xy(SPACE_LG, 0.0))
-            .child(crate::view::widgets::fixed_label(
-                &text,
-                FS_SMALL,
-                color,
-                LINE_H_SMALL,
-            ))
+            .child(crate::view::widgets::line_label(&text, FS_SMALL, color))
     }
 
     /// The whole message wrapped, with the action on the right. Returns the banner and its

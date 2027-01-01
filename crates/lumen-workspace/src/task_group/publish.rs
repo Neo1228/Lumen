@@ -22,6 +22,12 @@ pub fn commit_all(member: &Member, message: &str) -> Result<bool, String> {
         return Ok(false);
     }
     git(&member.path, &["add", "-A"], WRITE_TIMEOUT)?;
+    // The status is read without the filters of the repository: a change that one of them takes
+    // out is none once the files are staged.
+    let staged = ["diff", "--cached", "--name-only"];
+    if git(&member.path, &staged, WRITE_TIMEOUT)?.trim().is_empty() {
+        return Ok(false);
+    }
     git(&member.path, &["commit", "-m", message], WRITE_TIMEOUT)?;
     Ok(true)
 }

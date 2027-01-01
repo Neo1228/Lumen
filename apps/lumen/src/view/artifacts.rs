@@ -21,7 +21,8 @@ use crate::view::widgets::press::Pressable;
 use crate::view::widgets::search_frame;
 use crate::view::widgets::text_line as line;
 use crate::view::widgets::{
-    self, checkbox, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
+    self, checkbox, fixed_label_medium, is_hovered, line_label, line_label_medium,
+    line_label_semibold, spacer,
 };
 use lumen_i18n::Arg;
 
@@ -95,14 +96,13 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
             list = list.child(artifact_item(state, list_w, index, artifact));
         }
         if entries.len() > shown {
-            list = list.child(fixed_label(
+            list = list.child(line_label(
                 &tr_args(
                     "artifacts.more_not_shown",
                     &[("n", Arg::Usize(entries.len() - shown))],
                 ),
                 FS_CAPTION,
                 dim(),
-                LINE_H_SMALL,
             ));
         }
         let split = if stacked {
@@ -224,11 +224,10 @@ fn toolbar(state: &State, width: f32, count: usize) -> El {
     }
     row_el = row_el.child(spacer());
     let count_label = tr_count("artifacts.file_count", count);
-    row_el = row_el.child(fixed_label(
+    row_el = row_el.child(line_label(
         &fit_text(&count_label, FS_SMALL, 90.0, false),
         FS_SMALL,
         muted(),
-        LINE_H_SMALL,
     ));
     let session_label = tr_args(
         "artifacts.filter_session",
@@ -274,12 +273,7 @@ fn selection_bar(state: &State, width: f32, count: usize) -> El {
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(fixed_label_medium(
-            &label,
-            FS_SMALL,
-            fg_text(),
-            LINE_H_SMALL,
-        ))
+        .child(line_label_medium(&label, FS_SMALL, fg_text()))
         .child(spacer())
         .child(
             pill_button(
@@ -332,16 +326,15 @@ fn table_header(width: f32) -> El {
         .gap(SPACE_MD)
         .child(row().size(Size::Fixed(24.0), Size::Fixed(LINE_H_SMALL)))
         .child(
-            fixed_label(
+            line_label(
                 &fit_text(&tr("artifacts.column.name"), FS_CAPTION, name_w, false),
                 FS_CAPTION,
                 muted(),
-                LINE_H_SMALL,
             )
             .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
-            fixed_label(
+            line_label(
                 &fit_text(
                     &tr("artifacts.column.session"),
                     FS_CAPTION,
@@ -350,18 +343,12 @@ fn table_header(width: f32) -> El {
                 ),
                 FS_CAPTION,
                 muted(),
-                LINE_H_SMALL,
             )
             .size(Size::Fixed(session_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
-            fixed_label(
-                &tr("artifacts.column.action"),
-                FS_CAPTION,
-                muted(),
-                LINE_H_SMALL,
-            )
-            .size(Size::Fixed(action_w), Size::Fixed(LINE_H_SMALL)),
+            line_label(&tr("artifacts.column.action"), FS_CAPTION, muted())
+                .size(Size::Fixed(action_w), Size::Fixed(LINE_H_SMALL)),
         )
 }
 
@@ -414,29 +401,27 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
             .justify(Justify::Center)
             .gap(0.0)
             .child(fixed_label_medium(&path, FS_BODY, fg_text(), LINE_H_BODY))
-            .child(fixed_label(
+            .child(line_label(
                 &fit_text(&humanize_tool(&artifact.tool), FS_CAPTION, name_w, false),
                 FS_CAPTION,
                 muted(),
-                LINE_H_SMALL,
             )),
     )
     .child(
         row()
             .size(Size::Fixed(session_w), Size::Fixed(CONTROL_COMPACT))
             .align(Align::Center)
-            .child(fixed_label(
+            .child(line_label(
                 &fit_text(&session, FS_SMALL, session_w - 8.0, false),
                 FS_SMALL,
                 muted(),
-                LINE_H_SMALL,
             )),
     )
     .child(
         row()
             .size(Size::Fixed(action_w), Size::Fixed(CONTROL_COMPACT))
             .align(Align::Center)
-            .child(fixed_label(
+            .child(line_label(
                 &fit_text(&action, FS_SMALL, action_w, false),
                 FS_SMALL,
                 if artifact.action == "Created" {
@@ -444,7 +429,6 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
                 } else {
                     accent()
                 },
-                LINE_H_SMALL,
             )),
     )
 }
@@ -479,17 +463,15 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
                     .size(Size::Grow(1.0), Size::Fixed(TEXT_PAIR_H))
                     .justify(Justify::Center)
                     .gap(0.0)
-                    .child(fixed_label_medium(
+                    .child(line_label_medium(
                         &fit_text(&title, FS_BODY, width - 20.0, false),
                         FS_BODY,
                         fg_text(),
-                        LINE_H_BODY,
                     ))
-                    .child(fixed_label(
+                    .child(line_label(
                         &fit_text(&subtitle, FS_CAPTION, width - 20.0, false),
                         FS_CAPTION,
                         muted(),
-                        LINE_H_SMALL,
                     )),
             ),
     );
@@ -579,12 +561,7 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
                 .key("artifacts.preview.body")
                 .size(Size::Fixed(width), Size::Fixed(60.0))
                 .center()
-                .child(fixed_label(
-                    &tr("artifacts.select_hint"),
-                    FS_SMALL,
-                    muted(),
-                    LINE_H_SMALL,
-                )),
+                .child(line_label(&tr("artifacts.select_hint"), FS_SMALL, muted())),
             60.0,
         );
     };
@@ -616,20 +593,18 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
                 .size(Size::Fixed(width), Size::Fixed(60.0))
                 .center()
                 .gap(SPACE_XS)
-                .child(fixed_label_semibold(
+                .child(line_label_semibold(
                     &tr("artifacts.binary"),
                     FS_BODY,
                     fg_text(),
-                    LINE_H_BODY,
                 ))
-                .child(fixed_label(
+                .child(line_label(
                     &tr_args(
                         "artifacts.binary_unavailable",
                         &[("size", Arg::Str(&format_bytes(preview.bytes)))],
                     ),
                     FS_SMALL,
                     muted(),
-                    LINE_H_SMALL,
                 )),
             60.0,
         );
@@ -676,18 +651,16 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
         )
         .gap(SPACE_XS)
         .child(body)
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&truncated_note, FS_CAPTION, width - 8.0, false),
             FS_CAPTION,
             if preview.truncated { cyan() } else { dim() },
-            LINE_H_SMALL,
         ));
     if preview.truncated {
-        col_out = col_out.child(fixed_label(
+        col_out = col_out.child(line_label(
             &tr("artifacts.preview_bounded"),
             FS_CAPTION,
             dim(),
-            LINE_H_SMALL,
         ));
         return (col_out, body_h + 2.0 * (SPACE_XS + LINE_H_SMALL));
     }

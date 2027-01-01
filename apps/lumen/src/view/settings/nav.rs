@@ -20,7 +20,8 @@ use crate::view::theme::{
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::icon_button;
 use crate::view::widgets::{
-    ScrollThumb, blank, fixed_label, fixed_label_medium, is_hovered, scroll_thumb, thumb_len,
+    ScrollThumb, blank, fixed_label, fixed_label_medium, is_hovered, line_label, line_label_medium,
+    scroll_thumb, thumb_len,
 };
 use lumen_i18n::Arg;
 
@@ -179,12 +180,7 @@ fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
             row()
                 .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .padding(Edges::xy(SPACE_LG, 0.0))
-                .child(fixed_label_medium(
-                    &label,
-                    FS_SMALL,
-                    side_fg(65.0),
-                    LINE_H_SMALL,
-                )),
+                .child(line_label_medium(&label, FS_SMALL, side_fg(65.0))),
         );
         out.push(row().size(Size::Fixed(width), Size::Fixed(4.0)));
         height += 20.0;
@@ -410,11 +406,10 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
                     .size(Size::Fixed(width), Size::Fixed(ITEM_H))
                     .center()
                     .radius(RADIUS_MD)
-                    .child(fixed_label_medium(
+                    .child(line_label_medium(
                         &tr("settings.clear_search"),
                         FS_SMALL,
                         muted(),
-                        LINE_H_SMALL,
                     )),
                 |s: &mut State| s.settings_clear_query(),
             ),
@@ -569,6 +564,12 @@ pub(in crate::view) fn settings_sidebar(
     let top_inset = chrome_inset(state).0;
     let back_key = format!("{key_prefix}settings.back");
     let back_hover = is_hovered(state, &back_key);
+    let back_label = fit_text(
+        &tr("settings.back_to_app"),
+        FS_EMPHASIS,
+        inner_w - 40.0,
+        true,
+    );
     let back = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_H))
         .padding(Edges::xy(SPACE_LG, SPACE_MD))
@@ -591,16 +592,10 @@ pub(in crate::view) fn settings_sidebar(
                             ICON_LG,
                             if back_hover { fg_text() } else { side_fg(65.0) },
                         ))
-                        .child(fixed_label_medium(
-                            &fit_text(
-                                &tr("settings.back_to_app"),
-                                FS_EMPHASIS,
-                                inner_w - 40.0,
-                                true,
-                            ),
+                        .child(line_label_medium(
+                            &back_label,
                             FS_EMPHASIS,
                             if back_hover { fg_text() } else { side_fg(65.0) },
-                            LINE_H_BODY,
                         )),
                     |s: &mut State| s.settings_back(),
                 ),
@@ -760,11 +755,10 @@ pub(in crate::view) fn settings_header(
                             )
                             .radius(RADIUS_SM)
                             .center()
-                            .child(fixed_label(
+                            .child(line_label(
                                 &fit_text(&title, FS_BODY, parent_budget.max(40.0), false),
                                 FS_BODY,
                                 if hovered { fg_text() } else { muted() },
-                                LINE_H_BODY,
                             )),
                         |s: &mut State| s.settings_close_sub(),
                     ),

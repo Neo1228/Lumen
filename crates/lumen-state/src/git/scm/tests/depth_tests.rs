@@ -429,6 +429,13 @@ fn a_conflicting_merge_can_be_aborted_from_the_panel() {
         state.scm_operation(),
         Some(crate::git::OperationKind::Merge)
     );
+    // It was started in a terminal: nothing happens before the person says so.
+    state.scm_operation_step(crate::git::OperationStep::Abort);
+    assert_eq!(state.scm_depth().confirm(), None);
+    assert!(state.scm_unknown_operation().is_some());
+    state.scm_operation_is_mine();
+    settle_all(&mut state);
+    assert!(state.scm_unknown_operation().is_none());
     state.scm_operation_step(crate::git::OperationStep::Continue);
     assert!(
         state.scm.ops.waiting.is_empty() && !state.scm.ops.running,

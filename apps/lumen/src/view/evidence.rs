@@ -17,7 +17,7 @@ use crate::view::theme::{
     RADIUS_MD, fg_text, green, muted, red, yellow,
 };
 use crate::view::widgets::press::Pressable;
-use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
+use crate::view::widgets::{fixed_label, is_hovered, line_label_medium, spacer};
 use lumen_i18n::Arg;
 
 /// Height of one claim note under a reply.
@@ -555,12 +555,7 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
             .border(t().border, 1.0)
             .radius(RADIUS_MD)
             .padding(Edges::all(CARD_PAD))
-            .child(fixed_label_medium(
-                &header,
-                FS_CAPTION,
-                muted(),
-                LINE_H_SMALL,
-            ));
+            .child(line_label_medium(&header, FS_CAPTION, muted()));
         for line in &lines {
             card = card.child(line_row(line, inner));
         }

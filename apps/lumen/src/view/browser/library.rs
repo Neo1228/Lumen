@@ -1,12 +1,19 @@
 //! Bookmarks, history and downloads.
 
 use super::*;
+use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::{
     CONTROL, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_MD, SPACE_MD,
     SPACE_SM, SPACE_XS, edges, muted,
 };
 use crate::view::widgets::inline_empty;
 use crate::view::widgets::list_row::ListRow;
+
+/// Two-line rows a library panel of height `h` has room for, twelve at most.
+fn rows_that_fit(h: f32) -> usize {
+    let room = h - CONTROL_LARGE - HAIRLINE - 2.0 * SPACE_MD - SPACE_MD;
+    ((room / (ROW_DETAIL_H + SPACE_XS)).floor().max(1.0) as usize).min(12)
+}
 
 /// Library drawer over the page viewport: history, bookmarks or downloads.
 pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: f32) -> Option<El> {
@@ -28,7 +35,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
         .key("browser.overlay.panel")
         .role("dialog")
         .label(title.clone())
-        .size(Size::Fixed(w), Size::Fixed(h))
+        .size_px(w, h)
         .absolute(x, y)
         .fill(t().surface_side)
         .border(over(t().border, canvas()), 1.0)
@@ -38,7 +45,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
         .on_press(|_s: &mut State| {})
         .child(
             row()
-                .size(Size::Fixed(w), Size::Fixed(CONTROL_LARGE))
+                .size_px(w, CONTROL_LARGE)
                 .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
                 .gap(SPACE_SM)
                 .align(Align::Center)
@@ -63,10 +70,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
         .child(hairline(divider(), 1.0));
     let mut body = col()
         .key("browser.overlay.body")
-        .size(
-            Size::Fixed(w),
-            Size::Fixed((h - CONTROL_LARGE - 1.0).max(0.0)),
-        )
+        .size_px(w, (h - CONTROL_LARGE - 1.0).max(0.0))
         .fill(t().surface_side)
         .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
         .gap(SPACE_XS)
@@ -86,19 +90,12 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
             .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
             .size(Size::Grow(1.0), Size::Fixed(CONTROL))
             .on_input(|s: &mut State, text: &str| s.browser_history_set_query(text));
-            body = body.child(
-                row()
-                    .size(Size::Fixed(inner_w), Size::Fixed(CONTROL))
-                    .child(field),
-            );
+            body = body.child(row().size_px(inner_w, CONTROL).child(field));
             let rows = ui.filtered_history();
             if rows.is_empty() {
                 body = body.child(inline_empty(&tr("browser.history.empty"), "", inner_w));
             }
-            let cap = (((h - CONTROL_LARGE - 1.0 - 16.0 - 28.0 - 8.0) / (ROW_DETAIL_H + SPACE_XS))
-                .floor()
-                .max(1.0) as usize)
-                .min(12);
+            let cap = rows_that_fit(h - 28.0);
             for (index, entry) in rows.iter().take(cap).enumerate() {
                 let title = if entry.title.trim().is_empty() {
                     entry.url.as_str()
@@ -121,10 +118,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
             if ui.bookmarks.is_empty() {
                 body = body.child(inline_empty(&tr("browser.bookmarks.empty"), "", inner_w));
             }
-            let cap = (((h - CONTROL_LARGE - 1.0 - 16.0 - 8.0) / (ROW_DETAIL_H + SPACE_XS))
-                .floor()
-                .max(1.0) as usize)
-                .min(12);
+            let cap = rows_that_fit(h);
             for (index, bookmark) in ui.bookmarks.iter().take(cap).enumerate() {
                 let title = if bookmark.title.trim().is_empty() {
                     bookmark.url.as_str()
@@ -134,7 +128,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
                 let label = tr_args("browser.row.open", &[("name", Arg::Str(title))]);
                 body = body.child(
                     row()
-                        .size(Size::Fixed(inner_w), Size::Fixed(ROW_DETAIL_H))
+                        .size_px(inner_w, ROW_DETAIL_H)
                         .gap(SPACE_XS)
                         .align(Align::Center)
                         .child(
@@ -166,10 +160,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
             if ui.downloads.is_empty() {
                 body = body.child(inline_empty(&tr("browser.downloads.empty"), "", inner_w));
             }
-            let cap = (((h - CONTROL_LARGE - 1.0 - 16.0 - 36.0 - 8.0) / (ROW_DETAIL_H + SPACE_XS))
-                .floor()
-                .max(1.0) as usize)
-                .min(12);
+            let cap = rows_that_fit(h - 36.0);
             for (index, download) in ui.downloads.iter().rev().take(cap).enumerate() {
                 let label = fit_text(
                     &crate::state::browser_download_text(download),
@@ -200,24 +191,23 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
                 let text_w = inner_w - 8.0 - show_w - if done { 6.0 } else { 0.0 };
                 let mut line = row()
                     .key(format!("browser.downloads.row.{index}"))
-                    .size(Size::Fixed(inner_w), Size::Fixed(ROW_DETAIL_H))
+                    .size_px(inner_w, ROW_DETAIL_H)
                     .padding(Edges::xy(SPACE_SM, 0.0))
                     .gap(SPACE_SM)
                     .align(Align::Center)
                     .child(
                         col()
-                            .size(Size::Fixed(text_w), Size::Fixed(2.0 * LINE_H_SMALL))
+                            .size_px(text_w, 2.0 * LINE_H_SMALL)
                             .child(
                                 El::text(
                                     fit_text(&label, FS_SMALL, text_w, false),
                                     FS_SMALL,
                                     fg_text(),
                                 )
-                                .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
+                                .size_px(text_w, LINE_H_SMALL),
                             )
                             .child(
-                                El::text(detail, FS_CAPTION, muted())
-                                    .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
+                                El::text(detail, FS_CAPTION, muted()).size_px(text_w, LINE_H_SMALL),
                             ),
                     );
                 if done {
@@ -236,18 +226,15 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
             }
             if !ui.downloads.is_empty() {
                 body = body.child(
-                    row()
-                        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL))
-                        .align(Align::Center)
-                        .child(
-                            small_button(
-                                state,
-                                &tr("browser.dismiss"),
-                                "browser.downloads.clear",
-                                76.0,
-                            )
-                            .on_press(|s: &mut State| s.browser_dismiss_downloads()),
-                        ),
+                    row().size_px(inner_w, CONTROL).align(Align::Center).child(
+                        small_button(
+                            state,
+                            &tr("browser.dismiss"),
+                            "browser.downloads.clear",
+                            76.0,
+                        )
+                        .on_press(|s: &mut State| s.browser_dismiss_downloads()),
+                    ),
                 );
             }
         }

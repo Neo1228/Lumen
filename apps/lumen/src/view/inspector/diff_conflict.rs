@@ -13,8 +13,8 @@ use crate::view::inspector::diff::rows::message;
 use crate::view::inspector::fit_path::text_width;
 use crate::view::inspector::metrics::{
     CHIP_H_PX, CHIP_PAD_X_PX, COUNTER_PAD_X_PX, HEADER_GAP_PX, HEADER_ICON_PX, HEADER_PAD_LEFT_PX,
-    HEADER_PAD_RIGHT_PX, HEADER_ROW1_H_PX, HEADER_ROW2_GAP_PX, HEADER_ROW2_H_PX,
-    SUBTITLE_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX, TITLE_ROW_H_PX,
+    HEADER_PAD_RIGHT_PX, HEADER_ROW1_H_PX, HEADER_ROW2_GAP_PX, HEADER_ROW2_H_PX, TITLE_FS_PX,
+    TITLE_LINE_H_PX, TITLE_ROW_H_PX,
 };
 use crate::view::prelude::*;
 use crate::view::text::{file_lang, fit_text, mono_width};
@@ -24,7 +24,7 @@ use crate::view::theme::{
     muted, over,
 };
 use crate::view::widgets::{
-    ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
+    ScrollThumb, hairline, icon_button, is_hovered, line_label, scroll_thumb, spacer, thumb_len,
 };
 use lumen_i18n::Arg;
 
@@ -62,20 +62,15 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
     let dir_budget = name_budget - name_w - HEADER_GAP_PX;
     if !dir.is_empty() && dir_budget > 30.0 {
         let prefix = super::fit_path_tail(&format!("{dir}/"), FS_CAPTION, dir_budget);
-        title = title.child(fixed_label(
-            &prefix,
-            FS_CAPTION,
-            muted(),
-            SUBTITLE_LINE_H_PX,
-        ));
+        title = title.child(line_label(&prefix, FS_CAPTION, muted()));
     }
     title = title.child(
         El::text(shown, TITLE_FS_PX, fg_text())
             .medium()
-            .size(Size::Fixed(name_w), Size::Fixed(TITLE_LINE_H_PX)),
+            .size_px(name_w, TITLE_LINE_H_PX),
     );
     let row1 = row()
-        .size(Size::Fixed(width), Size::Fixed(HEADER_ROW1_H_PX))
+        .size_px(width, HEADER_ROW1_H_PX)
         .padding(edges(HEADER_PAD_LEFT_PX, 0.0, HEADER_PAD_RIGHT_PX, 0.0))
         .gap(HEADER_GAP_PX)
         .align(Align::Center)
@@ -93,14 +88,14 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
         .child(title)
         .child(
             row()
-                .size(Size::Fixed(chip_w), Size::Fixed(CHIP_H_PX))
+                .size_px(chip_w, CHIP_H_PX)
                 .border(t().danger, 1.0)
                 .radius(RADIUS_SM)
                 .center()
-                .child(El::text(chip.clone(), FS_CAPTION, t().danger).size(
-                    Size::Fixed(text_width(&chip, FS_CAPTION, false) + 1.0),
-                    Size::Fixed(LINE_H_SMALL),
-                )),
+                .child(
+                    El::text(chip.clone(), FS_CAPTION, t().danger)
+                        .size_px(text_width(&chip, FS_CAPTION, false) + 1.0, LINE_H_SMALL),
+                ),
         );
     let count = view.blocks.len();
     let counter = match (view.load.clone(), count) {
@@ -110,15 +105,15 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
     };
     let can_stage = view.blocks.is_empty() && view.load == ConflictLoad::Ready;
     let mut row2 = row()
-        .size(Size::Fixed(width), Size::Fixed(HEADER_ROW2_H_PX))
+        .size_px(width, HEADER_ROW2_H_PX)
         .padding(edges(HEADER_PAD_LEFT_PX, 0.0, HEADER_PAD_RIGHT_PX, 0.0))
         .gap(HEADER_ROW2_GAP_PX)
         .align(Align::Center)
         .child(
             El::text(counter.clone(), FS_CAPTION, muted())
-                .size(
-                    Size::Fixed(text_width(&counter, FS_CAPTION, false) + COUNTER_PAD_X_PX),
-                    Size::Fixed(LINE_H_SMALL),
+                .size_px(
+                    text_width(&counter, FS_CAPTION, false) + COUNTER_PAD_X_PX,
+                    LINE_H_SMALL,
                 )
                 .padding(edges(SPACE_MD, 0.0, 0.0, 0.0)),
         )
@@ -148,10 +143,10 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
                 )
                 .on_press(|s: &mut State| s.conflict_step(false)),
             )
-            .child(El::text(position.clone(), FS_CAPTION, muted()).size(
-                Size::Fixed(text_width(&position, FS_CAPTION, false) + 1.0),
-                Size::Fixed(LINE_H_SMALL),
-            ))
+            .child(
+                El::text(position.clone(), FS_CAPTION, muted())
+                    .size_px(text_width(&position, FS_CAPTION, false) + 1.0, LINE_H_SMALL),
+            )
             .child(
                 icon_button(
                     state,
@@ -213,7 +208,7 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
         );
     }
     col()
-        .size(Size::Fixed(width), Size::Fixed(CONFLICT_HEAD_H))
+        .size_px(width, CONFLICT_HEAD_H)
         .child(row1)
         .child(row2)
 }

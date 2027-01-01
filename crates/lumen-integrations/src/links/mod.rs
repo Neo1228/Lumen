@@ -276,12 +276,12 @@ fn run_program(program: &str, args: &[&str], root: &Path) -> Result<Value, Strin
     let mut command = lumen_common::proc::command(program);
     command
         .args(args)
-        .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    lumen_core::git::clear_location_env(&mut command);
+    // `gh` and `glab` start git by themselves.
+    lumen_common::proc::guard_tool(&mut command, root);
     lumen_common::proc::withhold_lumen_secrets(&mut command);
     let mut child = command
         .spawn()

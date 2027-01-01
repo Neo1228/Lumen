@@ -17,7 +17,8 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, segment_group, segment_group_height, spacer,
+    fixed_label, fixed_label_medium, line_label, line_label_medium, segment_group,
+    segment_group_height, spacer,
 };
 use lumen_i18n::Arg;
 
@@ -87,18 +88,16 @@ fn item(
     let mut text = col()
         .size(Size::Fixed(text_w), Size::Fixed(ROW_H - 4.0))
         .justify(Justify::Center)
-        .child(fixed_label_medium(
+        .child(line_label_medium(
             &fit_text(title, FS_SMALL, text_w, true),
             FS_SMALL,
             fg_text(),
-            LINE_H_SMALL,
         ));
     if !detail.is_empty() {
-        text = text.child(fixed_label(
+        text = text.child(line_label(
             &fit_text(detail, FS_CAPTION, text_w, false),
             FS_CAPTION,
             muted(),
-            LINE_H_SMALL,
         ));
     }
     if let Some((name, open)) = open {
@@ -540,12 +539,8 @@ fn change_row(
         .gap(GAP)
         .child(fixed_label(&name, FS_SMALL, fg_text(), LINE_H));
     if !folder.is_empty() && folder_w > 24.0 {
-        text = text.child(fixed_label(
-            &fit_text(folder, FS_CAPTION, folder_w, false),
-            FS_CAPTION,
-            muted(),
-            LINE_H_SMALL,
-        ));
+        let folder = fit_text(folder, FS_CAPTION, folder_w, false);
+        text = text.child(fixed_label(&folder, FS_CAPTION, muted(), LINE_H_SMALL));
     }
     let open = crate::view::widgets::press::Pressable::new(
         format!("remote.panel.change.{key}.{at}.open"),
@@ -568,11 +563,10 @@ fn change_row(
             row()
                 .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
                 .center()
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &kind.letter().to_string(),
                     FS_SMALL,
                     git_color(kind),
-                    LINE_H_SMALL,
                 )),
         )
         .child(open)
@@ -849,11 +843,10 @@ pub(in crate::view) fn remote_panel_overlay(state: &State, width: f32, height: f
 
     let mut blocks: Vec<(El, f32)> = vec![
         (
-            fixed_label_medium(
+            line_label_medium(
                 &fit_text(&title, FS_EMPHASIS, inner, true),
                 FS_EMPHASIS,
                 fg_text(),
-                LINE_H_BODY,
             ),
             20.0,
         ),

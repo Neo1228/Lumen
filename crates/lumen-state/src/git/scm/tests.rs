@@ -749,6 +749,8 @@ fn delete_modify_conflict_keeps_the_file_or_the_deletion() {
     assert!(!repo.0.join("a.txt").exists());
 }
 
+#[cfg(unix)]
+mod attack_tests;
 mod depth_tests;
 mod scope_tests;
 

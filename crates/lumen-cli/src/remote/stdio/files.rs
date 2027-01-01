@@ -271,13 +271,7 @@ pub(super) fn write_file(
 
 /// Run git in the workspace without the repository's own helpers (monitor, external diff).
 pub(super) fn git(state: &State, args: &[&str]) -> Result<std::process::Output, String> {
-    lumen_common::proc::git_command()
-        .arg("-C")
-        .arg(state.cwd())
-        .args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0")
+    lumen_common::proc::git_in(state.cwd(), args)
         // The messages are matched below, so they must not be translated.
         .env("LC_ALL", "C")
         .stdin(Stdio::null())

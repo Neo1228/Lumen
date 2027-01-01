@@ -21,8 +21,8 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
-    disclosure_chevron, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered,
-    section_header, spacer,
+    disclosure_chevron, fixed_label, fixed_label_medium, is_hovered, line_label, line_label_medium,
+    line_label_semibold, section_header, spacer,
 };
 use lumen_i18n::Arg;
 
@@ -91,11 +91,10 @@ fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
             muted(),
         ))
         .child(fixed_label_medium(&title, FS_BODY, t().text, LINE_H_BODY))
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&hint, FS_SMALL, (inner_w - 16.0).max(0.0), false),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ))
         .child(crate::view::widgets::dashed_outline(
             inner_w,
@@ -199,11 +198,10 @@ fn checklist_row(state: &State, width: f32) -> El {
                 .radius(RADIUS_MD)
                 .then_if(hide_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
                 .center()
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &hide,
                     FS_SMALL,
                     if hide_hovered { fg_text() } else { tone },
-                    LINE_H_SMALL,
                 )),
             |s: &mut State| s.hide_checklist(),
         )
@@ -269,11 +267,10 @@ pub(in crate::view) fn section_head(
                 .gap(SPACE_XS)
                 .align(Align::Center)
                 .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
-                .child(fixed_label_semibold(
+                .child(line_label_semibold(
                     &shown_title,
                     FS_SMALL,
                     if hovered { fg_text() } else { tone },
-                    LINE_H_SMALL,
                 ))
                 .child(
                     row()
@@ -405,14 +402,13 @@ fn task_section(state: &State, width: f32) -> Vec<El> {
                         .padding(Edges::xy(SPACE_MD, 0.0))
                         .gap(SPACE_MD)
                         .align(Align::Center)
-                        .child(fixed_label(
+                        .child(line_label(
                             &fit_text(&task.name, FS_SMALL, name_w, false),
                             FS_SMALL,
                             t().text,
-                            LINE_H_SMALL,
                         ))
                         .child(spacer())
-                        .child(fixed_label(
+                        .child(line_label(
                             &detail,
                             FS_CAPTION,
                             if task.complete {
@@ -420,7 +416,6 @@ fn task_section(state: &State, width: f32) -> Vec<El> {
                             } else {
                                 crate::view::theme::yellow()
                             },
-                            LINE_H_SMALL,
                         )),
                     move |s: &mut State| s.open_task_group(&name),
                 ),
@@ -593,18 +588,16 @@ fn remote_host_row(
     let height = if folder.is_some() { 44.0 } else { 28.0 };
     let mut text = col()
         .size(Size::Grow(1.0), Size::Fixed(height - 8.0))
-        .child(fixed_label_medium(
+        .child(line_label_medium(
             &fit_text(&head, FS_SMALL, text_w, false),
             FS_SMALL,
             fg_text(),
-            LINE_H_SMALL,
         ));
     if let Some(folder) = folder {
-        text = text.child(fixed_label(
+        text = text.child(line_label(
             &fit_text(folder, FS_CAPTION, text_w, false),
             FS_CAPTION,
             muted(),
-            LINE_H_SMALL,
         ));
     }
     row()
@@ -642,11 +635,10 @@ fn remote_file_row(state: &State, width: f32, index: usize, entry: &RemoteEntry)
         line = line.child(row().size(Size::Fixed(ICON_SM), Size::Fixed(ICON_SM)));
     }
     crate::view::widgets::press::Pressable::new(&key, entry.path.clone())
-        .frame(line.child(fixed_label(
+        .frame(line.child(line_label(
             &fit_text(&entry.name, FS_SMALL, name_w.max(40.0), false),
             FS_SMALL,
             color,
-            LINE_H_SMALL,
         )))
         .radius(RADIUS_MD)
         .fill(if hovered {

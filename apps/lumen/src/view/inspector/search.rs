@@ -400,19 +400,10 @@ fn summary_row(state: &State, width: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(SUMMARY_H))
         .align(Align::Center)
         .gap(SPACE_XS);
-    line = line.child(
-        El::text(
-            fit_text(
-                &summary,
-                FS_CAPTION,
-                (width - action_w - 4.0).max(40.0),
-                false,
-            ),
-            FS_CAPTION,
-            color,
-        )
-        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
-    );
+    let text_w = (width - action_w - 4.0).max(40.0);
+    let shown = fit_text(&summary, FS_CAPTION, text_w, false);
+    line = line
+        .child(El::text(shown, FS_CAPTION, color).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)));
     if panel.is_running() {
         line = line.child(
             crate::view::widgets::press::Pressable::new(

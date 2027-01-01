@@ -9,9 +9,7 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{CONTROL, ROW_DETAIL_H, SPACE_MD};
 use crate::view::widgets::keys::{KeyStyle, key_cap};
-use crate::view::widgets::{
-    fixed_label, fixed_label_medium, hairline, is_hovered, keycap, modal_overlay, scrim, spacer,
-};
+use crate::view::widgets::{hairline, is_hovered, keycap, modal_overlay, scrim, spacer};
 use lumen_framework::{AccessInfo, Live};
 use lumen_i18n::Arg;
 use lumen_provider::Effort;

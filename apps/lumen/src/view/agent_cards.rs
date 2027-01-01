@@ -15,7 +15,9 @@ use crate::view::theme::{
     ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, ROW_DETAIL_H,
     SPACE_4XL, TEXT_PAIR_H, accent, dim, edges, fg_body, fg_text, muted, wash,
 };
-use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered};
+use crate::view::widgets::{
+    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, line_label,
+};
 use lumen_i18n::Arg;
 use lumen_provider::{AgentQuestion, ApprovalKind};
 use lumen_state::QUESTION_TYPED_PREFIX;
@@ -444,11 +446,10 @@ fn option_row(
         .child(label_row);
     if !option.description.is_empty() {
         let description = lumen_core::visible::reveal_prose(&option.description);
-        text = text.child(fixed_label(
+        text = text.child(line_label(
             &fit_text(&description, FS_SMALL, text_w, false),
             FS_SMALL,
             if selected { ink } else { muted() },
-            LINE_H_SMALL,
         ));
     }
     let lines = q_preview_lines(question, o_index, selected, width);

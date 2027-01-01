@@ -18,8 +18,9 @@ use crate::view::text::{
     fit_mono_text, fit_text, fit_text_owned, format_tokens, short_time_ago, text_width_px,
 };
 use crate::view::widgets::{
-    ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
-    is_hovered, modal_overlay, overlay_root, scrim, scroll_thumb, small_button, spacer, thumb_len,
+    ScrollThumb, dialog_surface, hairline, is_hovered, line_label, line_label_medium,
+    line_label_semibold, modal_overlay, overlay_root, scrim, scroll_thumb, small_button, spacer,
+    thumb_len,
 };
 use lumen_core::timeutil::now_secs;
 use lumen_i18n::Arg;
@@ -291,18 +292,12 @@ fn section_header(title: &str, note: Option<&str>, content_w: f32) -> El {
         .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(
-            title,
-            FS_SMALL,
-            fg_text(),
-            LINE_H_SMALL,
-        ));
+        .child(line_label_semibold(title, FS_SMALL, fg_text()));
     if let Some(note) = note {
-        line = line.child(fixed_label(
+        line = line.child(line_label(
             &fit_text(note, FS_CAPTION, (content_w - 220.0).max(60.0), false),
             FS_CAPTION,
             muted(),
-            LINE_H_SMALL,
         ));
     }
     line
@@ -383,12 +378,7 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
             col()
                 .size(Size::Grow(1.0), Size::Fixed(2.0 * LINE_H_SMALL))
                 .gap(0.0)
-                .child(fixed_label_semibold(
-                    cli.name,
-                    FS_SMALL,
-                    name_color,
-                    LINE_H_SMALL,
-                ))
+                .child(line_label_semibold(cli.name, FS_SMALL, name_color))
                 .child(
                     El::text(
                         fit_text_owned(detail, FS_CAPTION, detail_w, false),
@@ -554,12 +544,7 @@ fn settings_card(
         .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
         .gap(SPACE_SM)
         .align(Align::Center)
-        .child(fixed_label_medium(
-            &tr("agents.model"),
-            FS_SMALL,
-            muted(),
-            LINE_H_SMALL,
-        ));
+        .child(line_label_medium(&tr("agents.model"), FS_SMALL, muted()));
     let id = cli.id.to_owned();
     for (label, value) in cli.model_options() {
         let key_slug = if value.is_empty() { "default" } else { value };
@@ -699,12 +684,7 @@ fn field_row(state: &State, cli: &AgentCli, field: AgentField, width: f32) -> El
                 .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .gap(SPACE_MD)
                 .align(Align::Center)
-                .child(fixed_label_semibold(
-                    field.label(),
-                    FS_SMALL,
-                    fg_text(),
-                    LINE_H_SMALL,
-                ))
+                .child(line_label_semibold(field.label(), FS_SMALL, fg_text()))
                 .child(
                     El::text(
                         fit_text(field.hint(), FS_CAPTION, hint_w, false),

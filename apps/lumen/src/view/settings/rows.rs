@@ -620,13 +620,8 @@ pub(in crate::view) fn settings_label_col(
 pub(in crate::view) fn settings_info_row(title: &str, description: String) -> El {
     let description = tr(&description);
     // The value is a name, a path or a prompt, not help text: it may run as long as chat text.
-    let (block, label_height) = label_block_within(
-        &tr(title),
-        &description,
-        content_w(),
-        true,
-        Some(PROSE_MAX_W),
-    );
+    let (title, wide) = (tr(title), Some(PROSE_MAX_W));
+    let (block, label_height) = label_block_within(&title, &description, content_w(), true, wide);
     let min_h = if description.trim().is_empty() {
         single_line_h()
     } else {

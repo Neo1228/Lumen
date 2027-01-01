@@ -15,7 +15,9 @@ use crate::view::theme::{
     red,
 };
 use crate::view::widgets::text_line as line;
-use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
+use crate::view::widgets::{
+    fixed_label, fixed_label_semibold, line_label, line_label_medium, line_label_semibold, spacer,
+};
 use external::external_usage_card;
 use lumen_core::pricing::format_usd;
 use lumen_i18n::Arg;
@@ -177,17 +179,15 @@ fn summary_row(width: f32, snapshot: &StatsSnapshot) -> El {
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(pad_x, SPACE_LG))
                 .gap(SPACE_XS)
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(&label, FS_CAPTION, card_w - pad_x * 2.0, false),
                     FS_CAPTION,
                     muted(),
-                    LINE_H_SMALL,
                 ))
-                .child(fixed_label_semibold(
+                .child(line_label_semibold(
                     &fit_text(&value, FS_TITLE, card_w - pad_x * 2.0, true),
                     FS_TITLE,
                     tone,
-                    LINE_H_TITLE,
                 )),
         );
     }
@@ -339,12 +339,7 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                         .fill(color)
                         .radius(RADIUS_XS),
                 )
-                .child(fixed_label_medium(
-                    &label,
-                    FS_SMALL,
-                    fg_text(),
-                    LINE_H_SMALL,
-                )),
+                .child(line_label_medium(&label, FS_SMALL, fg_text())),
         );
     }
     card(
@@ -472,14 +467,13 @@ fn models_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 LINE_H_BODY,
             ))
             .child(spacer())
-            .child(fixed_label(
+            .child(line_label(
                 &tr_args(
                     "stats.model_count",
                     &[("n", Arg::Usize(snapshot.models.len()))],
                 ),
                 FS_CAPTION,
                 muted(),
-                LINE_H_SMALL,
             )),
     ];
     if snapshot.models.is_empty() {
@@ -511,7 +505,7 @@ fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
                 .size(Size::Fixed(width), Size::Fixed(CONTROL_INNER))
                 .align(Align::Center)
                 .gap(SPACE_MD)
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &fit_text(
                         &name,
                         FS_BODY,
@@ -520,33 +514,26 @@ fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
                     ),
                     FS_BODY,
                     fg_text(),
-                    LINE_H_BODY,
                 ))
                 .child(spacer())
                 .child(
                     row()
                         .size(Size::Fixed(64.0), Size::Fixed(LINE_H_SMALL))
                         .justify(Justify::End)
-                        .child(fixed_label(
+                        .child(line_label(
                             &tr_args(
                                 "stats.tok",
                                 &[("value", Arg::Str(&format_tokens(model.total_tokens())))],
                             ),
                             FS_SMALL,
                             fg_text(),
-                            LINE_H_SMALL,
                         )),
                 )
                 .child(
                     row()
                         .size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL))
                         .justify(Justify::End)
-                        .child(fixed_label(
-                            &format_usd(model.cost),
-                            FS_SMALL,
-                            green(),
-                            LINE_H_SMALL,
-                        )),
+                        .child(line_label(&format_usd(model.cost), FS_SMALL, green())),
                 ),
         )
         .child(
@@ -559,7 +546,7 @@ fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
                     8.0,
                     accent(),
                 )))
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(
                         &tr_args(
                             "stats.model_usage",
@@ -576,7 +563,6 @@ fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
                     ),
                     FS_CAPTION,
                     muted(),
-                    LINE_H_SMALL,
                 )),
         )
 }
@@ -595,14 +581,13 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 LINE_H_BODY,
             ))
             .child(spacer())
-            .child(fixed_label(
+            .child(line_label(
                 &tr_args(
                     "stats.shown_n",
                     &[("n", Arg::Usize(snapshot.sessions.len().min(50)))],
                 ),
                 FS_CAPTION,
                 muted(),
-                LINE_H_SMALL,
             )),
     ];
     if snapshot.sessions.is_empty() {
@@ -647,32 +632,29 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                         .size(Size::Grow(1.0), Size::Fixed(TEXT_PAIR_H))
                         .justify(Justify::Center)
                         .gap(0.0)
-                        .child(fixed_label_medium(
+                        .child(line_label_medium(
                             &fit_text(&title, FS_BODY, title_w, false),
                             FS_BODY,
                             fg_text(),
-                            LINE_H_BODY,
                         ))
                         .child(
                             row()
                                 .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                                 .gap(SPACE_SM)
                                 .align(Align::Center)
-                                .child(fixed_label(
+                                .child(line_label(
                                     &fit_text(&session.model, FS_CAPTION, title_w, false),
                                     FS_CAPTION,
                                     muted(),
-                                    LINE_H_SMALL,
                                 ))
                                 .then_if(session.errors > 0, |el| {
-                                    el.child(fixed_label(
+                                    el.child(line_label(
                                         &tr_args(
                                             "stats.error_count",
                                             &[("n", Arg::Usize(session.errors))],
                                         ),
                                         FS_CAPTION,
                                         red(),
-                                        LINE_H_SMALL,
                                     ))
                                 }),
                         ),

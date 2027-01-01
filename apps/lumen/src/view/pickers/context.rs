@@ -5,10 +5,9 @@ use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{
-    FS_BODY, FS_CAPTION, LINE_H_BODY, LINE_H_SMALL, PICKER_ROW_H, fg_text, muted, yellow,
-};
+use crate::view::theme::{FS_BODY, FS_CAPTION, LINE_H_SMALL, PICKER_ROW_H, fg_text, muted, yellow};
 use crate::view::widgets::fixed_label;
+use crate::view::widgets::line_label;
 use lumen_i18n::Arg;
 
 pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
@@ -48,11 +47,10 @@ pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec
                         .size(Size::Fixed(label_budget), Size::Fixed(LINE_H_SMALL))
                         .child(fixed_label(&label, FS_CAPTION, muted(), LINE_H_SMALL)),
                 )
-                .child(fixed_label(
+                .child(line_label(
                     &value,
                     FS_BODY,
                     if item.emphasis { yellow() } else { fg_text() },
-                    LINE_H_BODY,
                 ))
         })
         .collect();

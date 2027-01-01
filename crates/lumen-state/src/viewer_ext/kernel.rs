@@ -5,11 +5,12 @@ use std::collections::{BTreeSet, VecDeque};
 
 use lumen_editor::notebook::{self, CellKind};
 pub(crate) use lumen_editor::notebook_kernel::KernelProgram;
-use lumen_editor::notebook_kernel::{CellRequest, KernelEvent, KernelHost};
+use lumen_editor::notebook_kernel::{CellRequest, KernelEvent, KernelHost, find_python};
 use serde_json::Value;
 
 use crate::State;
 use crate::status::StatusMessage;
+use crate::tool_trust::ToolThen;
 use lumen_i18n::Arg;
 
 #[derive(Debug)]
@@ -73,7 +74,13 @@ impl State {
             .is_some_and(|kernel| kernel.path == path && kernel.name == book.kernel);
         if !reusable {
             self.code.tools.ext.kernel.kernel = None;
-            let program = self.code.tools.ext.kernel.program.clone();
+            let found = || find_python(&self.ws.cwd);
+            let program = self.code.tools.ext.kernel.program.clone().or_else(found);
+            if let Some((python, _)) = &program
+                && !self.tool_may_start(python, ToolThen::AgainOutside)
+            {
+                return;
+            }
             match KernelHost::start(program, &book.kernel, &self.ws.cwd) {
                 Ok(host) => {
                     self.code.tools.ext.kernel.kernel = Some(Kernel {

@@ -14,11 +14,11 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     ALPHA_TINT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, Elevation, FS_BODY, FS_CAPTION,
-    FS_EMPHASIS, FS_SMALL, HAIRLINE, ICON_LG, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD,
-    RADIUS_SM, ROW_DETAIL_H, dim, edges, fg_text, muted, over, yellow,
+    FS_EMPHASIS, FS_SMALL, HAIRLINE, ICON_LG, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_SM,
+    ROW_DETAIL_H, dim, edges, fg_text, muted, over, yellow,
 };
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered, spacer,
+    fixed_label, hairline, is_hovered, line_label, line_label_medium, line_label_semibold, spacer,
 };
 use lumen_framework::{AccessInfo, Live};
 use lumen_i18n::Arg;
@@ -370,11 +370,10 @@ fn model_panel(state: &State, width: f32) -> (El, f32) {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(rows_h))
                 .center()
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(&tr("picker.empty.models"), FS_BODY, list_w - 16.0, false),
                     FS_BODY,
                     muted(),
-                    LINE_H_BODY,
                 )),
         );
     }
@@ -496,11 +495,10 @@ fn account_chip(state: &State) -> Option<El> {
                 .radius(RADIUS_SM)
                 .padding(Edges::xy(SPACE_SM, 0.0))
                 .align(Align::Center)
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &fit_text(&label, FS_CAPTION, ACCOUNT_W - 12.0, false),
                     FS_CAPTION,
                     if hovered { fg_text() } else { muted() },
-                    LINE_H_SMALL,
                 )),
             |s: &mut State| s.accounts_cycle_profile(),
         ),
@@ -542,11 +540,10 @@ fn header_row(
             Align::End
         })
         .gap(SPACE_MD)
-        .child(fixed_label_semibold(
+        .child(line_label_semibold(
             &fit_text(&text, FS_CAPTION, w - 24.0 - button_w, true),
             FS_CAPTION,
             dim(),
-            LINE_H_SMALL,
         ));
     if let Some((provider, title, fix)) = fix {
         let key = format!("pick.group.fix.{provider}");
@@ -565,12 +562,7 @@ fn header_row(
                     .size(Size::Fixed(button_w), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
-                    .child(fixed_label_medium(
-                        &title,
-                        FS_SMALL,
-                        fg_text(),
-                        LINE_H_SMALL,
-                    )),
+                    .child(line_label_medium(&title, FS_SMALL, fg_text())),
                 move |s: &mut State| s.apply_provider_fix(&provider, fix),
             ),
         );
@@ -644,11 +636,10 @@ fn model_item(
             Some(provider) => s.apply_provider_fix(provider, ProviderFix::AddKey),
             None => s.picker_pick(index),
         })
-        .child(fixed_label(
+        .child(line_label(
             &label,
             FS_EMPHASIS,
             if model.available { fg_text() } else { dim() },
-            LINE_H_BODY,
         ))
         .child(spacer());
     if !note.is_empty() {
@@ -745,11 +736,10 @@ fn mode_panel(state: &State) -> (El, f32) {
                     col()
                         .size(Size::Grow(1.0), Size::Fixed(row_h(value) - 2.0 * SPACE_XS))
                         .gap(0.0)
-                        .child(fixed_label_medium(
+                        .child(line_label_medium(
                             &name,
                             FS_BODY,
                             if lock.is_some() { dim() } else { fg_text() },
-                            LINE_H_BODY,
                         )),
                     |words, line| words.child(fixed_label(line, FS_SMALL, dim(), LINE_H_SMALL)),
                 ),

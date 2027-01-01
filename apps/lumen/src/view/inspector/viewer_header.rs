@@ -1,10 +1,9 @@
 //! Header of the inspector's file viewer: title row, mode controls and the `N lines · size` note.
 
-use crate::theme_tokens::SPACE_LG;
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL,
-    ICON_MD, LINE_H_SMALL, RADIUS_SM, SPACE_MD, SPACE_SM, SPACE_XS, accent, divider, edges, muted,
-    over, sidebar_surface,
+    ICON_MD, LINE_H_SMALL, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, accent, divider,
+    edges, muted, over, sidebar_surface,
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use std::fmt::Write as _;
@@ -106,7 +105,7 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
     viewer_header(state, width, false)
 }
 
-/// Height of the header above a buffer in the centre pane (31px row and its hairline).
+/// Height of the header above a buffer in the centre pane.
 pub(in crate::view) const CENTRE_HEADER_H: f32 = CONTROL_LARGE;
 /// The path row over the facts and mode row of a file in the side panel.
 pub(in crate::view) const VIEWER_HEADER_H: f32 = 2.0 * CONTROL_LARGE;

@@ -102,7 +102,7 @@ pub(in crate::view) fn user_item(
         shown.start = shown.start.min(shown.end);
     }
     let mut bubble = col()
-        .size(Size::Fixed(bubble_w), Size::Fixed(bubble_h))
+        .size_px(bubble_w, bubble_h)
         .fill(bubble_fill())
         .border(over(t().border, bubble_fill()), 1.0)
         .radius(RADIUS_LG)
@@ -129,31 +129,21 @@ pub(in crate::view) fn user_item(
         bubble = bubble
             .child(
                 row()
-                    .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL))
+                    .size_px(inner_w, LINE_H_SMALL)
                     .gap(SPACE_XS)
                     .align(Align::Center)
                     .label(excerpt)
                     .child(El::icon(icons::svg(AppIcon::Reply), ICON_SM, muted()))
+                    .child(El::text(label, FS_SMALL, muted()).size_px(label_w, LINE_H_SMALL))
+                    .child(El::text("·", FS_SMALL, muted()).size_px(4.0, LINE_H_SMALL))
                     .child(
-                        El::text(label, FS_SMALL, muted())
-                            .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
-                    )
-                    .child(
-                        El::text("·", FS_SMALL, muted())
-                            .size(Size::Fixed(4.0), Size::Fixed(LINE_H_SMALL)),
-                    )
-                    .child(
-                        El::text(excerpt_shown, FS_SMALL, muted())
-                            .size(Size::Fixed(excerpt_w), Size::Fixed(LINE_H_SMALL)),
+                        El::text(excerpt_shown, FS_SMALL, muted()).size_px(excerpt_w, LINE_H_SMALL),
                     ),
             )
             .child(blank(SPACE_XS));
     }
     let mut body_col = col()
-        .size(
-            Size::Fixed((bubble_w - 2.0 * PAD_X).max(20.0)),
-            Size::Fixed(shown_body_h),
-        )
+        .size_px((bubble_w - 2.0 * PAD_X).max(20.0), shown_body_h)
         .gap(0.0);
     if folded {
         body_col = body_col.clip();
@@ -194,10 +184,7 @@ pub(in crate::view) fn user_item(
         let toggle = button_key.clone();
         bubble = bubble.child(blank(4.0)).child(
             row()
-                .size(
-                    Size::Fixed((bubble_w - 2.0 * PAD_X).max(20.0)),
-                    Size::Fixed(CONTROL_COMPACT),
-                )
+                .size_px((bubble_w - 2.0 * PAD_X).max(20.0), CONTROL_COMPACT)
                 .justify(Justify::End)
                 .child(
                     crate::view::widgets::press::Pressable::new(button_key, label.clone())
@@ -210,7 +197,7 @@ pub(in crate::view) fn user_item(
                         .build(
                             row()
                                 .checked(expanded)
-                                .size(Size::Fixed(label_w + 16.0), Size::Fixed(CONTROL_COMPACT))
+                                .size_px(label_w + 16.0, CONTROL_COMPACT)
                                 .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                                 .radius(RADIUS_MD)
                                 .align(Align::Center)
@@ -221,7 +208,7 @@ pub(in crate::view) fn user_item(
                                         if hovered { fg_text() } else { fg_body() },
                                     )
                                     .medium()
-                                    .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
+                                    .size_px(label_w, LINE_H_SMALL),
                                 ),
                             move |s: &mut State| s.toggle_details(toggle.clone()),
                         ),

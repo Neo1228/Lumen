@@ -13,7 +13,9 @@ use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
     RADIUS_MD, SPACE_MD, dim, edges, fg_text, green, muted, over, red,
 };
-use crate::view::widgets::{fixed_label, fixed_label_semibold, spacer};
+use crate::view::widgets::{
+    fixed_label, fixed_label_semibold, line_label, line_label_semibold, spacer,
+};
 use lumen_i18n::Arg;
 
 /// A task without a detail line: the padding, the title row and the line under it.
@@ -102,25 +104,18 @@ pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El,
     let taken = id_w + gates_w;
     let title_w = (inner_w - taken - if gates.is_empty() { 8.0 } else { 16.0 }).max(40.0);
     let mut header_children = vec![
-        fixed_label_semibold(
-            &fit_text(&task.id, FS_BODY, id_w, true),
-            FS_BODY,
-            fg_text(),
-            LINE_H_BODY,
-        ),
-        fixed_label(
+        line_label_semibold(&fit_text(&task.id, FS_BODY, id_w, true), FS_BODY, fg_text()),
+        line_label(
             &fit_text(&title, FS_BODY, title_w, false),
             FS_BODY,
             fg_text(),
-            LINE_H_BODY,
         ),
     ];
     if !gates.is_empty() {
-        header_children.push(fixed_label(
+        header_children.push(line_label(
             &fit_text(&gates, FS_CAPTION, gates_w, false),
             FS_CAPTION,
             dim(),
-            LINE_H_SMALL,
         ));
     }
     col = col.child(
@@ -158,11 +153,10 @@ pub(super) fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
         row()
             .size(Size::Fixed(inner), Size::Fixed(CONTROL_INNER))
             .align(Align::Center)
-            .child(fixed_label(
+            .child(line_label(
                 &fit_text(text, FS_SMALL, inner, false),
                 FS_SMALL,
                 color,
-                LINE_H_SMALL,
             ))
     };
     let title = tr_args("chat_agents.spec.title", &[("task", Arg::Str(&task.id))]);
@@ -214,18 +208,16 @@ pub(super) fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
                 .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
                 .gap(SPACE_MD)
                 .align(Align::Center)
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(&text, FS_SMALL, text_w, false),
                     FS_SMALL,
                     fg_text(),
-                    LINE_H_SMALL,
                 ))
                 .child(spacer())
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(&how, FS_CAPTION, how_w, false),
                     FS_CAPTION,
                     muted(),
-                    LINE_H_SMALL,
                 ))
                 .child(pill(&verdict, color, pill_w)),
         );

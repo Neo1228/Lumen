@@ -5,6 +5,7 @@ use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
 use crate::view::theme::{
     CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_SM, fg_body,
 };
+use crate::view::widgets::line_label;
 
 // ---- session export ----------------------------------------------------------------
 
@@ -77,7 +78,7 @@ pub(super) fn export_overlay(state: &State, export: &ExportDialog, width: f32, h
                     export.redact,
                     |s: &mut State, _| s.export_toggle_redact(),
                 ))
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(
                         &tr("chat_agents.ux.export.redact"),
                         FS_SMALL,
@@ -86,7 +87,6 @@ pub(super) fn export_overlay(state: &State, export: &ExportDialog, width: f32, h
                     ),
                     FS_SMALL,
                     fg_body(),
-                    LINE_H_SMALL,
                 )),
         )
         .child(spacer())

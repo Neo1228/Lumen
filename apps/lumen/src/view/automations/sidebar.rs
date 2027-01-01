@@ -2,9 +2,10 @@
 
 use super::*;
 use crate::view::theme::{
-    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_BODY,
-    LINE_H_SMALL, RADIUS_MD, SPACE_MD, SPACE_XL, SPACE_XS, dim, edges, muted,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_BODY, RADIUS_MD,
+    SPACE_MD, SPACE_XL, SPACE_XS, dim, edges, muted,
 };
+use crate::view::widgets::{line_label_medium, line_label_semibold};
 
 pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
     let Some(draft) = state.automation_editor() else {
@@ -39,11 +40,10 @@ fn workspace_mode_rows(state: &State, fresh: bool, inner: f32) -> Vec<El> {
     let mut rows: Vec<El> = Vec::new();
     // Workspace mode (Existing workspace vs New run / fresh worktree per run).
     let existing_w = (inner - 8.0) / 2.0;
-    rows.push(fixed_label_semibold(
+    rows.push(line_label_semibold(
         &tr("automations.editor.workspace_mode"),
         FS_SMALL,
         fg_text(),
-        LINE_H_SMALL,
     ));
     rows.push(
         row()
@@ -93,11 +93,10 @@ fn workspace_mode_rows(state: &State, fresh: bool, inner: f32) -> Vec<El> {
 fn preset_rows(state: &State, chosen: AutomationPreset, inner: f32) -> Vec<El> {
     let mut rows: Vec<El> = Vec::new();
     // Schedule preset.
-    rows.push(fixed_label_semibold(
+    rows.push(line_label_semibold(
         &tr("automations.editor.schedule"),
         FS_SMALL,
         fg_text(),
-        LINE_H_SMALL,
     ));
     // Chips take their label's width and wrap, then each line shares what is left over, so
     // the group keeps both edges and no label is cut.
@@ -161,11 +160,10 @@ fn time_rows(
     let mut rows: Vec<El> = Vec::new();
     // Time field with stepper.
     if preset == AutomationPreset::Custom {
-        rows.push(fixed_label_semibold(
+        rows.push(line_label_semibold(
             &tr("automations.editor.cron"),
             FS_SMALL,
             fg_text(),
-            LINE_H_SMALL,
         ));
         rows.push(field_row(
             state,
@@ -175,7 +173,7 @@ fn time_rows(
             inner,
         ));
     } else {
-        rows.push(fixed_label_semibold(
+        rows.push(line_label_semibold(
             &tr(if preset == AutomationPreset::Hourly {
                 "automations.editor.minute"
             } else {
@@ -183,7 +181,6 @@ fn time_rows(
             }),
             FS_SMALL,
             fg_text(),
-            LINE_H_SMALL,
         ));
         let hourly = preset == AutomationPreset::Hourly;
         let step_minutes = if hourly { 5 } else { 60 };
@@ -238,11 +235,10 @@ fn time_rows(
 fn weekday_rows(state: &State, day: u8, inner: f32) -> Vec<El> {
     let mut rows: Vec<El> = Vec::new();
 
-    rows.push(fixed_label_semibold(
+    rows.push(line_label_semibold(
         &tr("automations.editor.weekday"),
         FS_SMALL,
         fg_text(),
-        LINE_H_SMALL,
     ));
     let label = weekday_label(day);
     rows.push(
@@ -274,12 +270,7 @@ fn weekday_rows(state: &State, day: u8, inner: f32) -> Vec<El> {
                     .border(t().border_raised, 1.0)
                     .radius(RADIUS_MD)
                     .center()
-                    .child(fixed_label_medium(
-                        &label,
-                        FS_SMALL,
-                        fg_text(),
-                        LINE_H_SMALL,
-                    )),
+                    .child(line_label_medium(&label, FS_SMALL, fg_text())),
             )
             .child(
                 icon_button(
@@ -304,11 +295,10 @@ fn weekday_rows(state: &State, day: u8, inner: f32) -> Vec<El> {
 fn timezone_rows(state: &State, zone: &str, inner: f32) -> Vec<El> {
     let mut rows: Vec<El> = Vec::new();
     // Time zone (IANA).
-    rows.push(fixed_label_semibold(
+    rows.push(line_label_semibold(
         &tr("automations.editor.timezone"),
         FS_SMALL,
         fg_text(),
-        LINE_H_SMALL,
     ));
     let zone = zone.to_owned();
     rows.push(
@@ -334,11 +324,10 @@ fn timezone_rows(state: &State, zone: &str, inner: f32) -> Vec<El> {
 fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec<El> {
     let mut rows: Vec<El> = Vec::new();
     // Catch-up policy.
-    rows.push(fixed_label_semibold(
+    rows.push(line_label_semibold(
         &tr("automations.editor.catchup"),
         FS_SMALL,
         fg_text(),
-        LINE_H_SMALL,
     ));
     let policy_w = (inner - 8.0) / 3.0;
     rows.push(

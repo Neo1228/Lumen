@@ -5,10 +5,9 @@ use crate::state::StatusKind;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{
-    CONTROL_LARGE, FS_BODY, LINE_H_BODY, RADIUS_MD, SPACE_2XL, SPACE_MD, SPACE_XL, fg_text, red,
+    CONTROL_LARGE, FS_BODY, RADIUS_MD, SPACE_2XL, SPACE_MD, SPACE_XL, fg_text, red,
 };
-use crate::view::widgets::fixed_label;
-
+use crate::view::widgets::line_label;
 const PILL_H: f32 = CONTROL_LARGE;
 const BOTTOM_GAP: f32 = SPACE_2XL;
 
@@ -55,11 +54,10 @@ pub(in crate::view) fn settings_status_pill(
         .padding(Edges::xy(SPACE_XL, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(fixed_label(
+        .child(line_label(
             &text,
             FS_BODY,
             if error { red() } else { fg_text() },
-            LINE_H_BODY,
         ));
     if let Some((button, _)) = open {
         pill = pill.child(button);

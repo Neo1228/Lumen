@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use lumen_common::sandbox::{Tool, Tools};
 use lumen_core::jobs::join_within;
 use lumen_core::proc;
 use serde_json::{Value, json};
@@ -19,9 +20,13 @@ use crate::editor_tools::{
     decode_lsp_buffer, diagnostics_from_message, encode_lsp_message, path_to_uri,
 };
 
+mod answers;
+mod refusals;
 mod types;
-use types::{Doc, Pending};
-pub use types::{Event, Kind, SessionState};
+pub(super) use answers::server_request_result;
+pub use refusals::MAX_REFUSED;
+use types::{Doc, Pending, is_ignored};
+pub use types::{Event, Kind, SessionState, is_transient_error};
 
 /// Longest the server may take to answer `initialize`.
 const INIT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -63,25 +68,27 @@ pub struct Session {
     exit_reported: bool,
     /// The JSON and YAML servers may download schemas a document or the server's catalog names.
     remote_schemas: bool,
+    /// Runs in the command sandbox.
+    confined: bool,
+    /// What the sandbox relies on while the server runs.
+    _hold: lumen_common::sandbox::Hold,
 }
 
-/// Where the YAML server's downloads are sent while remote schemas are off: nothing listens.
-const CLOSED_PROXY: &str = "http://127.0.0.1:9";
-
 impl Session {
-    /// Start the server and send `initialize`. Returns at once; [`Event::Ready`] follows. The
-    /// server downloads no schemas.
-    pub fn spawn(command: &Path, args: &[String], root: &Path) -> Result<Self, String> {
-        Self::spawn_with(command, args, root, false)
+    /// [`Self::spawn_with`] outside any sandbox and without schemas.
+    #[cfg(test)]
+    pub(crate) fn spawn(command: &Path, args: &[String], root: &Path) -> Result<Self, String> {
+        Self::spawn_with(command, args, root, false, &Tools::unconfined(root))
     }
 
-    /// [`Self::spawn`], with the user's choice whether the JSON and YAML servers may download
-    /// schemas.
+    /// Start the server and send `initialize`. Returns at once; [`Event::Ready`] follows. The user
+    /// chooses whether the JSON and YAML servers may download schemas; `tools` says how it runs.
     pub fn spawn_with(
         command: &Path,
         args: &[String],
         root: &Path,
         remote_schemas: bool,
+        tools: &Tools,
     ) -> Result<Self, String> {
         let name = command.file_name().map_or_else(
             || command.to_string_lossy().into_owned(),
@@ -89,12 +96,20 @@ impl Session {
         );
         let mut server = proc::command(command);
         proc::withhold_lumen_secrets(&mut server);
+        server.args(args).current_dir(root);
+        let Tool {
+            command: mut server,
+            hold,
+            confined,
+        } = tools.prepare(server)?;
         server
-            .args(args)
-            .current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(if confined {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            });
         let mut child = proc::spawn_group(&mut server)
             .map_err(|err| format!("failed to start language server `{name}`: {err}"))?;
         let (Some(mut stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
@@ -115,6 +130,9 @@ impl Session {
             }
         });
         let (tx, rx) = mpsc::sync_channel::<Value>(MAX_INBOX_MESSAGES);
+        let refusals = refusals::Refusals::new(root.to_path_buf(), tx.clone());
+        let errors = child.stderr.take();
+        let errors = errors.map(|pipe| refusals.clone().listen(pipe));
         let reader = thread::spawn(move || {
             let mut buffer: Vec<u8> = Vec::new();
             let mut chunk = [0u8; crate::READ_CHUNK_BYTES];
@@ -127,6 +145,9 @@ impl Session {
                             let before = buffer.len();
                             match decode_lsp_buffer(&mut buffer) {
                                 Some(value) => {
+                                    if confined {
+                                        refusals.message(&value);
+                                    }
                                     if is_ignored(&value) {
                                         continue;
                                     }
@@ -152,7 +173,7 @@ impl Session {
             child,
             writer: Some(out_tx),
             rx,
-            threads: vec![writer, reader],
+            threads: [writer, reader].into_iter().chain(errors).collect(),
             next_id: 1,
             init_id: 1,
             started: Instant::now(),
@@ -165,6 +186,8 @@ impl Session {
             command: name,
             exit_reported: false,
             remote_schemas,
+            confined,
+            _hold: hold,
         };
         session.send_initialize();
         Ok(session)
@@ -253,7 +276,9 @@ impl Session {
             .unwrap_or("workspace")
             .to_owned();
         let params = json!({
-            "processId": std::process::id(),
+            // A server ends itself when it cannot find this process, which is not to be seen
+            // from inside the sandbox.
+            "processId": (!self.confined).then(std::process::id),
             "clientInfo": {"name": "Lumen"},
             "rootPath": self.root.to_string_lossy(),
             "rootUri": root_uri,
@@ -645,6 +670,10 @@ impl Session {
             self.die(note);
             return;
         }
+        if let Some(event) = refusals::read(&message) {
+            events.push(event);
+            return;
+        }
         let method = message.get("method").and_then(Value::as_str);
         let id = message.get("id");
         match (method, id) {
@@ -779,68 +808,6 @@ impl Drop for Session {
         if !self.threads.is_empty() {
             self.shutdown();
         }
-    }
-}
-
-/// Whether a response error is the server dropping a request because the document moved on or
-/// the workspace is still loading (`RequestCancelled` -32800, `ContentModified` -32801,
-/// `ServerCancelled` -32802). rust-analyzer sends these routinely; they are not failures to show.
-pub fn is_transient_error(error: &str) -> bool {
-    ["-32800", "-32801", "-32802"]
-        .iter()
-        .any(|code| error.ends_with(&format!("(code {code})")))
-}
-
-/// Notifications nobody reads: progress and log messages arrive by the thousand.
-fn is_ignored(value: &Value) -> bool {
-    value.get("id").is_none()
-        && value
-            .get("method")
-            .and_then(Value::as_str)
-            .is_some_and(|method| method != "textDocument/publishDiagnostics")
-}
-
-/// Answers to requests the server makes of us.
-pub(super) fn server_request_result(
-    method: &str,
-    params: Option<&Value>,
-    root: &Path,
-    offline_yaml: bool,
-) -> Option<Value> {
-    match method {
-        "workspace/configuration" => {
-            let items = params
-                .and_then(|p| p.get("items"))
-                .and_then(Value::as_array);
-            let answers = items.into_iter().flatten().map(|item| {
-                match item.get("section").and_then(Value::as_str) {
-                    // No schema catalog, and `$schema` addresses lead to a closed proxy.
-                    Some("yaml") if offline_yaml => json!({"schemaStore": {"enable": false}}),
-                    Some("http") if offline_yaml => {
-                        json!({"proxy": CLOSED_PROXY, "proxyStrictSSL": true})
-                    }
-                    _ => Value::Null,
-                }
-            });
-            Some(Value::Array(answers.collect()))
-        }
-        "client/registerCapability"
-        | "client/unregisterCapability"
-        | "window/workDoneProgress/create"
-        | "window/showMessageRequest"
-        | "workspace/semanticTokens/refresh"
-        | "workspace/inlayHint/refresh"
-        | "workspace/codeLens/refresh"
-        | "workspace/diagnostic/refresh" => Some(Value::Null),
-        "window/showDocument" => Some(json!({"success": false})),
-        "workspace/workspaceFolders" => {
-            let name = root
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("workspace");
-            Some(json!([{"uri": path_to_uri(root), "name": name}]))
-        }
-        _ => None,
     }
 }
 

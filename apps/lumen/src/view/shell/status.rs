@@ -13,7 +13,7 @@ use crate::view::theme::{
     ALPHA_HOVER, ALPHA_SOFT, ALPHA_TINT, CONTROL_COMPACT, FS_CAPTION, ICON_SM, LINE_H_SMALL,
     RADIUS_MD, RADIUS_SM, RADIUS_XS, SPACE_LG, STATUS_H, dim, edges, fg_text, muted,
 };
-use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
+use crate::view::widgets::{is_hovered, line_label, line_label_medium, spacer};
 use lumen_i18n::Arg;
 
 /// Side padding of the bar.
@@ -222,19 +222,9 @@ fn segment_toggle(
     }
     if !text.is_empty() {
         let label_el = if medium {
-            fixed_label_medium(
-                text,
-                FS_CAPTION,
-                if lit { fg_text() } else { muted() },
-                LINE_H_SMALL,
-            )
+            line_label_medium(text, FS_CAPTION, if lit { fg_text() } else { muted() })
         } else {
-            fixed_label(
-                text,
-                FS_CAPTION,
-                if lit { fg_text() } else { muted() },
-                LINE_H_SMALL,
-            )
+            line_label(text, FS_CAPTION, if lit { fg_text() } else { muted() })
         };
         el = el.child(label_el);
     }
@@ -565,11 +555,10 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
                     SEG_ICON,
                     if hovered { fg_text() } else { muted() },
                 ))
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &shown,
                     FS_CAPTION,
                     if hovered { fg_text() } else { muted() },
-                    LINE_H_SMALL,
                 )),
         );
     }

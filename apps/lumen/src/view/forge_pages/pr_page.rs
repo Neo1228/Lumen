@@ -3,10 +3,11 @@
 use super::*;
 use crate::view::theme::{
     CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL,
-    FS_TITLE, ICON_LG, ICON_MD, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, ROW_DETAIL_H,
-    SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, canvas, divider, edges, green, muted, over,
+    FS_TITLE, ICON_LG, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H, SPACE_2XS,
+    SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, canvas, divider, edges, green, muted, over,
     readable_ink, red,
 };
+use crate::view::widgets::line_label_semibold;
 use lumen_integrations::forge::PrDetail;
 use lumen_integrations::forge::merge_state::MergeDecision;
 
@@ -472,12 +473,7 @@ fn pr_title_row(detail: &PrDetail, title: String, main_w: f32, gutter: f32) -> E
         .size(Size::Fixed(main_w), Size::Fixed(CONTROL_LARGE))
         .padding(edges(gutter, SPACE_XS, gutter, 0.0))
         .align(Align::Center)
-        .child(fixed_label_semibold(
-            &shown,
-            FS_TITLE,
-            fg_text(),
-            LINE_H_TITLE,
-        ))
+        .child(line_label_semibold(&shown, FS_TITLE, fg_text()))
 }
 
 /// Row 3: state pill, author, base <- head.

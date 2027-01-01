@@ -249,7 +249,7 @@ fn toast_card(
         .child(
             El::text(title, FS_BODY, fg_text())
                 .medium()
-                .size(Size::Fixed(title_w + 1.0), Size::Fixed(TITLE_H)),
+                .size_px(title_w + 1.0, TITLE_H),
         );
     if !body_lines.is_empty() {
         let mut body_col = col()
@@ -260,36 +260,33 @@ fn toast_card(
             .gap(0.0);
         for line in &body_lines {
             body_col = body_col.child(
-                El::text(line.clone(), FS_BODY, fg_u8(ALPHA_STRONG))
-                    .size(Size::Fixed(text_w), Size::Fixed(DESC_H)),
+                El::text(line.clone(), FS_BODY, fg_u8(ALPHA_STRONG)).size_px(text_w, DESC_H),
             );
         }
         text_col = text_col.child(body_col);
     }
-    let icon_box = row()
-        .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
-        .child(
-            if toast.kind == ToastKind::Test {
-                // The icon turns while the test is under way.
-                crate::view::widgets::loading_spinner(ICON_LG, fg_text())
-            } else {
-                El::icon(
-                    icons::svg(icon_for(toast.kind)),
-                    ICON_LG,
-                    icon_ink(toast.kind),
-                )
-            }
-            .absolute(0.0, 2.0),
-        );
+    let icon_box = row().size_px(LINE_H_SMALL, LINE_H_SMALL).child(
+        if toast.kind == ToastKind::Test {
+            // The icon turns while the test is under way.
+            crate::view::widgets::loading_spinner(ICON_LG, fg_text())
+        } else {
+            El::icon(
+                icons::svg(icon_for(toast.kind)),
+                ICON_LG,
+                icon_ink(toast.kind),
+            )
+        }
+        .absolute(0.0, 2.0),
+    );
     let header = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(content_h))
+        .size_px(inner_w, content_h)
         .align(Align::Start)
         .gap(ROW_GAP)
         .child(icon_box)
         .child(text_col);
 
     let mut actions = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(ACTION_H))
+        .size_px(inner_w, ACTION_H)
         .align(Align::Center)
         .gap(SPACE_MD)
         .padding(edges(SPACE_XL + ROW_GAP, 0.0, 0.0, 0.0));
@@ -374,7 +371,7 @@ fn toast_card(
         })
         .build(
             row()
-                .size(Size::Fixed(CLOSE_SIZE), Size::Fixed(CLOSE_SIZE))
+                .size_px(CLOSE_SIZE, CLOSE_SIZE)
                 // Offsets count from the content box, inside the card's padding.
                 .absolute(
                     card_w - PAD_LEFT - CLOSE_RIGHT - CLOSE_SIZE,
@@ -405,7 +402,7 @@ fn toast_card(
             ],
         ))
         .access(AccessInfo::default().with_live(live))
-        .size(Size::Fixed(card_w), Size::Fixed(card_h))
+        .size_px(card_w, card_h)
         .fill(notice_surface())
         .border(notice_border(), 1.0)
         .radius(RADIUS_MD)

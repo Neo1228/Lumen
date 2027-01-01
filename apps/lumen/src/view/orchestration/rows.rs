@@ -10,7 +10,7 @@ use crate::view::theme::{
     FS_SMALL, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, SPACE_MD, SPACE_SM, edges,
     fg_text, muted, over,
 };
-use crate::view::widgets::{fixed_label, fixed_label_semibold, small_button, spacer};
+use crate::view::widgets::{fixed_label, fixed_label_semibold, line_label, small_button, spacer};
 use lumen_i18n::Arg;
 
 /// Below this width a row takes two lines.
@@ -112,11 +112,10 @@ pub(super) fn task_row(
             fg_text(),
             LINE_H_BODY,
         ))
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&task.title, FS_SMALL, title_w, false),
             FS_SMALL,
             fg_text(),
-            LINE_H_SMALL,
         ))
         .child(spacer());
     if !narrow && !facts.is_empty() {

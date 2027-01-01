@@ -4,6 +4,7 @@ use crate::state::Carry;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::mono_width;
+use crate::view::theme::{code_constant, code_text, code_type, code_variable};
 
 mod colours;
 mod highlight;

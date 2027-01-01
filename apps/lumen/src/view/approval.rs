@@ -33,8 +33,8 @@ use crate::view::user_input_card;
 use crate::view::widgets::chip::{Chip, ChipTone};
 use crate::view::widgets::controls::{ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
-    ScrollThumb, TextButtonTone, blank, fixed_label, fixed_label_medium, fixed_label_semibold,
-    is_hovered, scroll_thumb, sized_label, text_button, text_button_metrics, thumb_len,
+    ScrollThumb, TextButtonTone, blank, fixed_label, is_hovered, scroll_thumb, sized_label,
+    text_button, text_button_metrics, thumb_len,
 };
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;

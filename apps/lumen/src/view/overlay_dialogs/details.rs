@@ -11,6 +11,7 @@ use crate::view::theme::{
     FS_EMPHASIS, FS_SMALL, ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG,
     RADIUS_MD, SPACE_3XL, SPACE_XL, control_border, red,
 };
+use crate::view::widgets::{line_label, line_label_medium, line_label_semibold};
 
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
@@ -431,12 +432,7 @@ fn linked_groups(
             .to_uppercase(),
             members.len()
         );
-        out = out.child(fixed_label_semibold(
-            &title,
-            FS_CAPTION,
-            muted(),
-            LINE_H_SMALL,
-        ));
+        out = out.child(line_label_semibold(&title, FS_CAPTION, muted()));
         total += 16.0;
         for (at, (index, link)) in members.iter().enumerate() {
             out = out.child(link_row(state, *index, link, inner_w, at == 0, focus));
@@ -476,11 +472,10 @@ fn query_result(
     let parsed = crate::state::parse_reference(&details.link_query, details.link_tab);
     match (&details.link_error, parsed) {
         (Some(message), _) => (
-            fixed_label(
+            line_label(
                 &fit_text(message, FS_SMALL, inner_w, false),
                 FS_SMALL,
                 red(),
-                LINE_H_SMALL,
             ),
             16.0,
         ),
@@ -512,11 +507,10 @@ fn query_result(
             (row_el, 32.0)
         }
         (None, Err(message)) => (
-            fixed_label(
+            line_label(
                 &fit_text(&message, FS_SMALL, inner_w, false),
                 FS_SMALL,
                 muted(),
-                LINE_H_SMALL,
             ),
             16.0,
         ),
@@ -692,20 +686,18 @@ fn emoji_popover(state: &State, current: &str, inner_w: f32) -> El {
         .radius(RADIUS_MD)
         .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
         .gap(0.0)
-        .child(fixed_label_medium(
+        .child(line_label_medium(
             &tr("overlay.details.emoji"),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ))
         .child(row().size(Size::Grow(1.0), Size::Fixed(4.0)))
         .child(grid)
         .child(row().size(Size::Grow(1.0), Size::Fixed(SPACE_MD)))
-        .child(fixed_label_medium(
+        .child(line_label_medium(
             &tr("overlay.details.color"),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ))
         .child(row().size(Size::Grow(1.0), Size::Fixed(SPACE_XS)))
         .child(swatches)
@@ -735,12 +727,7 @@ pub(super) fn workspace_details_overlay(
     flow.add(desc_el, desc_h);
     flow.gap(SPACE_XL);
     flow.add(
-        fixed_label_medium(
-            &tr("overlay.details.display_name"),
-            FS_CAPTION,
-            muted(),
-            LINE_H_SMALL,
-        ),
+        line_label_medium(&tr("overlay.details.display_name"), FS_CAPTION, muted()),
         16.0,
     );
     flow.gap(SPACE_XS);
@@ -748,11 +735,10 @@ pub(super) fn workspace_details_overlay(
     flow.add(name_field(state, confirm, inner_w), NAME_H);
     flow.gap(SPACE_XS);
     flow.add(
-        fixed_label(
+        line_label(
             &fit_text(&tr("overlay.details.name_helper"), FS_SMALL, inner_w, false),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ),
         16.0,
     );
@@ -767,11 +753,10 @@ pub(super) fn workspace_details_overlay(
         row()
             .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_INNER))
             .align(Align::Center)
-            .child(fixed_label_medium(
+            .child(line_label_medium(
                 &tr("overlay.details.links.title"),
                 FS_EMPHASIS,
                 fg_text(),
-                LINE_H_BODY,
             ))
             .child(spacer())
             .child(fixed_label(&count, FS_SMALL, muted(), LINE_H_SMALL)),
@@ -779,11 +764,10 @@ pub(super) fn workspace_details_overlay(
     );
     flow.gap(SPACE_LG);
     flow.add(
-        fixed_label_medium(
+        line_label_medium(
             &tr("overlay.details.links.add_reference"),
             FS_SMALL,
             fg_text(),
-            LINE_H_SMALL,
         ),
         16.0,
     );
@@ -818,12 +802,7 @@ pub(super) fn workspace_details_overlay(
     flow.gap((CONTROL_LARGE - dynamic).max(0.0) + SPACE_LG);
     let notes_open = !details.notes.is_empty() || confirm.focus == ConfirmFocus::Notes;
     let note_head = if notes_open {
-        fixed_label_medium(
-            &tr("overlay.details.notes"),
-            FS_EMPHASIS,
-            fg_text(),
-            LINE_H_BODY,
-        )
+        line_label_medium(&tr("overlay.details.notes"), FS_EMPHASIS, fg_text())
     } else {
         add_notes_button(state)
     };
@@ -833,11 +812,10 @@ pub(super) fn workspace_details_overlay(
             .align(Align::Center)
             .child(note_head)
             .child(spacer())
-            .child(fixed_label(
+            .child(line_label(
                 &tr("overlay.details.notes_optional"),
                 FS_SMALL,
                 muted(),
-                LINE_H_SMALL,
             )),
         24.0,
     );
@@ -851,7 +829,7 @@ pub(super) fn workspace_details_overlay(
             "Ctrl+Enter"
         };
         flow.add(
-            fixed_label(
+            line_label(
                 &fit_text(
                     &tr_args(
                         "a11y_i18n.josa.notes_help",
@@ -863,7 +841,6 @@ pub(super) fn workspace_details_overlay(
                 ),
                 FS_CAPTION,
                 muted(),
-                LINE_H_SMALL,
             ),
             16.0,
         );
@@ -882,12 +859,7 @@ pub(super) fn workspace_details_overlay(
             .child(
                 col()
                     .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
-                    .child(fixed_label(
-                        &tr("overlay.details.footer"),
-                        FS_SMALL,
-                        muted(),
-                        LINE_H_SMALL,
-                    )),
+                    .child(line_label(&tr("overlay.details.footer"), FS_SMALL, muted())),
             )
             .child(dialog_button_sized(
                 state,

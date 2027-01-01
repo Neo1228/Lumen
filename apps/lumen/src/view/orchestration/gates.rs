@@ -6,10 +6,9 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{
-    CONTROL, FS_SMALL, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H, SPACE_LG, SPACE_MD, cyan, edges,
-    fg_text, over,
+    CONTROL, FS_SMALL, RADIUS_MD, ROW_DETAIL_H, SPACE_LG, SPACE_MD, cyan, edges, fg_text, over,
 };
-use crate::view::widgets::{fixed_label, spacer};
+use crate::view::widgets::{line_label, spacer};
 use lumen_i18n::Arg;
 
 /// Height of a task waiting for a review, with its two answers.
@@ -45,11 +44,10 @@ pub(super) fn gate_row(line: &str, width: f32) -> El {
     row()
         .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .align(Align::Center)
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(line, FS_SMALL, width - 8.0, false),
             FS_SMALL,
             cyan(),
-            LINE_H_SMALL,
         ))
 }
 
@@ -69,11 +67,10 @@ pub(super) fn review_card(state: &State, task: &str, line: &str, width: f32) -> 
         .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(line, FS_SMALL, text_w, false),
             FS_SMALL,
             fg_text(),
-            LINE_H_SMALL,
         ))
         .child(spacer())
         .child(decision_button(

@@ -90,11 +90,13 @@ pub struct RenderPlan {
     pub output: PathBuf,
 }
 
-/// The `mmdc` found on the search path, which may be the repository's own. Its browser profile
+/// The `mmdc` found on the search path. It starts in `scratch`: the browser driver it loads runs
+/// a `.puppeteerrc.cjs` of the folder it is in. Its browser profile
 /// goes to `scratch` (via `TMPDIR`), which the caller removes, so a killed render leaves no
 /// profile folder in the system temp folder.
 fn renderer(program: &Path, scratch: &Path) -> std::process::Command {
     let mut command = lumen_core::proc::command(program);
+    command.current_dir(scratch);
     lumen_common::proc::withhold_lumen_secrets(&mut command);
     // Node reads TMPDIR on Unix and TEMP/TMP on Windows.
     for name in ["TMPDIR", "TEMP", "TMP"] {
@@ -271,9 +273,9 @@ mod tests {
             return;
         }
         let dir = TestDir::new("mmd-env");
-        renderer(&env_dumper(&dir), &dir.join("scratch"))
-            .status()
-            .expect("run");
+        let scratch = dir.join("scratch");
+        fs::create_dir(&scratch).expect("scratch");
+        renderer(&env_dumper(&dir), &scratch).status().expect("run");
         assert_clean(&dir);
     }
 

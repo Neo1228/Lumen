@@ -26,6 +26,7 @@ mod states;
 pub(in crate::view) mod surfaces;
 pub(in crate::view) mod text_area;
 pub(in crate::view) mod tooltip;
+pub(in crate::view) mod warning_strip;
 
 pub(super) use buttons::{
     TextButtonTone, column_width, ghost_hover_fill, ghost_svg_button, hit_target, icon_button,
@@ -37,7 +38,8 @@ pub(super) use cards::prompt_card;
 pub(super) use forms::{SEARCH_BOX_H, input_frame, search_box, search_frame};
 pub(super) use labels::{
     badge_pill, badge_pill_glyph, badge_pill_sized, badge_pill_width, fitted_line, fixed_label,
-    fixed_label_medium, fixed_label_semibold, keycap, paragraph, sized_label, text_line,
+    fixed_label_medium, fixed_label_semibold, keycap, line_label, line_label_medium,
+    line_label_semibold, paragraph, sized_label, text_line,
 };
 pub(super) use marks::{dashed_outline, dot, worker_dock_dot_grid};
 pub(super) use overlay::{

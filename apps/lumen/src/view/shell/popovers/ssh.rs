@@ -7,6 +7,7 @@ use crate::view::theme::{
     LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, TEXT_PAIR_H, fg_text, muted,
 };
 use crate::view::widgets::inline_empty;
+use crate::view::widgets::line_label_medium;
 
 pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 300.0;
@@ -108,12 +109,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
                         Color::TRANSPARENT
                     })
                     .on_press(move |s: &mut State| s.settings_remote_disconnect(index))
-                    .child(fixed_label_medium(
-                        &disconnect,
-                        FS_CAPTION,
-                        muted(),
-                        LINE_H_SMALL,
-                    )),
+                    .child(line_label_medium(&disconnect, FS_CAPTION, muted())),
             );
         }
         children.push(line);
@@ -137,12 +133,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
             })
             .on_press(|s: &mut State| s.ssh_add_open())
             .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, muted()))
-            .child(fixed_label_medium(
-                &add_label,
-                FS_SMALL,
-                muted(),
-                LINE_H_SMALL,
-            )),
+            .child(line_label_medium(&add_label, FS_SMALL, muted())),
     );
     let body_h = (hosts.len().max(1) as f32) * ROW_DETAIL_H + CONTROL;
     status_popover(

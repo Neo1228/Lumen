@@ -12,8 +12,8 @@ use crate::view::terminal_chips::{recent_images_row_h, terminal_chip_row};
 use crate::view::terminal_images::inline_image_el;
 use crate::view::text::{fit_text, mono_width_family, shorten, text_width_px};
 use crate::view::widgets::{
-    ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, pane_focus_rim,
-    scroll_thumb, small_button, spacer, thumb_len,
+    ScrollThumb, fixed_label, icon_button, is_hovered, pane_focus_rim, scroll_thumb, small_button,
+    spacer, thumb_len,
 };
 use lumen_i18n::Arg;
 

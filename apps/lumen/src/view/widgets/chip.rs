@@ -5,8 +5,8 @@ use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{
-    ALPHA_HOVER, CONTROL_COMPACT, CONTROL_INNER, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL,
-    RADIUS_PILL, SPACE_XS, TextRole, fg_text, muted,
+    ALPHA_HOVER, CONTROL_COMPACT, CONTROL_INNER, FS_CAPTION, FS_SMALL, ICON_SM, RADIUS_PILL,
+    SPACE_XS, TextRole, fg_text, muted,
 };
 use crate::view::widgets::is_hovered;
 use crate::view::widgets::press::Pressable;
@@ -140,11 +140,8 @@ impl<'a> Chip<'a> {
                 .gap(SPACE_XS)
                 .center()
                 .children(self.icon.map(|svg| El::icon(svg, ICON_SM, ink)))
-                .child(crate::view::widgets::fixed_label_medium(
-                    &shown,
-                    FS_SMALL,
-                    ink,
-                    LINE_H_SMALL,
+                .child(crate::view::widgets::line_label_medium(
+                    &shown, FS_SMALL, ink,
                 )),
             press,
         )

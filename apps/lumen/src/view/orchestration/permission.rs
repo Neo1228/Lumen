@@ -12,11 +12,10 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_LG, SPACE_MD, SPACE_XS, edges,
-    fg_text, muted, over,
+    FS_BODY, FS_SMALL, RADIUS_MD, SPACE_LG, SPACE_MD, SPACE_XS, edges, fg_text, muted, over,
 };
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
-use crate::view::widgets::{fixed_label, fixed_label_semibold, spacer};
+use crate::view::widgets::{line_label, line_label_semibold, spacer};
 use lumen_framework::FontWeight;
 
 /// How an answered request reads: who answered it, or that nobody did in time.
@@ -88,11 +87,10 @@ pub(super) fn permission_card(
     let mut text = col()
         .size(Size::Fixed(text_w), Size::Fixed(height - 16.0))
         .gap(SPACE_XS)
-        .child(fixed_label_semibold(
+        .child(line_label_semibold(
             &fit_text(&title, FS_BODY, text_w, true),
             FS_BODY,
             fg_text(),
-            LINE_H_BODY,
         ));
     if let Some(action) = &action {
         let rows = col()
@@ -101,11 +99,10 @@ pub(super) fn permission_card(
             .children(action.elements(state, FS_SMALL, fg_text(), 0.0));
         text = text.child(rows);
     }
-    text = text.child(fixed_label(
+    text = text.child(line_label(
         &fit_text(&detail, FS_SMALL, text_w, false),
         FS_SMALL,
         muted(),
-        LINE_H_SMALL,
     ));
     let mut card = row()
         .key(format!("orchestration.permission.{}", request.id))

@@ -17,12 +17,12 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::{
     CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, ICON_SM,
-    LINE_H_BODY, LINE_H_SMALL, SPACE_MD, fg_text, muted, yellow,
+    LINE_H_SMALL, SPACE_MD, fg_text, muted, yellow,
 };
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
-    fixed_label, fixed_label_semibold, icon_button, paragraph, segment_group, segment_group_height,
-    spacer,
+    fixed_label, icon_button, line_label, line_label_semibold, paragraph, segment_group,
+    segment_group_height, spacer,
 };
 use lumen_i18n::Arg;
 use lumen_i18n::current;
@@ -261,12 +261,7 @@ fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
         .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(
-            &goal,
-            FS_EMPHASIS,
-            fg_text(),
-            LINE_H_BODY,
-        ))
+        .child(line_label_semibold(&goal, FS_EMPHASIS, fg_text()))
         .child(spacer());
     let buttons: Vec<El> = actions.into_iter().map(|(button, _)| button).collect();
     if below {
@@ -338,11 +333,10 @@ fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
             "orchestration.recovered",
             &[("tasks", Arg::Str(&recovered.join(", ")))],
         );
-        stack.blocks.push(fixed_label(
+        stack.blocks.push(line_label(
             &fit_text(&line, FS_SMALL, width - 8.0, false),
             FS_SMALL,
             yellow(),
-            LINE_H_SMALL,
         ));
         stack.total += LINE_H_SMALL + SPACE_MD;
     }
@@ -375,12 +369,7 @@ fn task_graph(state: &State, run: &Run, width: f32, stack: &mut Stack) {
             row()
                 .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
                 .align(Align::Center)
-                .child(fixed_label(
-                    &tr("orchestration.no_tasks"),
-                    FS_SMALL,
-                    muted(),
-                    LINE_H_SMALL,
-                )),
+                .child(line_label(&tr("orchestration.no_tasks"), FS_SMALL, muted())),
         );
         stack.total += 32.0;
     }
@@ -437,7 +426,7 @@ fn history(state: &State, run: &Run, width: f32, stack: &mut Stack) {
                     .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
                     .gap(SPACE_MD)
                     .align(Align::Center)
-                    .child(fixed_label(
+                    .child(line_label(
                         &if message.read {
                             format_datetime(current(), message.created_at as i64)
                         } else {
@@ -445,7 +434,6 @@ fn history(state: &State, run: &Run, width: f32, stack: &mut Stack) {
                         },
                         FS_CAPTION,
                         if message.read { muted() } else { yellow() },
-                        LINE_H_SMALL,
                     ))
                     .child(fixed_label(&text, FS_SMALL, muted(), LINE_H_SMALL)),
             );

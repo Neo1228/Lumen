@@ -23,10 +23,8 @@ use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, memo};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::wrap_code_line;
-use crate::view::theme::{
-    FS_CAPTION, LINE_H_SMALL, RADIUS_MD, code_bg, code_border, dim, edges, muted, over,
-};
-use crate::view::widgets::{blank, fixed_label, is_hovered, spacer};
+use crate::view::theme::{FS_CAPTION, RADIUS_MD, code_bg, code_border, dim, edges, muted, over};
+use crate::view::widgets::{blank, is_hovered, line_label, spacer};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -511,12 +509,7 @@ fn code_box(lang: &str, actions: El, lines_col: El, frame: CodeFrame) -> El {
                     .padding(Edges::xy(CODE_HEADER_PAD_X_PX, 0.0))
                     .align(Align::Center)
                     .gap(CODE_HEADER_GAP_PX)
-                    .child(fixed_label(
-                        &label.to_uppercase(),
-                        FS_CAPTION,
-                        muted(),
-                        LINE_H_SMALL,
-                    ))
+                    .child(line_label(&label.to_uppercase(), FS_CAPTION, muted()))
                     .child(spacer())
                     .child(actions),
             )

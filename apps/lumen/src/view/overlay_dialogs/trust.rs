@@ -6,6 +6,7 @@ use crate::view::theme::{
     CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_SM,
     ROW_DETAIL_H, yellow,
 };
+use crate::view::widgets::line_label_medium;
 
 // ---- workspace trust ---------------------------------------------------------------
 
@@ -76,12 +77,7 @@ pub(super) fn trust_row(index: usize, item: &TrustItem, width: f32) -> (El, f32)
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(2.0 * LINE_H_SMALL))
-                .child(fixed_label_medium(
-                    &heading,
-                    FS_SMALL,
-                    fg_text(),
-                    LINE_H_SMALL,
-                ))
+                .child(line_label_medium(&heading, FS_SMALL, fg_text()))
                 .child(fixed_label(&gate, FS_CAPTION, muted(), TRUST_LINE_H)),
         );
     if let Some((text, color)) = badge {

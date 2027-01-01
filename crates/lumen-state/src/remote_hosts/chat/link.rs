@@ -198,31 +198,7 @@ impl RemoteLink {
                     let Some(approval) = message.get("approval").and_then(Value::as_u64) else {
                         continue;
                     };
-                    let mut request = ApprovalRequest::tool(
-                        text_of(&message, "tool"),
-                        text_of(&message, "detail"),
-                    );
-                    request.preview = message
-                        .get("preview")
-                        .and_then(|preview| serde_json::from_value(preview.clone()).ok());
-                    let questions = message.get("questions").and_then(|questions| {
-                        serde_json::from_value::<Vec<AgentQuestion>>(questions.clone()).ok()
-                    });
-                    if let Some(questions) = questions {
-                        request.kind = ApprovalKind::Questions(questions);
-                    } else if let Some(plan) = message.get("plan").and_then(Value::as_str) {
-                        request.kind = ApprovalKind::PlanReview {
-                            markdown: plan.to_owned(),
-                        };
-                    } else if let Some(step) = message.get("step").and_then(Value::as_str) {
-                        request.kind = ApprovalKind::ManualStep {
-                            instructions: step.to_owned(),
-                        };
-                    }
-                    request.always_label = message
-                        .get("always_label")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned);
+                    let request = asked(&message);
                     asks.ask(self, approval, request, hooks.approve, hooks.cancel);
                 }
                 "approval_closed" => {
@@ -234,4 +210,39 @@ impl RemoteLink {
             }
         }
     }
+}
+
+/// The request in an `approval` message, with everything the card has to say.
+fn asked(message: &Value) -> ApprovalRequest {
+    let mut request = ApprovalRequest::tool(text_of(message, "tool"), text_of(message, "detail"));
+    let holds = |key: &str| message.get(key).and_then(Value::as_bool) == Some(true);
+    request.context.explicit = holds("explicit");
+    request.context.leaves = holds("leaves");
+    request.context.network = holds("network");
+    request.context.reason = message
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    request.preview = message
+        .get("preview")
+        .and_then(|preview| serde_json::from_value(preview.clone()).ok());
+    let questions = message
+        .get("questions")
+        .and_then(|questions| serde_json::from_value::<Vec<AgentQuestion>>(questions.clone()).ok());
+    if let Some(questions) = questions {
+        request.kind = ApprovalKind::Questions(questions);
+    } else if let Some(plan) = message.get("plan").and_then(Value::as_str) {
+        request.kind = ApprovalKind::PlanReview {
+            markdown: plan.to_owned(),
+        };
+    } else if let Some(step) = message.get("step").and_then(Value::as_str) {
+        request.kind = ApprovalKind::ManualStep {
+            instructions: step.to_owned(),
+        };
+    }
+    request.always_label = message
+        .get("always_label")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    request
 }

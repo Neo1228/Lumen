@@ -5,6 +5,7 @@ use crate::view::theme::{
     FS_BODY, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_MD, SPACE_LG, SPACE_MD, SPACE_SM,
     SPACE_XS, edges, fg_text, yellow,
 };
+use crate::view::widgets::line_label;
 
 pub(in crate::view) fn reaction_word(content: &str) -> &str {
     match content {
@@ -162,11 +163,10 @@ pub(in crate::view) fn thread_card(
             move |s: &mut State| s.pr_toggle_thread(&id),
         );
     if !place.is_empty() {
-        toggle = toggle.child(fixed_label(
+        toggle = toggle.child(line_label(
             &fit_middle(&place, FS_CAPTION, place_w, false),
             FS_CAPTION,
             muted(),
-            LINE_H_SMALL,
         ));
     }
     toggle = toggle.child(

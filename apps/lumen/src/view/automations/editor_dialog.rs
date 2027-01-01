@@ -3,9 +3,10 @@
 use super::*;
 use crate::view::theme::{
     CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, LINE_H_BODY,
-    LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, dim,
-    edges, muted, red,
+    LINE_H_SMALL, RADIUS_MD, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, dim, edges, muted,
+    red,
 };
+use crate::view::widgets::{line_label, line_label_semibold};
 
 /// Overlay layer for the editor dialog and the delete confirmation.
 pub(in crate::view) fn automations_overlay(state: &State, width: f32, height: f32) -> Option<El> {
@@ -54,12 +55,7 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         .padding(edges(SPACE_2XL, 0.0, SPACE_LG, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(fixed_label_semibold(
-            &title,
-            FS_TITLE,
-            fg_text(),
-            LINE_H_TITLE,
-        ))
+        .child(line_label_semibold(&title, FS_TITLE, fg_text()))
         .child(spacer())
         .child(crate::view::widgets::controls::dialog_close(
             state,
@@ -135,11 +131,10 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
     ));
     if let Some(error) = draft.error.as_deref() {
         main_blocks.push((
-            fixed_label(
+            line_label(
                 &fit_text(error, FS_SMALL, main_inner, false),
                 FS_SMALL,
                 red(),
-                LINE_H_SMALL,
             ),
             17.0,
         ));
@@ -267,12 +262,7 @@ fn prompt_block(state: &State, focused: bool, main_inner: f32) -> (El, f32) {
             Size::Fixed(LINE_H_SMALL + SPACE_XS + prompt_field_h),
         )
         .gap(SPACE_XS)
-        .child(fixed_label_semibold(
-            &prompt_label,
-            FS_SMALL,
-            fg_text(),
-            LINE_H_SMALL,
-        ))
+        .child(line_label_semibold(&prompt_label, FS_SMALL, fg_text()))
         .child(prompt_card);
     (prompt_block, LINE_H_SMALL + SPACE_XS + prompt_field_h)
 }
@@ -321,12 +311,7 @@ pub(super) fn agent_block(state: &State, width: f32) -> El {
     col()
         .size(Size::Fixed(width), Size::Fixed(AGENT_BLOCK_H))
         .gap(SPACE_XS)
-        .child(fixed_label_semibold(
-            &title,
-            FS_SMALL,
-            fg_text(),
-            LINE_H_SMALL,
-        ))
+        .child(line_label_semibold(&title, FS_SMALL, fg_text()))
         .child(
             row()
                 .key("automations.editor.agent")
@@ -378,12 +363,7 @@ pub(super) fn field_block(
         .key(key)
         .size(Size::Fixed(width), Size::Fixed(FIELD_BLOCK_H))
         .gap(SPACE_XS)
-        .child(fixed_label_semibold(
-            label,
-            FS_SMALL,
-            fg_text(),
-            LINE_H_SMALL,
-        ))
+        .child(line_label_semibold(label, FS_SMALL, fg_text()))
         .child(
             crate::view::widgets::press::Pressable::new(field_key, label.to_owned())
                 .rest(t().surface)

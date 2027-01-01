@@ -147,6 +147,8 @@ impl State {
             entries,
             truncated: false,
             submodules: Default::default(),
+            unfiltered: Default::default(),
+            held_by_filter: Default::default(),
         });
         self.scm.compare = Some(BranchCompare {
             base: "origin/main".to_owned(),
@@ -411,6 +413,7 @@ mod depth_scenes {
     use super::super::{ChangeScope, ScopeFiles};
     use super::entry;
     use crate::State;
+    use lumen_git::scm::Operation;
     use lumen_git::scm::graph::{GraphInput, layout};
     use lumen_git::scm::history::{
         BranchInfo, CommitDetail, CommitRef, CommitRow, HistoryLoad, PrDialog, PrField, Recovery,
@@ -788,12 +791,29 @@ mod depth_scenes {
         pub(crate) fn scene_scm_operation(&mut self) {
             self.scene_depth(ScmView::Changes);
             if let Some(snapshot) = self.scm.snapshot.as_mut() {
-                snapshot.operation = Some("Rebase in progress");
+                snapshot.operation = Some(Operation::started_here("Rebase in progress"));
             }
             debug_assert_eq!(
                 OperationKind::from_label("Rebase in progress"),
                 Some(OperationKind::Rebase)
             );
+        }
+
+        /// An unfinished rebase nobody is known to have started.
+        pub(crate) fn scene_scm_operation_found(&mut self) {
+            self.scene_depth(ScmView::Changes);
+            if let Some(snapshot) = self.scm.snapshot.as_mut() {
+                let contents = [
+                    "onto 4f1c2aa09be1d3c7",
+                    "strategy ort",
+                    "pick 81d2c0e Add the backoff module with jitter",
+                    "pick 5b7e913 Tune the retry cap for slow providers",
+                ];
+                snapshot.operation = Some(Operation::found(
+                    "Rebase in progress",
+                    contents.map(str::to_owned).to_vec(),
+                ));
+            }
         }
 
         pub(crate) fn scene_scm_pr(&mut self) {

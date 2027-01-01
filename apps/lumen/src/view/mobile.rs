@@ -14,7 +14,7 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
 use crate::view::widgets::controls::ConfirmButton;
-use crate::view::widgets::{fixed_label, fixed_label_semibold};
+use crate::view::widgets::{fixed_label, fixed_label_semibold, line_label};
 use lumen_core::qr;
 
 const QR_SIZE: f32 = 192.0;
@@ -137,11 +137,10 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                         .size(Size::Fixed(body_w), Size::Fixed(CONTROL_COMPACT))
                         .align(Align::Center)
                         .gap(SPACE_MD)
-                        .child(fixed_label(
+                        .child(line_label(
                             &tr("settings_a.mobile_page.available"),
                             FS_SMALL,
                             muted(),
-                            LINE_H_SMALL,
                         ))
                         .child(
                             row()
@@ -354,11 +353,10 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
                     .size(Size::Fixed(QR_SIZE), Size::Fixed(QR_SIZE))
                     .border(divider(), 1.0)
                     .center()
-                    .child(fixed_label(
+                    .child(line_label(
                         &tr("settings_a.mobile_page.no_code"),
                         FS_SMALL,
                         muted(),
-                        LINE_H_SMALL,
                     ))
             })
     } else {
@@ -368,11 +366,10 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
             .border(divider(), 1.0)
             .radius(RADIUS_MD)
             .center()
-            .child(fixed_label(
+            .child(line_label(
                 &tr("settings_a.mobile_page.no_code"),
                 FS_SMALL,
                 muted(),
-                LINE_H_SMALL,
             ))
     };
     let content = row()

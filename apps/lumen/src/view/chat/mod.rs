@@ -43,7 +43,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::wrap_to_width;
 use crate::view::widgets::{
-    ScrollThumb, blank, fixed_label, fixed_label_medium, is_hovered, scroll_thumb, sized_label,
+    ScrollThumb, blank, fixed_label, is_hovered, line_label_medium, scroll_thumb, sized_label,
     spacer, thumb_len,
 };
 use crate::view::worker::subagent_row;
@@ -630,12 +630,7 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                     ICON_SM,
                     dim(),
                 ))
-                .child(fixed_label_medium(
-                    &label,
-                    FS_SMALL,
-                    fg_text(),
-                    LINE_H_SMALL,
-                ))
+                .child(line_label_medium(&label, FS_SMALL, fg_text()))
                 .child(fixed_label(&summary, FS_SMALL, muted(), LINE_H_SMALL));
             if active > 0 {
                 header = header.child(crate::view::widgets::worker_dock_dot_grid(

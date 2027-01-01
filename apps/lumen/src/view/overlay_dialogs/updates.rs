@@ -7,6 +7,7 @@ use crate::view::theme::{
     CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL,
     RADIUS_SM, RADIUS_XS, SPACE_XS, accent, divider, green, red, yellow,
 };
+use crate::view::widgets::{line_label, line_label_medium};
 
 // ---- what's new --------------------------------------------------------------------
 
@@ -184,20 +185,18 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
                     .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                     .padding(edges(0.0, 0.0, 0.0, 0.0))
                     .align(Align::Center)
-                    .child(fixed_label_medium(
+                    .child(line_label_medium(
                         &fit_text(&tr("overlay.update.title"), FS_SMALL, 150.0, true),
                         FS_SMALL,
                         fg_text(),
-                        LINE_H_SMALL,
                     )),
                 |s: &mut State| s.open_update_dialog(),
             ),
         )
-        .child(fixed_label(
+        .child(line_label(
             &format!("v{}", version.trim_start_matches('v')),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ))
         .children(action);
     let footer = row()
@@ -216,11 +215,10 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
                     .size(Size::Fixed(56.0), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
-                    .child(fixed_label(
+                    .child(line_label(
                         &tr("fixup.platform.update.later"),
                         FS_SMALL,
                         muted(),
-                        LINE_H_SMALL,
                     )),
                 |s: &mut State| s.close_update_dialog(),
             ),
@@ -308,30 +306,23 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
         .size(Size::Grow(1.0), Size::Grow(1.0))
         .gap(SPACE_MD)
         .child(title_line(&label, inner_w))
-        .child(fixed_label_medium(
-            &heading,
-            FS_BODY,
-            outcome_color,
-            LINE_H_BODY,
-        ))
+        .child(line_label_medium(&heading, FS_BODY, outcome_color))
         .child(body_el);
     if url.is_some_and(|url| !url.is_empty()) {
         content = content.child(notes_link("update.notes"));
     }
     if let Some((text, color)) = assurance_line {
-        content = content.child(fixed_label(
+        content = content.child(line_label(
             &fit_text(&text, FS_SMALL, inner_w, false),
             FS_SMALL,
             color,
-            LINE_H_SMALL,
         ));
     }
     if let Some((text, color)) = stage_line {
-        content = content.child(fixed_label_medium(
+        content = content.child(line_label_medium(
             &fit_text(&text, FS_SMALL, inner_w, false),
             FS_SMALL,
             color,
-            LINE_H_SMALL,
         ));
     }
     if !notes_lines.is_empty() {
@@ -348,11 +339,10 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
             );
         }
         content = content
-            .child(fixed_label_medium(
+            .child(line_label_medium(
                 &tr("platform.update.notes"),
                 FS_SMALL,
                 fg_text(),
-                LINE_H_SMALL,
             ))
             .child(notes_col);
     }

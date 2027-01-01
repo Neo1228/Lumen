@@ -13,7 +13,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::fitted_line as line;
 use crate::view::widgets::{
-    dialog_surface, fixed_label, fixed_label_semibold, modal_overlay, scrim, small_button,
+    dialog_surface, fixed_label, line_label_semibold, modal_overlay, scrim, small_button,
 };
 use lumen_i18n::Arg;
 
@@ -42,12 +42,7 @@ pub(in crate::view) fn registry_blocks(state: &State, content_w: f32) -> Vec<(El
         .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(
-            &title,
-            FS_SMALL,
-            fg_text(),
-            LINE_H_SMALL,
-        ))
+        .child(line_label_semibold(&title, FS_SMALL, fg_text()))
         .child(line(
             &tr("agents.registry.hint"),
             FS_CAPTION,

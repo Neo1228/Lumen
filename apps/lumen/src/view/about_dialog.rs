@@ -5,11 +5,11 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::{
-    CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL, FS_TITLE, LINE_H_SMALL, LINE_H_TITLE, SCRIM_ALPHA,
-    SPACE_3XL, SPACE_MD, fg_body, fg_text, muted,
+    CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL, FS_TITLE, LINE_H_SMALL, SCRIM_ALPHA, SPACE_3XL,
+    SPACE_MD, fg_body, fg_text, muted,
 };
 use crate::view::widgets::{
-    dialog_surface, fixed_label, fixed_label_semibold, modal_overlay, scrim, spacer,
+    dialog_surface, line_label, line_label_semibold, modal_overlay, scrim, spacer,
 };
 use lumen_i18n::Arg;
 
@@ -109,18 +109,13 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
-                .child(fixed_label_semibold(
-                    &title,
-                    FS_TITLE,
-                    fg_text(),
-                    LINE_H_TITLE,
-                )),
+                .child(line_label_semibold(&title, FS_TITLE, fg_text())),
         )
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
-                .child(fixed_label(
+                .child(line_label(
                     &tr_args(
                         "about.version_line",
                         &[
@@ -131,7 +126,6 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
                     ),
                     FS_SMALL,
                     muted(),
-                    LINE_H_SMALL,
                 )),
         )
         .child(spacer())

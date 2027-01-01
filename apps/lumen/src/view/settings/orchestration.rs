@@ -114,15 +114,15 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         PILL_H_PX
     };
     let mut title_row = row()
-        .size(Size::Fixed(text_w), Size::Fixed(title_row_h))
+        .size_px(text_w, title_row_h)
         .align(Align::Center)
         .gap(SPACE_LG);
     let title_el = El::text(title, SKILL_TITLE_FS_PX, fg_text())
         .semibold()
-        .size(Size::Fixed(title_w.min(text_w)), Size::Fixed(CONTROL_INNER));
+        .size_px(title_w.min(text_w), CONTROL_INNER);
     if wraps {
         title_row = col()
-            .size(Size::Fixed(text_w), Size::Fixed(title_row_h))
+            .size_px(text_w, title_row_h)
             .align(Align::Start)
             .gap(SPACE_XS)
             .child(title_el)
@@ -130,32 +130,29 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     } else {
         title_row = title_row.child(title_el).child(pill);
     }
-    let mut text_col = col()
-        .size(Size::Fixed(text_w), Size::Fixed(0.0))
-        .gap(SPACE_XS)
-        .child(title_row);
+    let mut text_col = col().size_px(text_w, 0.0).gap(SPACE_XS).child(title_row);
     let mut head_h = title_row_h;
     if let Some(error) = &error {
         let lines = crate::view::text::wrap_help(error, FS_SMALL, text_w);
         let h = SKILL_ERROR_LINE_PX * lines.len().max(1) as f32;
-        let mut err_col = col().size(Size::Fixed(text_w), Size::Fixed(h));
+        let mut err_col = col().size_px(text_w, h);
         for line in &lines {
             err_col = err_col.child(fixed_label(line, FS_SMALL, red(), SKILL_ERROR_LINE_PX));
         }
         text_col = text_col.child(err_col);
         head_h += 4.0 + h;
     }
-    text_col = text_col.size(Size::Fixed(text_w), Size::Fixed(head_h));
+    text_col = text_col.size_px(text_w, head_h);
     let head_h = head_h.max(SKILL_TILE_PX).ceil();
     let tile = row()
-        .size(Size::Fixed(SKILL_TILE_PX), Size::Fixed(SKILL_TILE_PX))
+        .size_px(SKILL_TILE_PX, SKILL_TILE_PX)
         .radius(RADIUS_MD)
         .fill(t().surface)
         .border(over(t().border, t().surface), 1.0)
         .center()
         .child(El::icon(icons::svg(AppIcon::Workflow), ICON_XL, fg_text()));
     let header = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(head_h))
+        .size_px(inner_w, head_h)
         .align(Align::Center)
         .gap(SKILL_GAP_PX)
         .child(tile)
@@ -164,7 +161,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     let desc_lines = crate::view::text::wrap_help(&desc, SKILL_DESC_FS_PX, inner_w);
     // One pixel more than the line box alone gives.
     let desc_h = (SKILL_DESC_LINE_PX * desc_lines.len().max(1) as f32 + 1.0).ceil();
-    let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
+    let mut desc_col = col().size_px(inner_w, desc_h);
     for line in &desc_lines {
         desc_col = desc_col.child(fixed_label(
             line,
@@ -187,7 +184,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         })
         .build(
             row()
-                .size(Size::Fixed(button_w.ceil()), Size::Fixed(RECHECK_H_PX))
+                .size_px(button_w.ceil(), RECHECK_H_PX)
                 .radius(RADIUS_SM)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
@@ -196,7 +193,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
                 .child(
                     El::text(label, FS_EMPHASIS, fg_text())
                         .medium()
-                        .size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)),
+                        .size_px(label_w, LINE_H_BODY),
                 ),
             |s: &mut State| s.orchestration_recheck(),
         );
@@ -219,11 +216,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         .gap(SPACE_LG)
         .child(header)
         .child(desc_col)
-        .child(
-            row()
-                .size(Size::Fixed(inner_w), Size::Fixed(RECHECK_H_PX))
-                .child(recheck),
-        )
+        .child(row().size_px(inner_w, RECHECK_H_PX).child(recheck))
 }
 
 fn starter_icon(id: &str) -> AppIcon {

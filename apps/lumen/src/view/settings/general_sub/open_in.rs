@@ -18,7 +18,9 @@ use crate::view::theme::{
     CONTROL_INNER, FS_BODY, FS_CAPTION, ICON_LG, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD,
     RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, control_border, edges, fg_text, muted, wash,
 };
-use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
+use crate::view::widgets::{
+    fixed_label, fixed_label_medium, is_hovered, line_label, line_label_medium, spacer,
+};
 
 /// An app name over its command.
 const OPEN_TEXT_H: f32 = LINE_H_BODY + SPACE_XS + LINE_H_SMALL;
@@ -83,7 +85,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         })
         .build(
             row()
-                .size(Size::Fixed(add_w), Size::Fixed(BUTTON_H))
+                .size_px(add_w, BUTTON_H)
                 .border(
                     if add_hover {
                         t().ring
@@ -96,12 +98,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_SM)
-                .child(fixed_label_medium(
-                    &add_label,
-                    TITLE_FS_PX,
-                    fg_text(),
-                    LINE_H_BODY,
-                ))
+                .child(line_label_medium(&add_label, TITLE_FS_PX, fg_text()))
                 .child(El::icon(
                     icons::svg(AppIcon::ChevronDown),
                     ICON_MD,
@@ -182,11 +179,10 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                                     )
                                 })
                         })
-                        .child(fixed_label(
+                        .child(line_label(
                             preset.label,
                             TITLE_FS_PX,
                             if added { muted() } else { fg_text() },
-                            LINE_H_BODY,
                         ))
                         .child(spacer()),
                     move |s: &mut State| s.add_open_in_preset(id),
@@ -214,12 +210,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                         .align(Align::Center)
                         .gap(SPACE_MD)
                         .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, fg_text()))
-                        .child(fixed_label(
-                            &tr("Custom app"),
-                            TITLE_FS_PX,
-                            fg_text(),
-                            LINE_H_BODY,
-                        )),
+                        .child(line_label(&tr("Custom app"), TITLE_FS_PX, fg_text())),
                     |s: &mut State| s.add_open_in_custom(),
                 ),
         );
@@ -297,12 +288,7 @@ fn app_row(
         .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
         .align(Align::Center)
         .gap(SPACE_MD);
-    title_row = title_row.child(fixed_label_medium(
-        &title,
-        TITLE_FS_PX,
-        fg_text(),
-        LINE_H_BODY,
-    ));
+    title_row = title_row.child(line_label_medium(&title, TITLE_FS_PX, fg_text()));
     if is_default && total > 1 {
         title_row = title_row.child(pill(&tr("Default"), muted()));
     }
@@ -352,18 +338,12 @@ fn app_row(
                         FS_CAPTION,
                         muted(),
                     )
-                    .size(
-                        Size::Fixed((width - 140.0).max(60.0)),
-                        Size::Fixed(LINE_H_SMALL),
-                    ),
+                    .size_px((width - 140.0).max(60.0), LINE_H_SMALL),
                 ),
         )
         .child(
             row()
-                .size(
-                    Size::Fixed(ICON_BUTTON * 2.0 + 4.0),
-                    Size::Fixed(ICON_BUTTON),
-                )
+                .size_px(ICON_BUTTON * 2.0 + 4.0, ICON_BUTTON)
                 .gap(SPACE_XS)
                 .child(edit)
                 .child(remove),
@@ -378,11 +358,9 @@ fn app_row(
         let col_w = if two { (inner_w - 8.0) / 2.0 } else { inner_w };
         let label_field =
             |f: SettingsField, name: &str, hint: &str, placeholder: &str| -> (El, f32) {
-                let mut c = col()
-                    .size(Size::Fixed(col_w), Size::Fixed(0.0))
-                    .gap(SPACE_XS);
+                let mut c = col().size_px(col_w, 0.0).gap(SPACE_XS);
                 let mut h = LINE_H_SMALL + 4.0 + INPUT_H;
-                c = c.child(fixed_label(&tr(name), FS_CAPTION, muted(), LINE_H_SMALL));
+                c = c.child(line_label(&tr(name), FS_CAPTION, muted()));
                 c = c.child(text_field_sized(
                     state,
                     kp,
@@ -393,10 +371,10 @@ fn app_row(
                     FS_BODY,
                 ));
                 if !hint.is_empty() {
-                    c = c.child(fixed_label(&tr(hint), FS_CAPTION, muted(), LINE_H_SMALL));
+                    c = c.child(line_label(&tr(hint), FS_CAPTION, muted()));
                     h += SPACE_XS + LINE_H_SMALL;
                 }
-                (c.size(Size::Fixed(col_w), Size::Fixed(h)), h)
+                (c.size_px(col_w, h), h)
             };
         let (label_col, label_h) =
             label_field(SettingsField::OpenInLabel, "Menu label", "", "App name");
@@ -406,9 +384,7 @@ fn app_row(
             "What you would type in a shell to start this app.",
             "cursor",
         );
-        let mut fields = col()
-            .size(Size::Fixed(inner_w), Size::Fixed(0.0))
-            .gap(SPACE_MD);
+        let mut fields = col().size_px(inner_w, 0.0).gap(SPACE_MD);
         let fields_h;
         if preset {
             fields = fields.child(cmd_col);
@@ -416,7 +392,7 @@ fn app_row(
         } else if two {
             fields = fields.child(
                 row()
-                    .size(Size::Fixed(inner_w), Size::Fixed(label_h.max(cmd_h)))
+                    .size_px(inner_w, label_h.max(cmd_h))
                     .gap(SPACE_MD)
                     .align(Align::Start)
                     .child(label_col)
@@ -427,11 +403,9 @@ fn app_row(
             fields = fields.child(label_col).child(cmd_col);
             fields_h = label_h + 8.0 + cmd_h;
         }
-        let fields = fields.size(Size::Fixed(inner_w), Size::Fixed(fields_h));
+        let fields = fields.size_px(inner_w, fields_h);
         // Default and order controls.
-        let mut buttons = row()
-            .size(Size::Fixed(inner_w), Size::Fixed(ICON_BUTTON))
-            .gap(SPACE_SM);
+        let mut buttons = row().size_px(inner_w, ICON_BUTTON).gap(SPACE_SM);
         let default_id = id.clone();
         let mut widths = 0.0;
         let make_label = if is_default {
@@ -474,10 +448,7 @@ fn app_row(
         }
         let _ = widths;
         let panel = col()
-            .size(
-                Size::Fixed(inner_w),
-                Size::Fixed(fields_h + 8.0 + ICON_BUTTON),
-            )
+            .size_px(inner_w, fields_h + 8.0 + ICON_BUTTON)
             .gap(SPACE_MD)
             .child(fields)
             .child(buttons);

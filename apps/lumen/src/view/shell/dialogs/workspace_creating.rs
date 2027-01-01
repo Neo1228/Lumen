@@ -6,6 +6,7 @@ use crate::view::theme::{
     CONTROL, FS_BODY, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_3XL, SPACE_LG,
     cyan,
 };
+use crate::view::widgets::line_label;
 
 // ---- new workspace ---------------------------------------------------------------------------
 
@@ -74,12 +75,7 @@ pub(in super::super) fn new_workspace_creating(
         .border(over(t().border_raised, t().surface_raised), 1.0)
         .padding(Edges::all(SPACE_MD));
     if view.log.is_empty() {
-        output = output.child(fixed_label(
-            &tr("newws.waiting_output"),
-            FS_SMALL,
-            dim(),
-            LINE_H_SMALL,
-        ));
+        output = output.child(line_label(&tr("newws.waiting_output"), FS_SMALL, dim()));
     }
     for line in &view.log {
         let shown = fit_text(line, FS_SMALL, inner - 18.0, false);

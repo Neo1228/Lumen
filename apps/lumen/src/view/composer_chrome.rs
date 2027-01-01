@@ -20,8 +20,8 @@ use crate::view::widgets::enter::{self, Side};
 use crate::view::widgets::menu::MenuItem;
 use crate::view::widgets::popover_surface_on;
 use crate::view::widgets::{
-    blank, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_hover_fill, hairline,
-    is_hovered, spacer,
+    blank, fixed_label, ghost_hover_fill, hairline, is_hovered, line_label_medium,
+    line_label_semibold, spacer,
 };
 use lumen_i18n::Arg;
 
@@ -271,12 +271,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
                 .size(Size::Fixed(model_w), Size::Fixed(PILL_H_PX))
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.set_picker(PickerKind::Models))
-                .child(fixed_label_medium(
-                    &model,
-                    FS_SMALL,
-                    fg_body(),
-                    LINE_H_SMALL,
-                )),
+                .child(line_label_medium(&model, FS_SMALL, fg_body())),
         );
     if !effort_shown.is_empty() {
         pill = pill.child(
@@ -294,12 +289,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
                 )
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.set_picker(PickerKind::Models))
-                .child(fixed_label_medium(
-                    &effort_shown,
-                    FS_SMALL,
-                    muted_toolbar(),
-                    LINE_H_SMALL,
-                )),
+                .child(line_label_medium(&effort_shown, FS_SMALL, muted_toolbar())),
         );
     }
     pill.child(El::icon(
@@ -433,12 +423,7 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(glyph, ICON_LG, glyph_color))
-        .child(fixed_label_semibold(
-            &title_shown,
-            FS_SMALL,
-            fg_body(),
-            LINE_H_SMALL,
-        ));
+        .child(line_label_semibold(&title_shown, FS_SMALL, fg_body()));
     if !status.is_empty() {
         bar = bar.child(El::text(status.clone(), FS_SMALL, dim()).size(
             Size::Fixed(text_width_px(&status, FS_SMALL, false) + 1.0),
@@ -463,12 +448,7 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
                         .border(composer_border(), 1.0)
                         .radius(RADIUS_MD)
                         .center()
-                        .child(fixed_label_medium(
-                            &label,
-                            FS_SMALL,
-                            fg_text(),
-                            LINE_H_SMALL,
-                        )),
+                        .child(line_label_medium(&label, FS_SMALL, fg_text())),
                     |s: &mut State| {
                         s.continue_after_usage_limit();
                     },
@@ -683,12 +663,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
         if index == 0 {
             let head: String = line.chars().take(layout.label_chars).collect();
             let tail: String = line.chars().skip(layout.label_chars).collect();
-            line_row = line_row.child(fixed_label_semibold(
-                &head,
-                FS_SMALL,
-                fg_text(),
-                LINE_H_SMALL,
-            ));
+            line_row = line_row.child(line_label_semibold(&head, FS_SMALL, fg_text()));
             if !tail.is_empty() {
                 line_row = line_row.child(fixed_label(&tail, FS_SMALL, muted(), LINE_H_SMALL));
             }
@@ -787,11 +762,10 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
             .size(Size::Fixed(inner_w), Size::Fixed(layout.panel_h))
             .padding(edges(SPACE_LG, SPACE_XS, SPACE_LG, SPACE_MD))
             .clip()
-            .child(fixed_label_semibold(
+            .child(line_label_semibold(
                 &tr("chat.goal.last_check"),
                 FS_SMALL,
                 muted(),
-                LINE_H_SMALL,
             ))
             .child(blank(4.0));
         for line in &layout.check_lines {

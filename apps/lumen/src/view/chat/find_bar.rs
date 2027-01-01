@@ -85,7 +85,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         .role("searchbox")
         .label(tr("chat.find_in"))
         .focusable(true)
-        .size(Size::Fixed(field_w), Size::Fixed(CONTROL_COMPACT))
+        .size_px(field_w, CONTROL_COMPACT)
         .clip()
         .align(Align::Center)
         .on_press(|s: &mut State| s.chat_find_focus());
@@ -96,15 +96,12 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
                 FS_SMALL,
                 muted(),
             )
-            .size(Size::Fixed(field_w), Size::Fixed(LINE_H_SMALL)),
+            .size_px(field_w, LINE_H_SMALL),
         );
     } else {
         field = field.child(
             El::text(displayed.text.clone(), FS_SMALL, t().text)
-                .size(
-                    Size::Fixed((total_px + 2.0).max(field_w)),
-                    Size::Fixed(LINE_H_SMALL),
-                )
+                .size_px((total_px + 2.0).max(field_w), LINE_H_SMALL)
                 .absolute(-scroll, 4.0),
         );
     }
@@ -115,7 +112,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         let width = text_width_px(marked, FS_SMALL, false);
         field = field.child(
             row()
-                .size(Size::Fixed(width.max(2.0)), Size::Fixed(1.0))
+                .size_px(width.max(2.0), 1.0)
                 .fill(t().accent)
                 .absolute(left.round(), 18.0),
         );
@@ -123,27 +120,24 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
     if bar.focused {
         field = field.child(
             row()
-                .size(Size::Fixed(1.0), Size::Fixed(LINE_H_SMALL))
+                .size_px(1.0, LINE_H_SMALL)
                 .fill(t().text)
                 .absolute((caret_px - scroll).round(), 4.0),
         );
     }
     let divider = || {
-        row()
-            .size(Size::Fixed(5.0), Size::Fixed(LINE_H_SMALL))
-            .center()
-            .child(
-                row()
-                    .size(Size::Fixed(1.0), Size::Fixed(LINE_H_SMALL))
-                    .fill(over(t().border, page)),
-            )
+        row().size_px(5.0, LINE_H_SMALL).center().child(
+            row()
+                .size_px(1.0, LINE_H_SMALL)
+                .fill(over(t().border, page)),
+        )
     };
     let no_matches = bar.match_count == 0;
     let mut panel = row()
         .key("chat.find")
         .role("search")
         .label(tr("chat.find_title"))
-        .size(Size::Fixed(width), Size::Fixed(FIND_H))
+        .size_px(width, FIND_H)
         .absolute(0.0, 0.0)
         .fill(over(wash(t().surface_raised, 242), page))
         .border(over(t().border, page), 1.0)
@@ -161,14 +155,12 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
                 .role("status")
                 .label(status.clone())
                 .access(AccessInfo::default().with_live(Live::Polite))
-                .size(Size::Fixed(status_w), Size::Fixed(LINE_H_SMALL))
+                .size_px(status_w, LINE_H_SMALL)
                 .padding(Edges::xy(SPACE_XS, 0.0))
                 .align(Align::Center)
-                .child(El::text(shown, FS_CAPTION, muted()).size(
-                    Size::Fixed(
-                        (text_width_px(&status, FS_CAPTION, false) + 1.0).min(status_w - 8.0),
-                    ),
-                    Size::Fixed(LINE_H_SMALL),
+                .child(El::text(shown, FS_CAPTION, muted()).size_px(
+                    (text_width_px(&status, FS_CAPTION, false) + 1.0).min(status_w - 8.0),
+                    LINE_H_SMALL,
                 )),
         );
     }
@@ -200,7 +192,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
             |s: &mut State| s.close_chat_find(),
         ));
     let mut outer = row()
-        .size(Size::Fixed(width), Size::Fixed(FIND_H))
+        .size_px(width, FIND_H)
         .absolute(x, 8.0)
         .layer(2)
         .enter(enter::panel("chat.find.bar", Side::Bottom));

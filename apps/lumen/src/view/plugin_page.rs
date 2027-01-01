@@ -18,7 +18,10 @@ use crate::view::theme::{
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
-use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered};
+use crate::view::widgets::{
+    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, line_label,
+    line_label_medium,
+};
 use lumen_i18n::Arg;
 
 const GAP_UNIT: f32 = SPACE_SM;
@@ -109,11 +112,10 @@ pub(super) fn plugin_dock_body(state: &State, width: f32, height: f32) -> El {
                             .padding(Edges::xy(SPACE_MD, 0.0))
                             .radius(RADIUS_SM)
                             .align(Align::Center)
-                            .child(fixed_label(
+                            .child(line_label(
                                 &fit_text(&label, FS_SMALL, width - 40.0, false),
                                 FS_SMALL,
                                 if panel.selected { fg_text() } else { muted() },
-                                LINE_H_SMALL,
                             )),
                         move |s: &mut State| s.select_plugin_dock(surface.clone()),
                     ),
@@ -134,7 +136,7 @@ pub(super) fn plugin_dock_body(state: &State, width: f32, height: f32) -> El {
         Some(view) => match &view.tree {
             Some(tree) => render(state, tree, inner_w, &view.surface, "0"),
             None => (
-                fixed_label(
+                line_label(
                     &fit_text(
                         &tr_args(
                             "plugins.page.waiting",
@@ -146,17 +148,15 @@ pub(super) fn plugin_dock_body(state: &State, width: f32, height: f32) -> El {
                     ),
                     FS_BODY,
                     muted(),
-                    LINE_H_BODY,
                 ),
                 LINE_H_BODY,
             ),
         },
         None => (
-            fixed_label(
+            line_label(
                 &fit_text(&tr("plugins.dock.empty"), FS_BODY, inner_w, false),
                 FS_BODY,
                 muted(),
-                LINE_H_BODY,
             ),
             LINE_H_BODY,
         ),
@@ -430,12 +430,7 @@ fn list(
             empty.to_owned()
         };
         return (
-            fixed_label(
-                &fit_text(&text, FS_BODY, width, false),
-                FS_BODY,
-                muted(),
-                LINE_H_BODY,
-            ),
+            line_label(&fit_text(&text, FS_BODY, width, false), FS_BODY, muted()),
             LINE_H_BODY,
         );
     }
@@ -451,18 +446,16 @@ fn list(
         let mut texts = col()
             .size(Size::Grow(1.0), Size::Fixed(ROW_H - 8.0))
             .justify(Justify::Center)
-            .child(fixed_label(
+            .child(line_label(
                 &fit_text(&item.title, FS_BODY, text_w, false),
                 FS_BODY,
                 tone_color(item.tone),
-                LINE_H_BODY,
             ));
         if !item.subtitle.is_empty() {
-            texts = texts.child(fixed_label(
+            texts = texts.child(line_label(
                 &fit_text(&item.subtitle, FS_SMALL, text_w, false),
                 FS_SMALL,
                 muted(),
-                LINE_H_SMALL,
             ));
         }
         let mut line = row()
@@ -529,11 +522,10 @@ fn table(columns: &[Column], rows: &[Vec<String>], empty: &str, width: f32) -> (
                 .size(Size::Fixed(width), Size::Fixed(TABLE_ROW_H))
                 .padding(Edges::xy(0.0, 0.0))
                 .align(Align::Center)
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(empty, FS_SMALL, width - 12.0, false),
                     FS_SMALL,
                     muted(),
-                    LINE_H_SMALL,
                 )),
         );
         total += TABLE_ROW_H;
@@ -566,19 +558,17 @@ fn key_value(items: &[(String, String)], width: f32) -> (El, f32) {
                 .gap(SPACE_LG)
                 .align(Align::Center)
                 .child(
-                    fixed_label(
+                    line_label(
                         &fit_text(label, FS_SMALL, label_w, false),
                         FS_SMALL,
                         muted(),
-                        LINE_H_SMALL,
                     )
                     .width(Size::Fixed(label_w)),
                 )
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(value, FS_BODY, value_w, false),
                     FS_BODY,
                     fg_body(),
-                    LINE_H_BODY,
                 )),
         );
     }
@@ -592,11 +582,10 @@ fn progress(value: f64, label: &str, width: f32) -> (El, f32) {
         .gap(SPACE_XS);
     let mut total = bar_h;
     if !label.is_empty() {
-        el = el.child(fixed_label(
+        el = el.child(line_label(
             &fit_text(label, FS_SMALL, width, false),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ));
         total += LINE_H_SMALL + 4.0;
     }
@@ -663,11 +652,10 @@ fn form(
     for (i, field) in fields.iter().enumerate() {
         let key = format!("plugin.ui.field.{path}.{i}");
         let value = state.plugin_form_value(surface, &field.key, field.default.as_ref());
-        let label = fixed_label(
+        let label = line_label(
             &fit_text(&field.label, FS_SMALL, width, false),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         );
         let (control, control_h) = field_control(state, field, value, width, &key, surface);
         el = el.child(
@@ -703,11 +691,10 @@ fn form(
                 .size(Size::Fixed(w), Size::Fixed(BUTTON_H))
                 .radius(RADIUS_MD)
                 .center()
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &shown,
                     FS_BODY,
                     if hovered { fg_text() } else { accent_ink() },
-                    LINE_H_BODY,
                 )),
             move |s: &mut State| {
                 s.plugin_form_submit_on(&submit_surface, &fields_owned, &command);
@@ -794,11 +781,10 @@ fn field_control(
                 .radius(RADIUS_MD)
                 .border(if hovered { muted() } else { divider() }, 1.0)
                 .align(Align::Center)
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(&display, FS_BODY, width - 24.0, false),
                     FS_BODY,
                     color,
-                    LINE_H_BODY,
                 )),
             move |s: &mut State| press(s),
         );

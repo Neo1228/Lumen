@@ -87,17 +87,15 @@ pub fn ignored_losses(path: &Path) -> Result<Vec<String>, WorkspaceError> {
 }
 
 fn list(path: &Path) -> Result<String, WorkspaceError> {
-    let mut command = proc::git_command();
+    let args = [
+        "status",
+        "--porcelain",
+        "-z",
+        "--ignored=matching",
+        "--untracked-files=all",
+    ];
+    let mut command = proc::git_in(path, &args);
     command
-        .arg("-C")
-        .arg(path)
-        .args([
-            "status",
-            "--porcelain",
-            "-z",
-            "--ignored=matching",
-            "--untracked-files=all",
-        ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());

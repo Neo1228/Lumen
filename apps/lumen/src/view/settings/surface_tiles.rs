@@ -15,7 +15,7 @@ use crate::view::theme::{
     RADIUS_LG, RADIUS_MD, RADIUS_XS, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
     accent, accent_ink, fg_text, muted, over, raised, wash,
 };
-use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered};
+use crate::view::widgets::{fixed_label, is_hovered, line_label_semibold};
 use lumen_state::AgentSurface;
 
 /// Height of the preview well.
@@ -478,12 +478,7 @@ fn tile(
         .gap(SPACE_MD)
         .padding(Edges::xy(SPACE_XS, 0.0))
         .child(radio)
-        .child(fixed_label_semibold(
-            title,
-            FS_EMPHASIS,
-            fg_text(),
-            LINE_H_BODY,
-        ));
+        .child(line_label_semibold(title, FS_EMPHASIS, fg_text()));
     let desc_lines = description_lines(description, tile_w);
     let mut desc = col().size(
         Size::Fixed(well_w),

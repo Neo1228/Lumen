@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use lumen_common::trust::lies_in;
 use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
 
 /// How long a `--version` probe may take before the executable counts as broken.
@@ -388,7 +389,10 @@ pub fn detect_with(
     workspace: &Path,
 ) -> Detection {
     match find_executable(spec.command, path_var, extra, workspace) {
-        Some(path) if !spec.probe || answers_version(&path) => Detection::Found { spec, path },
+        // One that lies in the project runs only once the user trusts it, and is not tried here.
+        Some(path) if !spec.probe || lies_in(&path, workspace) || answers_version(&path) => {
+            Detection::Found { spec, path }
+        }
         _ => Detection::Missing { spec },
     }
 }

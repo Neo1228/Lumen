@@ -110,9 +110,32 @@ fn translate(language: Language, raw: &str, depth: u8) -> Option<String> {
     Some(format!("{head}: {cause}"))
 }
 
+/// How a refusal of Lumen's git guard shows in what git prints: this, a reason, `:` and a path
+/// (`lumen_common::proc::REFUSAL`).
+const GUARD_REFUSAL: &str = "lumen-cannot-check:";
+
+/// The sentence for a refusal of the git guard in `raw`, in English too: git's own words around
+/// it say nothing to a person.
+fn guard_refusal(language: Language, raw: &str) -> Option<String> {
+    let (_, refusal) = raw.split_once(GUARD_REFUSAL)?;
+    let (why, path) = refusal.lines().next()?.split_once(':')?;
+    let id = match why {
+        "unreadable" => "git.guard.unreadable",
+        "not-a-file" => "git.guard.not_a_file",
+        "too-many" => "git.guard.too_many",
+        "slow" => "git.guard.slow",
+        _ => return None,
+    };
+    let args = [("path", Arg::Str(path))];
+    render(language, lookup(id)?.template(language), &args).ok()
+}
+
 /// `raw` in `language`; unchanged in English or when it matches no template.
 #[must_use]
 pub fn localize_in(language: Language, raw: &str) -> String {
+    if let Some(text) = guard_refusal(language, raw) {
+        return text;
+    }
     if language.code() == "en" {
         return raw.to_owned();
     }

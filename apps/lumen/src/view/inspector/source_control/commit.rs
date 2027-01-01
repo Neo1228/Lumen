@@ -12,7 +12,7 @@ pub(super) fn status_line(state: &State, inner: f32) -> El {
         .size(Size::Fixed(inner), Size::Fixed(CONTROL_INNER))
         .align(Align::Center)
         .gap(SPACE_SM);
-    if let Some(operation) = snapshot.and_then(|s| s.operation) {
+    if let Some(operation) = snapshot.and_then(|s| s.operation.as_ref()) {
         return line
             .child(El::icon(
                 glyphs::WARNING,
@@ -21,7 +21,7 @@ pub(super) fn status_line(state: &State, inner: f32) -> El {
             ))
             .child(
                 El::text(
-                    lumen_i18n::tr_source(operation),
+                    lumen_i18n::tr_source(operation.label),
                     FS_CAPTION,
                     git_color(ScmKind::Modified),
                 )
@@ -168,7 +168,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
             s.scm_ai_commit()
         }),
         row()
-            .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
+            .size_px(CONTROL_INNER, CONTROL_INNER)
             .fill(if ai_hover {
                 mix_alpha(t().wash, 60.0, t().wash.a)
             } else {
@@ -182,16 +182,13 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
                 if pending_ai { dim() } else { muted() },
             )),
     );
-    let field = col()
-        .size(Size::Fixed(inner), Size::Fixed(field_h))
-        .child(field)
-        .children(
-            state
-                .settings_ui()
-                .workflow()
-                .source_control_ai_enabled
-                .then_some(ai_button),
-        );
+    let field = col().size_px(inner, field_h).child(field).children(
+        state
+            .settings_ui()
+            .workflow()
+            .source_control_ai_enabled
+            .then_some(ai_button),
+    );
     let primary = state.scm_primary();
     let blocked = primary.disabled;
     let strong = primary_is_filled(blocked, primary.kind);
@@ -223,17 +220,17 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
     );
     let label_w = text_width(&label, FS_CAPTION, true) + 1.0;
     let has_glyph = glyph.is_some() && !primary.spinning;
-    let mut label_row = row().gap(SPACE_XS).align(Align::Center).size(
-        Size::Fixed(label_w + if has_glyph { 18.0 } else { 0.0 }),
-        Size::Fixed(16.0),
-    );
+    let mut label_row = row()
+        .gap(SPACE_XS)
+        .align(Align::Center)
+        .size_px(label_w + if has_glyph { 18.0 } else { 0.0 }, 16.0);
     if let Some(glyph) = glyph.filter(|_| !primary.spinning) {
         label_row = label_row.child(El::icon(glyph, ICON_MD, label_color));
     }
     label_row = label_row.child(
         El::text(label, FS_CAPTION, label_color)
             .medium()
-            .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
+            .size_px(label_w, LINE_H_SMALL),
     );
     let button_fill = super::super::source_control_field::field_fill();
     let button_border = if t().dark {
@@ -254,7 +251,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         t().surface
     };
     let buttons = row()
-        .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
+        .size_px(inner, CONTROL_COMPACT)
         .fill(chrome_fill)
         .radius(RADIUS_MD)
         .clip_rounded()
@@ -267,17 +264,13 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(primary_w), Size::Fixed(CONTROL_COMPACT))
+                        .size_px(primary_w, CONTROL_COMPACT)
                         .center()
                         .child(label_row),
                     |s: &mut State| s.scm_primary_press(),
                 ),
         )
-        .child(
-            row()
-                .size(Size::Fixed(1.0), Size::Fixed(CONTROL_COMPACT))
-                .fill(button_border),
-        )
+        .child(row().size_px(1.0, CONTROL_COMPACT).fill(button_border))
         .child(
             crate::view::widgets::press::Pressable::new("scm.chevron", tr("scm.more_actions"))
                 .rest(if chevron_hovered {
@@ -287,7 +280,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(chevron_w), Size::Fixed(CONTROL_COMPACT))
+                        .size_px(chevron_w, CONTROL_COMPACT)
                         .center()
                         .child(El::icon(
                             icons::svg(AppIcon::ChevronDown),
@@ -300,7 +293,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         // The outline sits above the segments so their 24px hit areas keep the full height.
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
+                .size_px(inner, CONTROL_COMPACT)
                 .border(button_border, 1.0)
                 .radius(RADIUS_MD)
                 .absolute(0.0, 0.0),
@@ -310,7 +303,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .gap(0.0)
         .child(field)
-        .child(row().size(Size::Fixed(inner), Size::Fixed(SPACE_MD)))
+        .child(row().size_px(inner, SPACE_MD))
         .child(buttons);
     let mut height = 3.0 * SPACE_MD + field_h + CONTROL_COMPACT;
     if let Some(notice) = state.scm().notice() {
@@ -325,7 +318,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
             .take(6)
             .collect();
         let notice_h = lines.len() as f32 * LINE_H_SMALL;
-        let mut text = col().size(Size::Fixed(text_w), Size::Fixed(notice_h));
+        let mut text = col().size_px(text_w, notice_h);
         for line in lines {
             text = text.child(
                 El::text(line, FS_CAPTION, color).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
@@ -333,37 +326,29 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         }
         // The dismiss target is 24px tall, so a one-line notice keeps that much room.
         let row_h = notice_h.max(24.0);
-        block = block.child(row().size(Size::Fixed(inner), Size::Fixed(4.0)));
+        block = block.child(row().size_px(inner, 4.0));
         block = block.child(
-            row()
-                .size(Size::Fixed(inner), Size::Fixed(row_h))
-                .gap(SPACE_XS)
-                .child(text)
-                .child(
-                    glyph_button_small(
-                        state,
-                        "scm.notice.dismiss",
-                        icons::svg(AppIcon::Close),
-                        &tr("scm.dismiss"),
-                    )
-                    .on_press(|s: &mut State| s.scm_dismiss_notice()),
-                ),
+            row().size_px(inner, row_h).gap(SPACE_XS).child(text).child(
+                glyph_button_small(
+                    state,
+                    "scm.notice.dismiss",
+                    icons::svg(AppIcon::Close),
+                    &tr("scm.dismiss"),
+                )
+                .on_press(|s: &mut State| s.scm_dismiss_notice()),
+            ),
         );
         height += row_h + 4.0;
     }
     if let Some((card, h)) = super::super::source_control_bulk::recovery_card(state, inner) {
-        block = block
-            .child(row().size(Size::Fixed(inner), Size::Fixed(4.0)))
-            .child(card);
+        block = block.child(row().size_px(inner, 4.0)).child(card);
         height += h + 4.0;
     }
     if let Some((card, h)) = super::super::source_control_bulk::operation_banner(state, inner) {
-        block = block
-            .child(row().size(Size::Fixed(inner), Size::Fixed(4.0)))
-            .child(card);
+        block = block.child(row().size_px(inner, 4.0)).child(card);
         height += h + 4.0;
     }
-    (block.size(Size::Fixed(width), Size::Fixed(height)), height)
+    (block.size_px(width, height), height)
 }
 
 #[cfg(test)]

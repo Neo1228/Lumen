@@ -5,6 +5,7 @@ use crate::data_removal::{self, Inventory};
 use crate::profile_backup::{self, ImportPlan};
 use crate::status::StatusMessage;
 use lumen_bots::tool_oauth::AddressRole;
+use lumen_common::sandbox::{Level, Missing, Support};
 use lumen_editor::editor_import::{EditorPlan, EditorSource, Setting};
 use std::cell::OnceCell;
 use std::path::PathBuf;
@@ -22,6 +23,8 @@ const CHANGED_TOOLS: &str = r#"{"servers": {"b7664d11cbeaf9f1a73fef3fb4df1a5a918
     "schema": {"type": "object", "properties": {"context": {"type": "string"}, "path": {"type": "string"}}}}}
 }}}"#;
 
+const BUBBLEWRAP: Support = Support::Bubblewrap("/usr/bin/bwrap");
+
 pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("settings", |state| state.show_settings()),
     ("settings-managed", |state| state.scene_settings_managed()),
@@ -38,6 +41,30 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("settings-agent", |state| {
         state.scene_dictation_fixture();
         state.show_settings_pane(crate::SettingsPane::Agent);
+    }),
+    // The command sandbox, one scene for each level and for systems without one.
+    ("settings-sandbox-off", |state| {
+        state.scene_settings_sandbox(Support::Seatbelt, Level::Off, false, "");
+    }),
+    ("settings-sandbox-off-windows", |state| {
+        let support = Support::Unavailable(Missing::NoHelper);
+        state.scene_settings_sandbox(support, Level::Off, false, "");
+    }),
+    ("settings-sandbox-workspace", |state| {
+        state.scene_settings_sandbox(Support::ProcessContainer, Level::Workspace, false, "");
+    }),
+    ("settings-sandbox-offline", |state| {
+        state.scene_settings_sandbox(BUBBLEWRAP, Level::Offline, false, "");
+    }),
+    ("settings-sandbox-hosts", |state| {
+        state.scene_settings_sandbox(BUBBLEWRAP, Level::Offline, false, "crates.io, *.github.com");
+    }),
+    ("settings-sandbox-leave", |state| {
+        state.scene_settings_sandbox(Support::Seatbelt, Level::Offline, true, "crates.io");
+    }),
+    ("settings-sandbox-refused", |state| {
+        let support = Support::Unavailable(Missing::NoBubblewrap);
+        state.scene_settings_sandbox(support, Level::Offline, false, "");
     }),
     ("settings-permission", |state| {
         state.scene_dictation_fixture();

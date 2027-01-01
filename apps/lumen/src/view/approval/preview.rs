@@ -7,6 +7,7 @@ use crate::view::theme::{
     CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, dim, edges,
     fg_text, muted,
 };
+use crate::view::widgets::line_label;
 
 mod rows;
 use rows::{file_row, hunk_row, preview_header, preview_viewport};
@@ -487,9 +488,7 @@ pub(super) fn approval_card_preview(
         badge,
         cancel,
     );
-    let mut body = col()
-        .size(Size::Fixed(inner_w), Size::Fixed(items_h))
-        .gap(0.0);
+    let mut body = col().size_px(inner_w, items_h).gap(0.0);
     let mut editable = !preview.truncated;
     let (deny_w, allow_w) = file_button_widths();
     for entry in items {
@@ -527,14 +526,14 @@ pub(super) fn approval_card_preview(
             PreviewItem::Path(path) => {
                 body = body.child(
                     El::mono(path.to_owned(), FS_SMALL, fg_text())
-                        .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_NOTE_H))
+                        .size_px(inner_w, PREVIEW_NOTE_H)
                         .padding(edges(SPACE_SM, 0.0, 0.0, 0.0)),
                 );
             }
             PreviewItem::Fact(text) => {
                 body = body.child(
                     El::mono(text, FS_SMALL, fg_text())
-                        .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_NOTE_H))
+                        .size_px(inner_w, PREVIEW_NOTE_H)
                         .padding(edges(SPACE_SM, 0.0, 0.0, 0.0)),
                 );
             }
@@ -543,7 +542,7 @@ pub(super) fn approval_card_preview(
                 let path = path.to_owned();
                 body = body.child(
                     row()
-                        .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_OPEN_H))
+                        .size_px(inner_w, PREVIEW_OPEN_H)
                         .padding(edges(SPACE_SM, 0.0, 0.0, 0.0))
                         .align(Align::Center)
                         .child(
@@ -565,7 +564,7 @@ pub(super) fn approval_card_preview(
                         FS_CAPTION,
                         muted(),
                     )
-                    .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_NOTE_H))
+                    .size_px(inner_w, PREVIEW_NOTE_H)
                     .padding(edges(SPACE_SM, 0.0, 0.0, 0.0)),
                 );
             }
@@ -573,25 +572,18 @@ pub(super) fn approval_card_preview(
     }
     let viewport = preview_viewport(body, id, (inner_w, items_h), (rows_view, scrolled));
     let preview_h = rows_view + nav_h;
-    let mut body = col()
-        .size(Size::Fixed(inner_w), Size::Fixed(preview_h))
-        .gap(0.0)
-        .child(viewport);
+    let mut body = col().size_px(inner_w, preview_h).gap(0.0).child(viewport);
     if let Some(screen) = screen {
         for el in screen.nav.elements(state, FS_SMALL, t().text_body, 6.0) {
             body = body.child(el);
         }
     }
-    let body_h = SPACE_MD
-        + CONTROL_COMPACT
-        + SPACE_MD
-        + preview_h
-        + ctx.height()
-        + if extra.is_empty() {
-            0.0
-        } else {
-            SPACE_MD + LINE_H_BODY
-        };
+    let extra_h = if extra.is_empty() {
+        0.0
+    } else {
+        SPACE_MD + LINE_H_BODY
+    };
+    let body_h = 2.0 * SPACE_MD + CONTROL_COMPACT + preview_h + ctx.height() + extra_h;
     let mut col_body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .gap(0.0)
@@ -603,10 +595,9 @@ pub(super) fn approval_card_preview(
         col_body = col_body.child(el);
     }
     if !extra.is_empty() {
-        col_body =
-            col_body
-                .child(blank(SPACE_MD))
-                .child(fixed_label(extra, FS_BODY, dim(), LINE_H_BODY));
+        col_body = col_body
+            .child(blank(SPACE_MD))
+            .child(line_label(extra, FS_BODY, dim()));
     }
     // The footer sits outside the padded column, so its divider spans the card like the others.
     card = card

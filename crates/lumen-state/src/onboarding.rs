@@ -594,7 +594,7 @@ mod tests {
             assert!(marked(&data), "{session_only}: the folder says it is new");
             let mut desktop = State::new_with_data_dir(data.clone());
             desktop.arm_first_run_onboarding();
-            let confined = desktop.command_sandbox_level() == Level::Workspace;
+            let confined = desktop.command_sandbox_choice().0 == Level::Workspace;
             assert_eq!(confined, enforces_ask_to_leave(), "{session_only}");
             desktop.set_command_sandbox_choice((Level::Off, false));
             desktop.save();
@@ -608,7 +608,11 @@ mod tests {
             fs::remove_file(data.join("command-sandbox.json")).expect("the stored choice");
             let mut again = State::new_with_data_dir(data);
             again.arm_first_run_onboarding();
-            assert_eq!(again.command_sandbox_level(), Level::Off, "{session_only}");
+            assert_eq!(
+                again.command_sandbox_choice().0,
+                Level::Off,
+                "{session_only}"
+            );
         }
     }
 

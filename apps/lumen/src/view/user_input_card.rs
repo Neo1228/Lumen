@@ -14,7 +14,7 @@ use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, LINE_H_BODY, LINE_H_SMALL,
     RADIUS_MD, edges, fg_text, muted, over, t,
 };
-use crate::view::widgets::{fixed_label, fixed_label_semibold};
+use crate::view::widgets::{fixed_label, line_label_semibold};
 use lumen_core::visible::reveal_prose;
 use lumen_i18n::Arg;
 use lumen_state::secret_field_key;
@@ -124,12 +124,7 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(shield_icon(muted(), ICON_LG))
-                .child(fixed_label_semibold(
-                    &title,
-                    FS_BODY,
-                    fg_text(),
-                    LINE_H_BODY,
-                ))
+                .child(line_label_semibold(&title, FS_BODY, fg_text()))
                 .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
                 .child(cancel),
         )

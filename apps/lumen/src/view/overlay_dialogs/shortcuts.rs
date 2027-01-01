@@ -6,6 +6,7 @@ use crate::view::theme::{
     ALPHA_HOVER, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
     RADIUS_MD, RADIUS_NONE, RADIUS_SM, accent, accent_ink, fg_body,
 };
+use crate::view::widgets::line_label_semibold;
 
 // ---- keyboard shortcut sheet -------------------------------------------------------
 
@@ -262,12 +263,7 @@ fn shortcut_list(
                         .size(Size::Fixed(row_w), Size::Fixed(heading_h))
                         .padding(edges(SPACE_XS, 0.0, 0.0, 0.0))
                         .align(Align::Center)
-                        .child(fixed_label_semibold(
-                            &shown,
-                            FS_CAPTION,
-                            muted(),
-                            LINE_H_SMALL,
-                        )),
+                        .child(line_label_semibold(&shown, FS_CAPTION, muted())),
                 );
             } else {
                 let shown_chords = fit_text(chords, FS_CAPTION, row_w * 0.38, false);

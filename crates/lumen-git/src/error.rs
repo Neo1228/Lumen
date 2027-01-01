@@ -3,13 +3,23 @@
 use std::path::Path;
 use std::time::Duration;
 
-use lumen_common::proc::{run_posix_bounded, shell_word};
+use lumen_common::proc::{GitUse, git_guard_exports, guarded_args, run_posix_bounded, shell_word};
 use lumen_common::secrets::scan::Leak;
 
+/// The words of `git <args>`, to show; [`run_git_in`] runs them.
 pub fn git_command(args: &[&str]) -> String {
     let mut parts = vec!["git".to_owned()];
     parts.extend(args.iter().map(|arg| shell_word(arg)));
     parts.join(" ")
+}
+
+/// `git <args>` in `cwd` for a shell, guarded as [`git_in`](lumen_common::proc::git_in) says.
+pub(crate) fn guarded_line(cwd: &Path, args: &[&str]) -> String {
+    let args = guarded_args(args);
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut line = git_guard_exports(cwd, GitUse::of(&words));
+    line.push_str(&git_command(&words));
+    line
 }
 
 /// Why a git or shell command run for the workspace produced no output.
@@ -60,8 +70,36 @@ pub struct Blocked {
     pub step: usize,
 }
 
+/// What git said, with a refusal of Lumen's guard as the sentence it stands for.
+pub(crate) fn said(text: &str) -> String {
+    if text.contains(lumen_common::proc::REFUSAL) {
+        lumen_i18n::error_text::localize(text)
+    } else {
+        text.to_owned()
+    }
+}
+
 /// Run a shell command in `cwd`; stdout and stderr are merged, a failure is the output.
+/// The git commands in it are guarded as an action.
 pub fn run_shell_in(cwd: &Path, command: &str, timeout: Duration) -> Result<String, GitError> {
+    let command = git_guard_exports(cwd, GitUse::Act) + command;
+    run_merged(cwd, &command, timeout)
+}
+
+/// What a shell `script` of git commands that only look prints in `cwd`; empty when it cannot run.
+pub fn run_reads_in(cwd: &Path, script: &str, timeout: Duration) -> String {
+    let script = git_guard_exports(cwd, GitUse::Read) + script;
+    run_posix_bounded(cwd, &script, timeout)
+        .map(|(_, stdout, _)| stdout)
+        .unwrap_or_default()
+}
+
+/// [`run_shell_in`] for `git <args>`.
+pub fn run_git_in(cwd: &Path, args: &[&str], timeout: Duration) -> Result<String, GitError> {
+    run_merged(cwd, &guarded_line(cwd, args), timeout)
+}
+
+fn run_merged(cwd: &Path, command: &str, timeout: Duration) -> Result<String, GitError> {
     let (code, stdout, stderr) =
         run_posix_bounded(cwd, command, timeout).map_err(GitError::Shell)?;
     let mut combined = String::new();
@@ -82,7 +120,7 @@ pub fn run_shell_in(cwd: &Path, command: &str, timeout: Duration) -> Result<Stri
                     .unwrap_or_else(|| "timeout".into())
             )
         } else {
-            combined
+            said(&combined)
         }));
     }
     Ok(combined)

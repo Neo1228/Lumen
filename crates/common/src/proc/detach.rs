@@ -184,6 +184,20 @@ pub fn exec_reporter(
     Ok(None)
 }
 
+/// The launcher and the argument that has it start a command behind a proxy inside a sandbox.
+///
+/// # Errors
+///
+/// There is no verified launcher; the reason.
+#[cfg(target_os = "linux")]
+pub(crate) fn proxy_launcher() -> Result<(std::path::PathBuf, &'static str), String> {
+    match launcher::path() {
+        Ok(Some(path)) => Ok((path, launcher::PROXIED)),
+        Ok(None) => Err("this program has no launcher to reach the proxy through".to_owned()),
+        Err(failure) => Err(refused(&failure)),
+    }
+}
+
 fn through_launcher(program: &OsStr, confined: bool) -> Result<Command, String> {
     #[cfg(unix)]
     if can_start(program) {

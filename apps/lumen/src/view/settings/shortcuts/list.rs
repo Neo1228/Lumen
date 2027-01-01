@@ -237,7 +237,7 @@ pub(in crate::view) fn shortcut_row(
 
     // Chip line: scope chip, state chips, then the description.
     let mut chips = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(CHIP_H))
+        .size_px(inner_w, CHIP_H)
         .gap(SPACE_SM)
         .align(Align::Center);
     let mut used = 0.0_f32;
@@ -293,7 +293,7 @@ pub(in crate::view) fn shortcut_row(
         for parts in &shortcut.parts {
             controls.push(
                 row()
-                    .size(Size::Fixed(caps_width(parts)), Size::Fixed(CAP_H))
+                    .size_px(caps_width(parts), CAP_H)
                     .gap(SPACE_XS)
                     .align(Align::Center)
                     .children(caps(parts)),
@@ -321,10 +321,7 @@ pub(in crate::view) fn shortcut_row(
                     "settings.unassigned"
                 });
                 let width = text_width_px(&label, FS_SMALL, false) + 1.0;
-                controls.push(
-                    El::text(label, FS_SMALL, dim())
-                        .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL)),
-                );
+                controls.push(El::text(label, FS_SMALL, dim()).size_px(width, LINE_H_SMALL));
             }
             _ => {}
         }
@@ -421,7 +418,7 @@ pub(in crate::view) fn shortcut_row(
         .is_some_and(|focused| focused.starts_with(&row_prefix));
     let mut out = col()
         .key(row_key)
-        .size(Size::Fixed(inner_w), Size::Fixed(height))
+        .size_px(inner_w, height)
         .radius(RADIUS_MD)
         .fill(if row_hovered || row_focus {
             let m = t().text_muted;
@@ -434,7 +431,7 @@ pub(in crate::view) fn shortcut_row(
     out = if inline {
         out.child(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(head_h))
+                .size_px(inner_w, head_h)
                 .gap(TITLE_KEYS_GAP)
                 .align(Align::Center)
                 .child(title)
@@ -450,10 +447,7 @@ pub(in crate::view) fn shortcut_row(
             .child(block)
     };
     if let Some((_, color)) = hint {
-        let mut text_block = col().size(
-            Size::Fixed(inner_w),
-            Size::Fixed(hint_lines.len() as f32 * HINT_LINE_H),
-        );
+        let mut text_block = col().size_px(inner_w, hint_lines.len() as f32 * HINT_LINE_H);
         for line in hint_lines {
             text_block = text_block.child(
                 El::text(line, FS_SMALL, color).size(Size::Grow(1.0), Size::Fixed(HINT_LINE_H)),

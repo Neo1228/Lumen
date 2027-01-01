@@ -455,7 +455,7 @@ fn is_own_folder(meta: &Metadata) -> bool {
 
 /// Whether this user owns the file. Windows keeps a temporary folder per user, and its access
 /// list protects what is inside.
-fn is_own(meta: &Metadata) -> bool {
+pub(crate) fn is_own(meta: &Metadata) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt as _;

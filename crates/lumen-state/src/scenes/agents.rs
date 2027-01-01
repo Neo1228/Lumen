@@ -1,6 +1,7 @@
 //! Agent, orchestration, automation, bot and evidence scenes.
 
 use super::*;
+use lumen_common::sandbox::{Missing, Reach, Standing};
 
 /// The registry list of the `agents-registry` scenes: one row for each way an agent is offered.
 /// The first row shows the command Add would save: npx -y @tools/packaged-agent@1.4.0 --acp
@@ -15,6 +16,12 @@ const REGISTRY: &str = r#"{"version":"1.0.0","agents":[
      "distribution":{"binary":{"darwin-aarch64":{"cmd":"./native-agent"},
      "linux-x86_64":{"cmd":"./native-agent"},"windows-x86_64":{"cmd":"native-agent.exe"}}}}
 ]}"#;
+
+const CONFINED: Standing = Standing::Confined {
+    by: "bubblewrap",
+    reach: Reach::Nothing,
+    unasked: false,
+};
 
 pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("skills", |state| state.scene_skills()),
@@ -104,6 +111,22 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("agent-plan", |state| state.scene_agent_plan()),
     ("agent-always", |state| state.scene_agent_always()),
     ("agent-context", |state| state.scene_agent_context()),
+    // What the sandbox comes to for the command a card asks about.
+    ("agent-sandbox-off", |state| {
+        state.scene_agent_sandbox(Standing::Open(None));
+    }),
+    ("agent-sandbox-closed", |state| {
+        state.scene_agent_sandbox(CONFINED);
+    }),
+    ("agent-sandbox-leave", |state| {
+        state.scene_agent_sandbox_leave();
+    }),
+    ("agent-sandbox-network", |state| {
+        state.scene_agent_sandbox(CONFINED.with_network());
+    }),
+    ("agent-sandbox-refused", |state| {
+        state.scene_agent_sandbox(Standing::Refused(Missing::NoHelper));
+    }),
     ("agent-reply-typed", |state| state.scene_agent_reply_typed()),
     ("agent-plan-typed", |state| state.scene_agent_plan_typed()),
     ("agent-secret", |state| state.scene_agent_secret()),

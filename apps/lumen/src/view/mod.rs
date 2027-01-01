@@ -7,6 +7,7 @@ use crate::state::PageKind;
 use crate::theme_tokens::SPACE_LG;
 use crate::theme_tokens::SPACE_XS;
 use crate::view::widgets::press::Pressable;
+use crate::view::widgets::{line_label, line_label_medium};
 use lumen_framework::Cx;
 
 use self::browser::browser_overlay;
@@ -25,8 +26,8 @@ use self::tasks_page::tasks_page;
 use self::text::fit_text;
 use self::theme::{FS_BODY, FS_SMALL, RADIUS_MD, fg_text, muted};
 use self::theme::{bg, canvas};
-use self::widgets::{fixed_label, fixed_label_medium, is_hovered, lift};
-use crate::view::theme::{CONTROL_INNER, LINE_H_BODY, LINE_H_SMALL};
+use self::widgets::{is_hovered, lift};
+use crate::view::theme::CONTROL_INNER;
 
 pub(crate) mod about_dialog;
 pub(crate) mod access;
@@ -316,18 +317,16 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
             .justify(Justify::Center)
             .gap(0.0)
             .padding(Edges::xy(SPACE_LG, SPACE_XS))
-            .child(fixed_label_medium(
+            .child(line_label_medium(
                 &fit_text(&name, FS_BODY, card_w - 48.0, true),
                 FS_BODY,
                 fg_text(),
-                LINE_H_BODY,
             ));
         if !branch.is_empty() {
-            body = body.child(fixed_label(
+            body = body.child(line_label(
                 &fit_text(&branch, FS_SMALL, card_w - 48.0, false),
                 FS_SMALL,
                 muted(),
-                LINE_H_SMALL,
             ));
         }
         let mut preview = row()

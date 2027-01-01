@@ -4,9 +4,9 @@ use super::*;
 use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 use crate::view::field::{FieldLook, query_line};
 use crate::view::theme::{
-    FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_MD, RADIUS_PILL, divider, fg_text, muted,
-    over, wash,
+    FS_CAPTION, FS_SMALL, ICON_MD, RADIUS_MD, RADIUS_PILL, divider, fg_text, muted, over, wash,
 };
+use crate::view::widgets::line_label;
 
 /// The Quick Open dialog body: input row, result list, keycap footer.
 pub(super) fn quick_open_row(
@@ -90,11 +90,10 @@ pub(super) fn quick_footer(show_filter: bool, truncated: bool) -> El {
         .justify(Justify::End);
     if truncated {
         footer = footer
-            .child(fixed_label(
+            .child(line_label(
                 &tr("inspector.table.truncated"),
                 FS_CAPTION,
                 muted(),
-                LINE_H_SMALL,
             ))
             .child(spacer());
     }
@@ -104,19 +103,15 @@ pub(super) fn quick_footer(show_filter: bool, truncated: bool) -> El {
         ("↑↓", tr("picker.key.move")),
     ];
     for (key, caption) in captions {
-        footer = footer.child(quick_keycap(key)).child(fixed_label(
-            &caption,
-            FS_CAPTION,
-            muted(),
-            LINE_H_SMALL,
-        ));
+        footer = footer
+            .child(quick_keycap(key))
+            .child(line_label(&caption, FS_CAPTION, muted()));
     }
     if show_filter {
-        footer = footer.child(quick_keycap("Tab")).child(fixed_label(
+        footer = footer.child(quick_keycap("Tab")).child(line_label(
             &tr("picker.key.filter"),
             FS_CAPTION,
             muted(),
-            LINE_H_SMALL,
         ));
     }
     footer

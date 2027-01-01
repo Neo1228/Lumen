@@ -20,7 +20,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::small_button;
-use crate::view::widgets::{fixed_label, fixed_label_semibold};
+use crate::view::widgets::{fixed_label, line_label, line_label_semibold};
 use lumen_i18n::Arg;
 
 fn button_w(label: &str) -> f32 {
@@ -190,12 +190,7 @@ fn gallery_card(state: &State, entry: &GalleryRow, kp: &str, w: f32) -> El {
     let words = lines.iter().fold(
         col()
             .size(Size::Fixed(text_w), Size::Fixed(68.0))
-            .child(fixed_label_semibold(
-                &title,
-                FS_SMALL,
-                fg_text(),
-                LINE_H_SMALL,
-            )),
+            .child(line_label_semibold(&title, FS_SMALL, fg_text())),
         |words, line| words.child(fixed_label(line, FS_CAPTION, muted(), LINE_H_SMALL)),
     );
     let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
@@ -219,20 +214,14 @@ fn gallery_card(state: &State, entry: &GalleryRow, kp: &str, w: f32) -> El {
                         .radius(RADIUS_MD)
                         .fill(fg_u8(ALPHA_SOFT))
                         .center()
-                        .child(fixed_label_semibold(
-                            &initial,
-                            FS_SMALL,
-                            fg_text(),
-                            LINE_H_SMALL,
-                        )),
+                        .child(line_label_semibold(&initial, FS_SMALL, fg_text())),
                 )
                 .child(words),
         )
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&meta, FS_CAPTION, inner, false),
             FS_CAPTION,
             dim(),
-            LINE_H_SMALL,
         ))
         .child(
             row()

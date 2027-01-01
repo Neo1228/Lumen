@@ -209,7 +209,8 @@ impl Default for ViewerExt {
 }
 
 impl ViewerExt {
-    pub(crate) fn tool_dirs(&self) -> Vec<PathBuf> {
+    /// None of `workspace`: its programs are started only once the user trusts them.
+    pub(crate) fn tool_dirs(&self, workspace: &std::path::Path) -> Vec<PathBuf> {
         if let Some(dirs) = &self.search_dirs {
             return dirs.clone();
         }
@@ -222,6 +223,7 @@ impl ViewerExt {
                 dirs.push(extra);
             }
         }
+        dirs.retain(|dir| !lumen_common::trust::lies_in(dir, workspace));
         dirs
     }
 
@@ -447,7 +449,7 @@ impl State {
                 }))
             }
             Request::Mermaid { source } => {
-                let dirs = ext.tool_dirs();
+                let dirs = ext.tool_dirs(&self.ws.cwd);
                 ext.mermaid.mark_pending(&source);
                 let sequence = ext.mermaid.next_sequence();
                 let network = ext.mermaid.network(&source);

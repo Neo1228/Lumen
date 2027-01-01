@@ -7,6 +7,7 @@ use crate::view::theme::{
     ALPHA_TINT, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_SM, fg_text,
     muted,
 };
+use crate::view::widgets::line_label_medium;
 
 pub(super) fn picker_title(kind: PickerKind) -> String {
     match kind {
@@ -217,11 +218,10 @@ pub(super) fn picker_query_row(
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(SPACE_SM, 0.0))
                     .align(Align::Center)
-                    .child(fixed_label_medium(
+                    .child(line_label_medium(
                         &label,
                         FS_CAPTION,
                         if hovered { fg_text() } else { muted() },
-                        LINE_H_SMALL,
                     )),
                 |s: &mut State| s.accounts_cycle_profile(),
             ),

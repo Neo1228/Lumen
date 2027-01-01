@@ -16,7 +16,8 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
-    dialog_surface, fixed_label, fixed_label_medium, hairline, modal_overlay, scrim, spacer,
+    dialog_surface, fixed_label, fixed_label_medium, hairline, line_label, modal_overlay, scrim,
+    spacer,
 };
 use lumen_i18n::Arg;
 
@@ -146,17 +147,9 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     if step == OnboardingStep::Folder {
         // The padding, progress, title and the field label above the field.
-        let field_y = top - offset
-            + PANEL_PAD
-            + STEP_H
-            + SPACE_LG
-            + LINE_H_TITLE
-            + SPACE_XS
-            + LINE_H_BODY
-            + SPACE_LG
-            + LINE_H_SMALL
-            + SPACE_XS
-            + (CONTROL_LARGE - LINE_H_BODY) / 2.0;
+        let above = PANEL_PAD + STEP_H + LINE_H_TITLE + LINE_H_BODY + LINE_H_SMALL;
+        let gaps = 2.0 * (SPACE_LG + SPACE_XS) + (CONTROL_LARGE - LINE_H_BODY) / 2.0;
+        let field_y = top - offset + above + gaps;
         state.report_field_box(
             "onboarding.folder",
             FieldBox {
@@ -281,11 +274,9 @@ fn title_block(step: OnboardingStep, width: f32) -> El {
     } else {
         1.0
     };
+    let height = LINE_H_TITLE + SPACE_XS + LINE_H_BODY * lines;
     col()
-        .size(
-            Size::Grow(1.0),
-            Size::Fixed(LINE_H_TITLE + SPACE_XS + LINE_H_BODY * lines),
-        )
+        .size(Size::Grow(1.0), Size::Fixed(height))
         .gap(SPACE_XS)
         .child(
             El::text(fit_text(&title, FS_TITLE, width, true), FS_TITLE, fg_text())
@@ -473,11 +464,10 @@ fn connect_body(state: &State, width: f32) -> El {
         .gap(SPACE_XS);
     // Only an empty list needs words: the tiles under the subtitle speak for themselves.
     body = body.children(summary.map(|summary| {
-        fixed_label(
+        line_label(
             &fit_text(&summary, FS_SMALL, width, false),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         )
     }));
     let mut tiles = connections.into_iter().take(MAX_TILES).peekable();
@@ -660,13 +650,9 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                     ("path", Arg::Str(&state.cwd_display())),
                 ],
             );
+            let field_label = fixed_label_medium(&field_label, FS_SMALL, fg_body(), LINE_H_SMALL);
             body = body
-                .child(fixed_label_medium(
-                    &field_label,
-                    FS_SMALL,
-                    fg_body(),
-                    LINE_H_SMALL,
-                ))
+                .child(field_label)
                 .child(field)
                 .then_if(state.folder_chooser_available(), |el| {
                     el.child(card_button_with(
@@ -680,18 +666,16 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                         |s: &mut State| s.onboarding_browse(),
                     ))
                 })
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(&current, FS_SMALL, width, false),
                     FS_SMALL,
                     muted(),
-                    LINE_H_SMALL,
                 ));
             if let Some(error) = state.onboarding().folder_error() {
-                body = body.child(fixed_label(
+                body = body.child(line_label(
                     &fit_text(error, FS_SMALL, width, false),
                     FS_SMALL,
                     red(),
-                    LINE_H_SMALL,
                 ));
             }
         }
@@ -722,11 +706,10 @@ fn skip_confirm_row(state: &State, width: f32) -> El {
         .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&question, FS_SMALL, (width - 220.0).max(60.0), false),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ))
         .child(spacer())
         .child(card_button(

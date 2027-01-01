@@ -35,7 +35,9 @@ pub const MAX_VALUE_CHARS: usize = 4_000;
 /// Serializes the read-modify-write of the port and private-variable files in this process.
 static STORE: Mutex<()> = Mutex::new(());
 
-/// Whether `name` may be set by a project: a shell identifier outside Lumen's own namespace.
+/// Whether `name` may be set by a project: a shell identifier outside Lumen's own namespace, and
+/// not one the dynamic linker takes libraries to load from: the variables also reach programs
+/// that run outside the command sandbox.
 #[must_use]
 pub fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
@@ -44,7 +46,9 @@ pub fn valid_name(name: &str) -> bool {
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
         && name.len() <= 128
-        && !name.to_ascii_uppercase().starts_with("LUMEN_")
+        && !["LUMEN_", "LD_", "DYLD_"]
+            .iter()
+            .any(|prefix| name.to_ascii_uppercase().starts_with(prefix))
 }
 
 /// One `NAME=value` line as `.env` files write it: an optional `export`, and quotes around the

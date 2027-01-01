@@ -7,6 +7,7 @@ use crate::view::theme::{
     ALPHA_HOVER, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY,
     LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, fg_text, muted,
 };
+use crate::view::widgets::line_label;
 
 pub(super) fn empty_text(section: &WorkspaceSection) -> String {
     if section.view.scanning {
@@ -157,11 +158,10 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
                     .children(
                         scanning.then(|| El::icon(icons::svg(AppIcon::Refresh), ICON_SM, muted())),
                     )
-                    .child(fixed_label(
+                    .child(line_label(
                         &fit_text(&note, FS_SMALL, note_w, false),
                         FS_SMALL,
                         muted(),
-                        LINE_H_SMALL,
                     ))
                     .children((!scanning).then(spacer))
                     .children((!scanning).then(|| {
@@ -428,11 +428,10 @@ pub(super) fn note_row(
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .radius(RADIUS_SM)
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(text, FS_SMALL, (width - 16.0).max(24.0), false),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ));
     if let Some(action) = action {
         note = note

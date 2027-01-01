@@ -7,6 +7,7 @@ use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, ICON_MD,
     LINE_H_BODY, LINE_H_SMALL, SPACE_XL, edges, green, red, yellow,
 };
+use crate::view::widgets::line_label;
 
 /// Key, top, left inset and width of each text field, for the input method.
 type Fields = Vec<(&'static str, f32, f32, f32)>;
@@ -190,11 +191,10 @@ fn source_rows(
         stack.push(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
-                .child(fixed_label(
+                .child(line_label(
                     &text,
                     FS_CAPTION,
                     if failed { red() } else { green() },
-                    LINE_H_SMALL,
                 )),
             16.0,
         );
@@ -266,11 +266,10 @@ fn branch_picker(view: &NewWorkspaceView, inner: f32) -> El {
         |s: &mut State| s.new_workspace_cycle_base(1),
     )
     .child(El::icon(icons::svg(AppIcon::GitBranch), ICON_MD, muted()))
-    .child(fixed_label(
+    .child(line_label(
         &fit_text(&text, FS_BODY, inner - 100.0, false),
         FS_BODY,
         fg_text(),
-        LINE_H_BODY,
     ))
     .child(spacer());
     if let Some(hint) = hint {
@@ -365,11 +364,10 @@ fn agent_rows(
             s.new_workspace_toggle_agent_menu();
         })
         .hover_wash(state)
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&agent_label, FS_BODY, inner - 60.0, false),
             FS_EMPHASIS,
             fg_text(),
-            LINE_H_BODY,
         ))
         .child(spacer())
         .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted())),
@@ -387,11 +385,10 @@ fn agent_rows(
                     move |s: &mut State| s.new_workspace_pick_agent(picked.clone()),
                 )
                 .hover_wash(state)
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(label, FS_BODY, inner - 24.0, false),
                     FS_BODY,
                     fg_text(),
-                    LINE_H_BODY,
                 )),
                 FIELD_H,
             );
@@ -453,11 +450,10 @@ fn branch_rows(
                 row()
                     .size(Size::Fixed(KEY_W), Size::Fixed(ROW_H))
                     .align(Align::Center)
-                    .child(fixed_label(
+                    .child(line_label(
                         &tr("newws.branch"),
                         FS_BODY,
                         if branch_focus { fg_text() } else { muted() },
-                        LINE_H_BODY,
                     )),
                 |s: &mut State| s.new_workspace_focus(CreateField::Branch),
             ),
@@ -525,11 +521,10 @@ fn base_rows(
                 row()
                     .size(Size::Fixed(KEY_W), Size::Fixed(ROW_H))
                     .align(Align::Center)
-                    .child(fixed_label(
+                    .child(line_label(
                         &tr("newws.base"),
                         FS_BODY,
                         if base_focus { fg_text() } else { muted() },
-                        LINE_H_BODY,
                     )),
                 |s: &mut State| s.new_workspace_focus(CreateField::Base),
             ),
@@ -623,11 +618,10 @@ fn queue_rows(
                     row()
                         .size(Size::Fixed(KEY_W), Size::Fixed(ROW_H))
                         .align(Align::Center)
-                        .child(fixed_label(
+                        .child(line_label(
                             &fit_text(&tr("newws.queue_label"), FS_BODY, KEY_W - 8.0, false),
                             FS_BODY,
                             if queue_focus { fg_text() } else { muted() },
-                            LINE_H_BODY,
                         )),
                     |s: &mut State| s.new_workspace_focus(CreateField::Queue),
                 ),
@@ -666,11 +660,10 @@ fn sparse_row(view: &NewWorkspaceView, inner: f32) -> El {
                 row()
                     .size(Size::Fixed(KEY_W), Size::Fixed(LINE_H_BODY))
                     .align(Align::Center)
-                    .child(fixed_label(
+                    .child(line_label(
                         &fit_text(&tr("newws.sparse_preset"), FS_BODY, KEY_W - 8.0, false),
                         FS_BODY,
                         muted(),
-                        LINE_H_BODY,
                     )),
             )
             .child(fixed_label(&preset, FS_BODY, dim(), LINE_H_BODY)),
@@ -702,12 +695,7 @@ fn footer_row(state: &State, view: &NewWorkspaceView, stack: &mut Stack) {
                         view.create_more,
                         |s: &mut State, _on| s.new_workspace_toggle_create_more(),
                     ))
-                    .child(fixed_label(
-                        &tr("newws.create_more"),
-                        FS_SMALL,
-                        muted(),
-                        LINE_H_SMALL,
-                    )),
+                    .child(line_label(&tr("newws.create_more"), FS_SMALL, muted())),
             )
             .child(spacer())
             .child(create_button(

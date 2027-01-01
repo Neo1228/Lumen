@@ -11,14 +11,14 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_TINT, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL,
-    FS_TITLE, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, ROW_DETAIL_H, SCRIM_ALPHA,
-    SPACE_2XL, TEXT_PAIR_H, cyan, dim, fg_body, fg_text, field_edge, green, muted, over, red,
-    yellow,
+    FS_TITLE, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H, SCRIM_ALPHA, SPACE_2XL,
+    TEXT_PAIR_H, cyan, dim, fg_body, fg_text, field_edge, green, muted, over, red, yellow,
 };
 use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant, OVERFLOW_W, row_overflow};
 use crate::view::widgets::inline_empty;
 use crate::view::widgets::{
-    dialog_surface, fixed_label, fixed_label_semibold, is_hovered, modal_overlay, scrim,
+    dialog_surface, fixed_label, fixed_label_semibold, is_hovered, line_label, line_label_semibold,
+    modal_overlay, scrim,
 };
 use lumen_i18n::Arg;
 
@@ -111,28 +111,25 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         ));
     if !card.comment.is_empty() && comment_w > 40.0 {
         let comment = card.comment.replace('\n', " ");
-        title = title.child(fixed_label(
+        title = title.child(line_label(
             &fit_text(&comment, FS_SMALL, comment_w, false),
             FS_SMALL,
             fg_body(),
-            LINE_H_SMALL,
         ));
     }
     let mut agent_col = col()
         .size(Size::Fixed(COL_AGENT_W), Size::Fixed(CONTROL_LARGE))
         .justify(Justify::Center)
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&card.agent_state, FS_SMALL, COL_AGENT_W, false),
             FS_SMALL,
             agent_color,
-            LINE_H_SMALL,
         ));
     if !card.status.is_empty() {
-        agent_col = agent_col.child(fixed_label(
+        agent_col = agent_col.child(line_label(
             &fit_text(&card.status, FS_CAPTION, COL_AGENT_W, false),
             FS_CAPTION,
             muted(),
-            LINE_H_SMALL,
         ));
     }
     let open_path = card.path.clone();
@@ -147,7 +144,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
             _ => green(),
         };
         pr_col = pr_col
-            .child(fixed_label(
+            .child(line_label(
                 &fit_text(
                     &format!("{} {}", pr.label(), pr.state_text()),
                     FS_CAPTION,
@@ -156,9 +153,8 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                 ),
                 FS_CAPTION,
                 pr_color,
-                LINE_H_SMALL,
             ))
-            .child(fixed_label(
+            .child(line_label(
                 &fit_text(&card.ci, FS_CAPTION, COL_PR_W, false),
                 FS_CAPTION,
                 if card.ci.is_empty() {
@@ -166,14 +162,12 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                 } else {
                     checks_color(pr.checks_tone())
                 },
-                LINE_H_SMALL,
             ));
     } else {
-        pr_col = pr_col.justify(Justify::Center).child(fixed_label(
+        pr_col = pr_col.justify(Justify::Center).child(line_label(
             &tr("board.no_pr"),
             FS_CAPTION,
             dim(),
-            LINE_H_SMALL,
         ));
     }
     let sleep_state = if card.archived {
@@ -229,7 +223,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                             row()
                                 .size(Size::Fixed(COL_ACTIVITY_W), Size::Fixed(CONTROL_COMPACT))
                                 .align(Align::Center)
-                                .child(fixed_label(
+                                .child(line_label(
                                     &fit_text(
                                         &card.activity_label,
                                         FS_SMALL,
@@ -238,7 +232,6 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                                     ),
                                     FS_SMALL,
                                     muted(),
-                                    LINE_H_SMALL,
                                 )),
                         )
                     }),
@@ -287,12 +280,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
         col()
             .size(Size::Grow(1.0), Size::Fixed(BOARD_TITLE_H))
             .gap(SPACE_XS)
-            .child(fixed_label_semibold(
-                &tr("board.title"),
-                FS_TITLE,
-                fg_text(),
-                LINE_H_TITLE,
-            ))
+            .child(line_label_semibold(&tr("board.title"), FS_TITLE, fg_text()))
             .child(fixed_label(&description, FS_BODY, muted(), LINE_H_BODY)),
         BOARD_TITLE_H,
     );
@@ -385,12 +373,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
     let prompt_label = row()
         .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL))
         .align(Align::Center)
-        .child(fixed_label_semibold(
-            &target,
-            FS_SMALL,
-            fg_body(),
-            LINE_H_SMALL,
-        ));
+        .child(line_label_semibold(&target, FS_SMALL, fg_body()));
     let prompt_field =
         crate::view::widgets::press::Pressable::new("board.prompt", tr("board.prompt_aria"))
             .rest(t().surface)

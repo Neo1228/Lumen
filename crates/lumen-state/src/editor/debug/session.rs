@@ -56,6 +56,8 @@ impl Parked {
 pub(super) enum StartError {
     UnknownAdapter(String),
     Failed(String),
+    /// The adapter lies in the project and the user has not trusted it.
+    Untrusted(PathBuf),
 }
 
 /// A `preLaunchTask` running in the terminal; its sessions start when the marker line appears.

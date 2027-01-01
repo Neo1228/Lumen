@@ -416,6 +416,10 @@ impl Turn {
                     "approval": approval.id,
                     "tool": approval.tool,
                     "detail": approval.detail,
+                    "explicit": extra.context.explicit,
+                    "leaves": extra.context.leaves,
+                    "network": extra.context.network,
+                    "reason": extra.context.reason,
                     "subagent": extra.context.subagent.as_ref().map(|who| &who.label),
                     // Whole, so that the other side shows every part before it may allow.
                     "preview": approval.diff(),

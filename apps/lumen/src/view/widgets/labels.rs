@@ -72,6 +72,21 @@ pub(in crate::view) fn fixed_label_medium(text: &str, size: f32, color: Color, h
     )
 }
 
+/// [`fixed_label`] on the line the scale gives its size.
+pub(in crate::view) fn line_label(text: &str, size: f32, color: Color) -> El {
+    fixed_label(text, size, color, line_box(text, size))
+}
+
+/// [`fixed_label_medium`] on the line the scale gives its size.
+pub(in crate::view) fn line_label_medium(text: &str, size: f32, color: Color) -> El {
+    fixed_label_medium(text, size, color, line_box(text, size))
+}
+
+/// [`fixed_label_semibold`] on the line the scale gives its size.
+pub(in crate::view) fn line_label_semibold(text: &str, size: f32, color: Color) -> El {
+    fixed_label_semibold(text, size, color, line_box(text, size))
+}
+
 /// Width of a [`badge_pill`], measured with the weight it paints and symmetric padding.
 pub(in crate::view) fn badge_pill_width(
     label: &str,

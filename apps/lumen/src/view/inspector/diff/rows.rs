@@ -1,6 +1,7 @@
 //! The diff rows drawn for the visible window.
 
 use super::*;
+use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::{
     ALPHA_ROW_HOVER, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_SM,
     RADIUS_XS, SPACE_3XL, SPACE_MD, SPACE_XL, SPACE_XS, dim, fg_text, inspector_surface, over,
@@ -80,7 +81,7 @@ pub(super) fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> E
             "",
         );
     }
-    let mut canvas = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
+    let mut canvas = col().size_px(width, height).clip();
     let max_scroll = (diff.content_h() - height).max(0.0);
     let mut scroll = diff.scroll.clamp(0.0, max_scroll);
     // A diff barely taller than the pane would clamp the jump to its first change into the hunk
@@ -152,19 +153,10 @@ pub(super) fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> E
             } else {
                 20.0
             };
-            state.report_scm_field_rect(
-                ScmField::Note,
-                16.0,
-                header_height(diff, width)
-                    + 1.0
-                    + summary_h
-                    + y
-                    + 3.0 * SPACE_XS
-                    + LINE_H_SMALL
-                    + diff.draft_extra,
-                (width - 32.0).max(40.0),
-                48.0,
-            );
+            let above = header_height(diff, width) + HAIRLINE + summary_h;
+            let field_y = above + y + 3.0 * SPACE_XS + LINE_H_SMALL + diff.draft_extra;
+            let field_w = (width - 32.0).max(40.0);
+            state.report_scm_field_rect(ScmField::Note, 16.0, field_y, field_w, 48.0);
         }
         canvas = canvas.child(el.absolute(0.0, y));
     }

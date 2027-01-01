@@ -7,7 +7,7 @@ use crate::view::theme::{
     FS_CAPTION, FS_EMPHASIS, FS_SMALL, LINE_H_SMALL, RADIUS_PILL, SPACE_LG, SPACE_XL, SPACE_XS,
     fg_text, muted, over, wash,
 };
-use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold};
+use crate::view::widgets::{fixed_label, fixed_label_medium, line_label_semibold};
 
 const BADGE_PX: f32 = 24.0;
 const STEP_GAP_PX: f32 = SPACE_LG;
@@ -50,11 +50,10 @@ fn step(number: usize, title: &str, desc: &str, text_w: f32) -> (El, f32) {
         .fill(faded(t().fill, 30, card))
         .border(faded(t().border, 60, card), 1.0)
         .center()
-        .child(fixed_label_semibold(
+        .child(line_label_semibold(
             &number.to_string(),
             FS_CAPTION,
             muted(),
-            LINE_H_SMALL,
         ));
     let item = row()
         .size(Size::Grow(1.0), Size::Fixed(text_h.max(BADGE_PX)))

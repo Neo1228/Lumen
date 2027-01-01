@@ -93,3 +93,23 @@ fn provider_companion_and_orchestration_causes_are_translated() {
         assert!(!korean.contains("error:"), "{korean}");
     }
 }
+
+#[test]
+fn a_refusal_of_the_git_guard_is_a_sentence_with_the_path() {
+    let raw = "failed to run git: error: invalid key: lumen-cannot-check:not-a-file:/w/a.b/.git/config\nfatal: unable to parse command-line config";
+    for language in [Language::En, Language::Ko] {
+        let text = localize_in(language, raw);
+        assert!(text.contains("/w/a.b/.git/config"), "{text}");
+        assert!(
+            !text.contains("lumen-cannot-check") && !text.contains("fatal"),
+            "{text}"
+        );
+    }
+    for why in ["unreadable", "too-many", "slow"] {
+        let text = localize_in(Language::En, &format!("lumen-cannot-check:{why}:C:\\w"));
+        assert!(
+            text.starts_with("Not run: ") && text.contains("C:\\w"),
+            "{text}"
+        );
+    }
+}

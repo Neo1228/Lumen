@@ -1,13 +1,6 @@
 //! The windowed list of changed files with its section headers, and the review notes shelf
 //! under it.
 
-use crate::view::theme::{
-    CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL,
-    RADIUS_MD, RADIUS_SM, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
-    divider_strong, edges, fg_text, inspector_surface, muted,
-};
-use std::borrow::Cow;
-
 use super::fit_path::fit_middle;
 use super::fit_path::text_width;
 use super::source_control::{git_color, glyph_button};
@@ -17,15 +10,20 @@ use crate::state::{DiffSource, ScmArea, ScmEntry, ScmKind, ScmRow};
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px_weight};
+use crate::view::text::text_width_px_weight;
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL,
+    RADIUS_MD, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, divider_strong, edges,
+    fg_text, inspector_surface, muted,
+};
 use crate::view::widgets::{
-    ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, thumb_len,
+    ScrollThumb, hairline, icon_button, is_hovered, line_label, scroll_thumb, thumb_len,
 };
 use lumen_i18n::Arg;
 
 /// Height of the notes shelf header.
 const SHELF_HEAD_H: f32 = CONTROL_LARGE;
-const NOTE_ROW_H: f32 = CONTROL_COMPACT;
+pub(super) const NOTE_ROW_H: f32 = CONTROL_COMPACT;
 const SHELF_ROWS: usize = 5;
 
 pub(super) fn row_hovered(state: &State, key: &str) -> bool {
@@ -476,7 +474,7 @@ fn entry_row(
             let w = 12.0 + 2.0 + text_w;
             right_parts.push((
                 row()
-                    .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
+                    .size_px(w, CONTROL_COMPACT)
                     .gap(SPACE_2XS)
                     .align(Align::Center)
                     .child(El::icon(
@@ -484,18 +482,14 @@ fn entry_row(
                         ICON_SM,
                         muted(),
                     ))
-                    .child(
-                        El::text(text, FS_CAPTION, muted())
-                            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
-                    ),
+                    .child(El::text(text, FS_CAPTION, muted()).size_px(text_w, LINE_H_SMALL)),
                 w,
             ));
         }
-        if let Some(label) = state.scm_submodule_label(&entry.path) {
+        if let Some(label) = state.scm_entry_note(entry) {
             let w = text_width(&label, FS_CAPTION, false) + 2.0;
             right_parts.push((
-                El::text(label, FS_CAPTION, muted())
-                    .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+                El::text(label, FS_CAPTION, muted()).size_px(w, LINE_H_SMALL),
                 w,
             ));
         }
@@ -506,7 +500,7 @@ fn entry_row(
             right_parts.push((
                 El::text(label, FS_CAPTION, t().danger)
                     .medium()
-                    .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+                    .size_px(w, LINE_H_SMALL),
                 w,
             ));
         } else {
@@ -527,22 +521,18 @@ fn entry_row(
                     }
                     w += tw;
                     counts = counts.child(
-                        El::text(text, FS_CAPTION, git_color(tone))
-                            .size(Size::Fixed(tw), Size::Fixed(LINE_H_SMALL)),
+                        El::text(text, FS_CAPTION, git_color(tone)).size_px(tw, LINE_H_SMALL),
                     );
                 }
-                right_parts.push((counts.size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT)), w));
+                right_parts.push((counts.size_px(w, CONTROL_COMPACT), w));
             }
             let letter = entry.kind.letter().to_string();
             right_parts.push((
-                row()
-                    .size(Size::Fixed(16.0), Size::Fixed(CONTROL_COMPACT))
-                    .center()
-                    .child(
-                        El::text(letter, FS_CAPTION, color)
-                            .bold()
-                            .size(Size::Fixed(10.0), Size::Fixed(LINE_H_SMALL)),
-                    ),
+                row().size_px(16.0, CONTROL_COMPACT).center().child(
+                    El::text(letter, FS_CAPTION, color)
+                        .bold()
+                        .size_px(10.0, LINE_H_SMALL),
+                ),
                 16.0,
             ));
         }
@@ -554,7 +544,7 @@ fn entry_row(
     let mut right = row()
         .gap(gap)
         .align(Align::Center)
-        .size(Size::Fixed(parts_w), Size::Fixed(CONTROL_COMPACT));
+        .size_px(parts_w, CONTROL_COMPACT);
     for (part, _) in right_parts {
         right = right.child(part);
     }
@@ -569,10 +559,10 @@ fn entry_row(
         .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
         .clip();
     let name_ink = if viewed { muted() } else { fg_text() };
-    label = label.child(fixed_label(&shown_name, FS_SMALL, name_ink, LINE_H_SMALL));
+    label = label.child(line_label(&shown_name, FS_SMALL, name_ink));
     if !state.scm().tree_mode() && !dir.is_empty() && dir_budget > 24.0 {
         let shown_dir = fit_middle(dir, FS_CAPTION, dir_budget, false);
-        label = label.child(fixed_label(&shown_dir, FS_CAPTION, muted(), LINE_H_SMALL));
+        label = label.child(line_label(&shown_dir, FS_CAPTION, muted()));
     }
     let entry_for_open = entry.clone();
     let selected = state.scm_is_selected(entry.area, &entry.path);
@@ -585,7 +575,7 @@ fn entry_row(
             })
     } else {
         row()
-            .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
+            .size_px(CONTROL_COMPACT, CONTROL_COMPACT)
             .justify(Justify::End)
             .align(Align::Center)
             .child(El::icon(
@@ -601,7 +591,7 @@ fn entry_row(
     .build(
         row()
             .checked(active)
-            .size(Size::Fixed(width), Size::Fixed(crate::state::ROW_H))
+            .size_px(width, crate::state::ROW_H)
             .padding(edges(indent - 10.0, 0.0, 0.0, 0.0))
             .gap(SPACE_XS)
             .align(Align::Center)
@@ -616,9 +606,7 @@ fn entry_row(
     } else if hovered {
         row_el = row_el.fill(mix_alpha(t().selected, 40.0, 255));
     }
-    row_el
-        .child(right)
-        .child(row().size(Size::Fixed(12.0), Size::Fixed(1.0)))
+    row_el.child(right).child(row().size_px(12.0, 1.0))
 }
 
 // ---- review notes shelf ----------------------------------------------------------------------
@@ -761,7 +749,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
         .child(head);
     if open {
         for note in notes.all().iter().take(SHELF_ROWS) {
-            shelf = shelf.child(note_row(state, width, note));
+            shelf = shelf.child(super::source_control_note::note_row(state, width, note));
         }
         if total > SHELF_ROWS {
             shelf = shelf.child(
@@ -779,97 +767,6 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
         }
     }
     shelf
-}
-
-fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
-    let key = format!("scm.note.{}", note.id);
-    let hovered = row_hovered(state, &key);
-    let base = note.path.rsplit('/').next().unwrap_or(&note.path);
-    let chip = format!(
-        "{}{}",
-        if note.side == crate::state::NoteSide::Old {
-            "−"
-        } else {
-            "L"
-        },
-        note.line
-    );
-    let chip_text_w = text_width(&chip, FS_CAPTION, false) + 1.0;
-    let chip_w = chip_text_w + 9.0;
-    let id = note.id;
-    let sent_tag = tr("scm.sent_tag");
-    let tag = if note.sent { sent_tag.as_str() } else { "" };
-    let name = format!("{tag}{base} ·");
-    let natural_w = text_width(&name, FS_CAPTION, false) + 1.0;
-    let name_w = natural_w.min((width * 0.5).round());
-    let shown_name = if natural_w <= name_w {
-        name
-    } else {
-        fit_text(&name, FS_CAPTION, name_w, false)
-    };
-    let budget = (width - 16.0 - chip_w - 8.0 - 36.0 - name_w - SPACE_XS).max(40.0);
-    let body = if note.body.contains('\n') {
-        Cow::Owned(note.body.replace('\n', " "))
-    } else {
-        Cow::Borrowed(note.body.as_str())
-    };
-    let ink = if note.sent { muted() } else { fg_text() };
-    let mut el = crate::view::widgets::press::Pressable::new(
-        key.clone(),
-        tr_args(
-            "scm.note_aria",
-            &[
-                ("path", Arg::Str(&note.path)),
-                ("line", Arg::I64(i64::from(note.line))),
-            ],
-        ),
-    )
-    .build(
-        row()
-            .size(Size::Fixed(width), Size::Fixed(NOTE_ROW_H))
-            .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
-            .gap(SPACE_SM)
-            .align(Align::Center)
-            .child(
-                row()
-                    .size(Size::Fixed(chip_w), Size::Fixed(LINE_H_SMALL))
-                    .fill(mix_alpha(t().text_muted, 18.0, 255))
-                    .radius(RADIUS_SM)
-                    .center()
-                    .child(
-                        El::text(chip, FS_CAPTION, muted())
-                            .size(Size::Fixed(chip_text_w), Size::Fixed(LINE_H_SMALL)),
-                    ),
-            )
-            .child(
-                row()
-                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
-                    .gap(SPACE_XS)
-                    .child(
-                        El::text(shown_name, FS_CAPTION, ink)
-                            .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
-                    )
-                    .child(
-                        El::text(fit_text(&body, FS_CAPTION, budget, false), FS_CAPTION, ink)
-                            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
-                    ),
-            ),
-        move |s: &mut State| s.note_jump(id),
-    );
-    if hovered {
-        el = el.fill(mix_alpha(t().selected, 40.0, 255)).child(
-            glyph_button(
-                state,
-                &format!("{key}|note-delete"),
-                glyphs::TRASH,
-                &tr("scm.action.note_delete"),
-                ICON_SM,
-                muted(),
-            )
-            .on_press(move |s: &mut State| s.note_delete(id)),
-        );
-    }
-    el
 }
 
 /// Width of a label painted medium: measured regular, its box cuts the last letter.

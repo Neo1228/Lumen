@@ -107,6 +107,10 @@ pub enum Event {
         label: Option<String>,
         edit: Value,
     },
+    /// The sandbox refused it a write in the project, as it says itself.
+    Refused(lumen_common::sandbox::RefusedWrite),
+    /// The sandbox refused it a write outside the project; told once.
+    RefusedElsewhere(PathBuf),
     /// The server died.
     Exited(String),
 }
@@ -125,4 +129,22 @@ pub(super) struct Pending {
     pub(super) token: u64,
     pub(super) path: PathBuf,
     pub(super) version: i32,
+}
+
+/// Whether a response error is the server dropping a request because the document moved on or
+/// the workspace is still loading (`RequestCancelled` -32800, `ContentModified` -32801,
+/// `ServerCancelled` -32802). rust-analyzer sends these routinely; they are not failures to show.
+pub fn is_transient_error(error: &str) -> bool {
+    ["-32800", "-32801", "-32802"]
+        .iter()
+        .any(|code| error.ends_with(&format!("(code {code})")))
+}
+
+/// Notifications nobody reads: progress and log messages arrive by the thousand.
+pub(super) fn is_ignored(value: &Value) -> bool {
+    value.get("id").is_none()
+        && value
+            .get("method")
+            .and_then(Value::as_str)
+            .is_some_and(|method| method != "textDocument/publishDiagnostics")
 }

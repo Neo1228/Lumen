@@ -21,7 +21,7 @@ use crate::view::shell::dialog_kit::{
 };
 use crate::view::text::{fit_mono_text, fit_text, mono_width};
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, is_hovered, popover_surface, switch_control,
+    fixed_label, is_hovered, line_label, line_label_medium, popover_surface, switch_control,
 };
 use lumen_i18n::Arg;
 
@@ -131,11 +131,10 @@ fn menu(state: &State, width: f32, height: f32) -> El {
             row()
                 .size(Size::Fixed(content), Size::Fixed(NONE_H))
                 .center()
-                .child(fixed_label(
+                .child(line_label(
                     &tr("terminal_browser.quick.none"),
                     FS_CAPTION,
                     muted(),
-                    LINE_H_SMALL,
                 )),
         );
     }
@@ -231,12 +230,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                                 .child(
                                     col()
                                         .size(Size::Grow(1.0), Size::Fixed(2.0 * LINE_H_SMALL))
-                                        .child(fixed_label_medium(
-                                            &label,
-                                            FS_SMALL,
-                                            fg_text(),
-                                            LINE_H_SMALL,
-                                        ))
+                                        .child(line_label_medium(&label, FS_SMALL, fg_text()))
                                         .child(El::mono(body.clone(), FS_CAPTION, muted()).size(
                                             Size::Fixed(mono_width(&body, FS_CAPTION) + 1.0),
                                             Size::Fixed(LINE_H_SMALL),

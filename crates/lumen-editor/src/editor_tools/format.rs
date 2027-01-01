@@ -6,6 +6,7 @@ use std::process::Stdio;
 use std::thread;
 use std::time::Duration;
 
+use lumen_common::sandbox::{Tool, Tools};
 use lumen_core::proc::{WaitOutcome, read_bounded, wait_bounded};
 
 const MAX_FORMAT_OUTPUT_BYTES: usize = 1024 * 1024;
@@ -30,7 +31,9 @@ pub(super) fn formatter_for_path(path: &Path) -> Option<(String, Vec<String>)> {
         Some((
             "python3".to_string(),
             // `json.tool` escapes every non-ASCII character (`\uD55C`) unless told not to.
+            // `-I`: no module from the folder of the file, where a `json.py` would be run.
             vec![
+                "-I".to_string(),
                 "-m".to_string(),
                 "json.tool".to_string(),
                 "--no-ensure-ascii".to_string(),
@@ -103,6 +106,11 @@ fn toml_value(file: &Path, section: Option<&str>, key: &str) -> Option<String> {
     None
 }
 
+/// The program a configured formatter command line starts.
+pub fn formatter_program(command_line: &str) -> Option<String> {
+    split_command_line(command_line).ok()?.into_iter().next()
+}
+
 /// Split a configured formatter command line into program and arguments, honouring single
 /// and double quotes and backslash escapes. No shell is involved.
 pub fn split_command_line(command: &str) -> Result<Vec<String>, String> {
@@ -164,6 +172,7 @@ pub fn split_command_line(command: &str) -> Result<Vec<String>, String> {
 /// stdin and reading the formatted text from stdout. `{file}` expands to the absolute path and
 /// `{relative}` to the workspace-relative path.
 pub fn format_with_command(
+    tools: &Tools,
     command_line: &str,
     file: &Path,
     workspace: &Path,
@@ -188,7 +197,7 @@ pub fn format_with_command(
         .collect();
     let cwd = workspace.is_dir().then_some(workspace);
     let limit = timeout.min(MAX_FORMAT_TIMEOUT);
-    run_formatter_command(program, &expanded, text, cwd, limit).map(Some)
+    run_formatter_command(tools, program, &expanded, text, cwd, limit).map(Some)
 }
 
 /// Format `text` using the configured formatter for `path`.
@@ -196,7 +205,12 @@ pub fn format_with_command(
 /// Returns `Ok(None)` when no formatter is configured. The run is capped at
 /// 10 seconds and 1 MiB of captured output; non-zero exits return `Err` with
 /// stderr.
-pub fn format_text(path: &Path, text: &str, timeout: Duration) -> Result<Option<String>, String> {
+pub fn format_text(
+    tools: &Tools,
+    path: &Path,
+    text: &str,
+    timeout: Duration,
+) -> Result<Option<String>, String> {
     let Some((command, args)) = formatter_for_path(path) else {
         return Ok(None);
     };
@@ -204,7 +218,7 @@ pub fn format_text(path: &Path, text: &str, timeout: Duration) -> Result<Option<
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty() && parent.is_dir());
     let limit = timeout.min(MAX_FORMAT_TIMEOUT);
-    run_formatter_command(&command, &args, text, cwd, limit).map(Some)
+    run_formatter_command(tools, &command, &args, text, cwd, limit).map(Some)
 }
 
 #[cfg(test)]
@@ -224,7 +238,14 @@ pub(super) fn run_formatter(cwd: &Path, path: &Path, timeout: Duration) -> Resul
     let run_cwd = file_path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty() && parent.is_dir());
-    run_formatter_command(&command, &args, &text, run_cwd, timeout)
+    run_formatter_command(
+        &Tools::unconfined(cwd),
+        &command,
+        &args,
+        &text,
+        run_cwd,
+        timeout,
+    )
 }
 
 /// How long a pipe helper may take to finish once the process group is dead. A finished helper
@@ -287,6 +308,7 @@ fn kill_descendants(pid: u32) {
 }
 
 fn run_formatter_command(
+    tools: &Tools,
     command: &str,
     args: &[String],
     input: &str,
@@ -295,13 +317,18 @@ fn run_formatter_command(
 ) -> Result<String, String> {
     let mut cmd = lumen_core::proc::command(command);
     lumen_common::proc::withhold_lumen_secrets(&mut cmd);
-    cmd.args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.args(args);
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
+    let Tool {
+        command: mut cmd,
+        hold: _hold,
+        ..
+    } = tools.prepare(cmd)?;
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = lumen_core::proc::spawn_group(&mut cmd)
         .map_err(|err| format!("failed to start formatter `{command}`: {err}"))?;
     let Some(mut stdin) = child.stdin.take() else {
@@ -410,7 +437,12 @@ mod tests {
         }
         assert!(formatter_for_path(Path::new("data.json")).is_some());
         assert!(formatter_for_path(Path::new("notes.txt")).is_none());
-        let unknown = format_text(Path::new("notes.txt"), "hello", Duration::from_secs(1));
+        let unknown = format_text(
+            &Tools::unconfined(Path::new("/")),
+            Path::new("notes.txt"),
+            "hello",
+            Duration::from_secs(1),
+        );
         assert_eq!(unknown, Ok(None));
         let run_unknown = run_formatter(
             Path::new("/tmp"),
@@ -434,6 +466,7 @@ mod tests {
             "python3 is required for the JSON formatter tests"
         );
         let result = format_text(
+            &Tools::unconfined(Path::new("/")),
             Path::new("fixture.json"),
             "{\"a\":1}",
             Duration::from_secs(60),
@@ -478,7 +511,14 @@ mod tests {
     #[cfg(unix)]
     fn sh(script: &str, input: &str, timeout: Duration) -> Result<String, String> {
         let args = ["-c".to_string(), script.to_string()];
-        run_formatter_command("/bin/sh", &args, input, None, timeout)
+        run_formatter_command(
+            &Tools::unconfined(Path::new("/")),
+            "/bin/sh",
+            &args,
+            input,
+            None,
+            timeout,
+        )
     }
 
     #[cfg(unix)]
@@ -505,6 +545,7 @@ mod tests {
         let pidfile = scratch.join("bg.pid");
         let script = format!("sleep 600 & echo $! > '{}'; echo done", pidfile.display());
         let out = run_formatter_command(
+            &Tools::unconfined(Path::new("/")),
             "/bin/sh",
             &["-c".to_string(), script],
             "",
@@ -560,7 +601,14 @@ mod env_secret_tests {
         let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "editor");
         let program = env_dumper(&dir);
         let program = program.to_string_lossy();
-        let _ = run_formatter_command(&program, &[], "", Some(&dir), Duration::from_secs(30));
+        let _ = run_formatter_command(
+            &Tools::unconfined(&dir),
+            &program,
+            &[],
+            "",
+            Some(&dir),
+            Duration::from_secs(30),
+        );
         assert_clean(&dir);
     }
 }

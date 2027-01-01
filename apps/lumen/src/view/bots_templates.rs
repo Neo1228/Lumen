@@ -14,8 +14,8 @@ use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, SPACE_3XL, SPACE_XL};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::{ButtonVariant, footer_button};
 use crate::view::widgets::{
-    ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
-    is_hovered, modal_overlay, scrim, scroll_thumb, thumb_len,
+    ScrollThumb, dialog_surface, fixed_label, hairline, is_hovered, modal_overlay, scrim,
+    scroll_thumb, thumb_len,
 };
 
 mod detail;

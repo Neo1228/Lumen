@@ -7,6 +7,7 @@ use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_SMALL, ICON_LG, ICON_MD, LINE_H_BODY, RADIUS_SM,
     code_bg, code_border, dim, edges, fg_body, fg_text, muted, over,
 };
+use crate::view::widgets::{line_label_medium, line_label_semibold};
 
 /// Space between the code surface's edge and the request on it.
 pub(super) const REQUEST_PAD_X: f32 = SPACE_MD;
@@ -42,12 +43,7 @@ pub(super) fn approval_card_full(
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(shield_icon(muted(), ICON_LG))
-        .child(fixed_label_semibold(
-            title_text,
-            FS_BODY,
-            fg_text(),
-            LINE_H_BODY,
-        ))
+        .child(line_label_semibold(title_text, FS_BODY, fg_text()))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(cancel);
     let ctx_h = ctx.height();
@@ -93,12 +89,7 @@ pub(super) fn approval_card_full(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .align(Align::Start)
-                .child(fixed_label_medium(
-                    &tool_label,
-                    FS_BODY,
-                    fg_text(),
-                    LINE_H_BODY,
-                ))
+                .child(line_label_medium(&tool_label, FS_BODY, fg_text()))
                 .child(fixed_label(&tool_name, FS_BODY, muted(), LINE_H_BODY)),
         );
     }

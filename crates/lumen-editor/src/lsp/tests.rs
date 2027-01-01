@@ -144,7 +144,14 @@ fn json_and_yaml_servers_download_no_schemas_unless_allowed() {
         std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         let log = dir.join(format!("{name}-{remote}.log"));
         let args = vec![STUB.to_owned(), log.to_string_lossy().into_owned()];
-        let mut session = Session::spawn_with(&server, &args, &dir, remote).expect("spawn");
+        let mut session = Session::spawn_with(
+            &server,
+            &args,
+            &dir,
+            remote,
+            &lumen_common::sandbox::Tools::unconfined(&dir),
+        )
+        .expect("spawn");
         let deadline = Instant::now() + Duration::from_secs(20);
         // The stub asks for configuration after the handshake; wait for our answer to it.
         let answered = loop {

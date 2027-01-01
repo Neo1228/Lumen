@@ -12,12 +12,13 @@ use crate::view::shell::nav_icons;
 use crate::view::text::fit_text;
 use crate::view::theme::{
     CONTROL, CONTROL_COMPACT, CONTROL_LARGE, Elevation, FS_BODY, FS_CAPTION, FS_SMALL, ICON_LG,
-    ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_SM, SPACE_XL, SPACE_XS, dim,
-    edges, fg_text, muted, over,
+    ICON_MD, LINE_H_BODY, RADIUS_LG, RADIUS_MD, RADIUS_SM, SPACE_XL, SPACE_XS, dim, edges, fg_text,
+    muted, over,
 };
 use crate::view::widgets::menu::MenuItem;
 use crate::view::widgets::{
-    elevate, fixed_label, fixed_label_medium, is_hovered, overlay_root, scrim, spacer,
+    elevate, fixed_label_medium, is_hovered, line_label, line_label_medium, overlay_root, scrim,
+    spacer,
 };
 
 const PANEL_W: f32 = 288.0;
@@ -181,12 +182,7 @@ fn launch_row(state: &State, item: &NewTabRow, selected: bool, width: f32) -> El
             .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
             .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
-            .child(fixed_label_medium(
-                &item.label,
-                FS_CAPTION,
-                dim(),
-                LINE_H_SMALL,
-            ));
+            .child(line_label_medium(&item.label, FS_CAPTION, dim()));
     }
     let shortcut = agent_shortcut(state, item);
     let row_key = item.key.clone();
@@ -240,12 +236,9 @@ fn submenu_panel(state: &State, agent_id: &str, left: f32, top: f32, bottom_limi
             .on_press(move |s: &mut State| s.new_tab_click_sub(&key))
             .child(fixed_label_medium(&label, FS_BODY, fg_text(), LINE_H_BODY));
         if !sub_row.detail.is_empty() {
-            el = el.child(spacer()).child(fixed_label(
-                &sub_row.detail,
-                FS_CAPTION,
-                dim(),
-                LINE_H_SMALL,
-            ));
+            el = el
+                .child(spacer())
+                .child(line_label(&sub_row.detail, FS_CAPTION, dim()));
         }
         panel = panel.child(el);
     }
@@ -297,7 +290,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
         .fill(t().surface_raised)
         .border(panel_border(), 1.0)
         .radius(CORNER)
-        .size(Size::Fixed(PANEL_W), Size::Fixed(panel_h))
+        .size_px(PANEL_W, panel_h)
         .absolute(left, top);
     // Icon row: 4px at the top and sides, 28px icons, then 4px before the separator.
     let icon_top = top + PANEL_PAD;
@@ -343,7 +336,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
         .role("textbox")
         .label(placeholder)
         .focusable(true)
-        .size(Size::Fixed(input_w), Size::Fixed(INPUT_H))
+        .size_px(input_w, INPUT_H)
         .radius(RADIUS_SM)
         .fill(input_fill())
         .border(input_border(), 1.0)
@@ -380,11 +373,8 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
             selected_row_top = current_top;
         }
         list = list.child(launch_row(state, row, selected, row_w));
-        current_top += if is_header {
-            CONTROL_COMPACT + ROW_GAP
-        } else {
-            ROW_H + ROW_GAP
-        };
+        let row_h = if is_header { CONTROL_COMPACT } else { ROW_H };
+        current_top += row_h + ROW_GAP;
     }
     panel = panel.child(list);
     // The field body's clickable key must not duplicate the outer query key; outer carries the

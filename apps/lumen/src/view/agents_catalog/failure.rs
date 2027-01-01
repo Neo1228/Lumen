@@ -5,6 +5,7 @@ use crate::view::theme::{
     CONTROL, CONTROL_INNER, FS_CAPTION, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
     RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_XL, over, red,
 };
+use crate::view::widgets::line_label;
 
 /// Catalog id of the label for a failure kind.
 fn kind_key(kind: crate::state::AgentFailureKind) -> &'static str {
@@ -78,11 +79,10 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
                     Size::Fixed(LINE_H_BODY),
                 ))
                 .child(spacer())
-                .child(fixed_label(
+                .child(line_label(
                     &format!("{} · {}", tr(kind_key(failure.kind)), failure.summary),
                     FS_SMALL,
                     muted(),
-                    LINE_H_SMALL,
                 )),
         )
         .child(

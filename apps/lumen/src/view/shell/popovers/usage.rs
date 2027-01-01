@@ -6,6 +6,7 @@ use crate::view::theme::{
     ALPHA_TINT, CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL,
     RADIUS_MD, RADIUS_SM, RADIUS_XS, dim, fg_text, muted,
 };
+use crate::view::widgets::{line_label, line_label_semibold};
 use lumen_core::pricing::format_usd;
 
 // ---- usage ------------------------------------------------------------------------------------
@@ -365,19 +366,13 @@ fn usage_header(state: &State, total_cost: f64) -> El {
         .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(
+        .child(line_label_semibold(
             &tr("shell.popovers.usage"),
             FS_SMALL,
             muted(),
-            LINE_H_SMALL,
         ))
         .child(spacer())
-        .child(fixed_label(
-            &format_usd(total_cost),
-            FS_CAPTION,
-            dim(),
-            LINE_H_SMALL,
-        ))
+        .child(line_label(&format_usd(total_cost), FS_CAPTION, dim()))
         .child(crate::view::widgets::controls::icon_button(
             state,
             IconButtonSpec::new(

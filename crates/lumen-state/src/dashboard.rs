@@ -393,6 +393,7 @@ impl State {
             && extra.kind == ApprovalKind::Tool
             && !extra.context.explicit
             && !extra.context.network
+            && !extra.context.leaves
             && extra.context.secrets.is_empty()
             && lumen_provider::approval_risk::allows_one_click(&pending.tool, &pending.detail)
     }

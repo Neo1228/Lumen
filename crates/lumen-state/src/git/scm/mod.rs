@@ -114,6 +114,8 @@ pub enum ScmMenu {
 pub(crate) struct ConfirmSeen {
     /// Size and modification time of each file to discard.
     pub(crate) files: Vec<FileMark>,
+    /// Files were left out because their filter was not applied.
+    pub(crate) left_out: bool,
     /// The lines of the hunk to discard, without its `@@` line.
     pub(crate) hunk: Option<String>,
 }
@@ -169,6 +171,7 @@ impl ScmBusy {
 
 pub(crate) struct RefreshJob {
     pub(crate) cwd: PathBuf,
+    pub(crate) since: Instant,
     /// The read and how long it ran. Timed on the worker so that a late tick is not taken
     /// for a slow repository.
     pub(crate) job: Job<(Result<ScmRead, ScmReadError>, Duration)>,

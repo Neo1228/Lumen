@@ -1,9 +1,8 @@
 //! The card with the usage of other agents' history.
 
 use super::*;
-use crate::view::theme::{
-    CONTROL_COMPACT, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, SPACE_MD,
-};
+use crate::view::theme::{CONTROL_COMPACT, FS_CAPTION, FS_SMALL, LINE_H_BODY, SPACE_MD};
+use crate::view::widgets::line_label;
 use lumen_core::pricing::format_usd;
 
 pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
@@ -64,14 +63,13 @@ pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
             .child(spacer())
             // A zero count next to "enable a source" says nothing.
             .children((sessions > 0 || !prefs.enabled.is_empty()).then(|| {
-                fixed_label(
+                line_label(
                     &tr_args(
                         "a11y_i18n.plural.stats.agent_sessions_indexed",
                         &[("n", Arg::Usize(sessions))],
                     ),
                     FS_CAPTION,
                     muted(),
-                    LINE_H_SMALL,
                 )
             })),
     ];

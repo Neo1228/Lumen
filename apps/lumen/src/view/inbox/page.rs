@@ -17,8 +17,8 @@ use crate::view::theme::{
 };
 use crate::view::widgets::empty_state;
 use crate::view::widgets::{
-    blank, fixed_label, fixed_label_medium, hairline, segment_group, segment_group_height,
-    small_button, spacer,
+    blank, fixed_label, hairline, line_label, line_label_medium, segment_group,
+    segment_group_height, small_button, spacer,
 };
 use lumen_core::layout::{INBOX_ROW_SPACER_H, INBOX_SCROLL_STEP};
 use lumen_framework::FontWeight;
@@ -534,18 +534,8 @@ fn working_group(state: &State, mut list: El, width: f32, key_prefix: &str) -> E
             .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
             .align(Align::End)
             .gap(SPACE_SM)
-            .child(fixed_label_medium(
-                &label,
-                FS_SMALL,
-                fg_text(),
-                LINE_H_SMALL,
-            ))
-            .child(fixed_label(
-                &working.len().to_string(),
-                FS_CAPTION,
-                dim(),
-                LINE_H_SMALL,
-            )),
+            .child(line_label_medium(&label, FS_SMALL, fg_text()))
+            .child(line_label(&working.len().to_string(), FS_CAPTION, dim())),
     );
     for (index, title) in working {
         let text = fit_text(&title, FS_SMALL, width - 16.0, false);
