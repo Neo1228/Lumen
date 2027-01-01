@@ -206,7 +206,9 @@ pub use crate::pane_prefs::{
 pub use crate::panes::PeekView;
 pub use crate::persist::SaveStatus;
 pub use crate::pet::PetMood;
-pub use crate::platform::{CrashDialog, PILL_ROW_H, TelemetryPane, UpdatePill, UpdateStage};
+pub use crate::platform::{
+    CrashDialog, PILL_ROW_H, TelemetryPane, UpdateAction, UpdatePill, UpdateStage,
+};
 pub use crate::reads::{
     ComposerView, ExtensionsView, InputView, InspectorView, PanelsView, PickerView, ScrollView,
     SettingsView, TabDragView,
@@ -301,7 +303,7 @@ pub use lumen_documents::{
 };
 pub use lumen_editor::code_scan::{Carry, Syntax, indent_guides, indent_unit};
 pub use lumen_editor::debug::store::{BpMark, BpSpec, FunctionBp};
-pub use lumen_editor::image_info::ImageInfo;
+pub use lumen_editor::image_decode::info::ImageInfo;
 pub use lumen_editor::table::Table;
 pub use lumen_git::authorship::{AuthorFilter, LineAuthor};
 pub use lumen_git::conflict::{

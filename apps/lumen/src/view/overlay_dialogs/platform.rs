@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::icons::{self, AppIcon};
-use crate::state::{TelemetryPane, UpdatePill, UpdateStage};
+use crate::state::{TelemetryPane, UpdateAction, UpdatePill, UpdateStage};
 use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::dialog_scroll::fit_panel;
 use crate::view::theme::wash;
@@ -254,14 +254,19 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
     let failed = matches!(pill.stage, UpdateStage::Blocked(_) | UpdateStage::Failed(_));
     let tone = if failed { t().danger } else { accent() };
     let tone_ink = if failed { t().danger } else { fg_text() };
-    let (action_label, action_enabled, action_key) = match &pill.stage {
-        UpdateStage::None | UpdateStage::Blocked(_) | UpdateStage::Failed(_) => {
-            (tr("agents.update"), true, "download")
+    // The button is there only for a step that works here; otherwise the row opens the dialog.
+    let step = match state.update_main_action() {
+        Some(UpdateAction::Download | UpdateAction::Retry) => {
+            Some((tr("agents.update"), true, "download"))
         }
-        UpdateStage::Ready => (tr("settings.restart"), true, "install"),
-        UpdateStage::Downloading | UpdateStage::Installing => (tr("agents.update"), false, "busy"),
+        Some(UpdateAction::Install) => Some((tr("settings.restart"), true, "install")),
+        Some(UpdateAction::Cancel) => Some((tr("agents.update"), false, "busy")),
+        None if pill.stage == UpdateStage::Installing => Some((tr("agents.update"), false, "busy")),
+        None => None,
     };
-    let action_w = (text_width_px(&action_label, FS_SMALL, true) + 16.0).ceil();
+    let action_w = step.as_ref().map_or(0.0, |(label, ..)| {
+        (text_width_px(label, FS_SMALL, true) + 16.0).ceil()
+    });
     let icon_w = 14.0 + 6.0;
     let inner_w = width - 2.0 * 8.0 - 2.0 * 12.0;
     let shown = fit_text(
@@ -280,8 +285,8 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
         }
         UpdateStage::None => El::icon(icons::svg(AppIcon::ArrowDown), ICON_MD, tone_ink),
     };
-    let action = {
-        let mut button = crate::view::widgets::press::Pressable::new(
+    let action = step.map(|(action_label, action_enabled, action_key)| {
+        let button = crate::view::widgets::press::Pressable::new(
             format!("sidebar.update.action.{action_key}"),
             action_label.clone(),
         )
@@ -296,14 +301,13 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
         .padding(Edges::xy(SPACE_MD, 0.0))
         .center()
         .child(fixed_label_medium(&action_label, FS_SMALL, tone_ink, 16.0));
-        button = crate::view::widgets::press::gate(button, action_enabled, move |s: &mut State| {
-            match &pill.stage {
-                UpdateStage::Ready => s.install_update(),
-                _ => s.download_update(),
-            }
-        });
-        button
-    };
+        let stage = pill.stage.clone();
+        crate::view::widgets::press::gate(button, action_enabled, move |s: &mut State| match &stage
+        {
+            UpdateStage::Ready => s.install_update(),
+            _ => s.download_update(),
+        })
+    });
     Some(
         row()
             .size(Size::Grow(1.0), Size::Fixed(crate::state::PILL_ROW_H))
@@ -331,7 +335,7 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
                         |s: &mut State| s.open_update_popover(),
                     ),
             )
-            .child(action),
+            .children(action),
     )
 }
 

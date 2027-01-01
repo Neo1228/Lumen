@@ -135,6 +135,7 @@ impl Policy {
             writable.push(common.clone());
             git_dirs.push(common);
         }
+        refuse_links(&git_dirs)?;
         // Linux can only protect a path that exists; a repository may lack its hooks folder.
         #[cfg(target_os = "linux")]
         for dir in git_dirs.iter().filter(|dir| dir.is_dir()) {
@@ -190,6 +191,27 @@ fn hidden(home: &Path, data_dir: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// A command writes in the workspace, so it can make `.git`, or what git reads or runs from a
+/// git directory, a link to anywhere. Nothing is bound, made or protected through one.
+fn refuse_links(git_dirs: &[PathBuf]) -> Result<(), String> {
+    let entries = git_dirs.iter().flat_map(|dir| {
+        ["config", "config.worktree", "hooks", "modules"]
+            .map(|name| dir.join(name))
+            .into_iter()
+            .chain([dir.clone()])
+    });
+    let links: Vec<PathBuf> = entries.filter(|path| path.is_symlink()).collect();
+    // The git directory itself comes first in what is said: its entries are behind it.
+    match links.iter().min_by_key(|path| path.as_os_str().len()) {
+        None => Ok(()),
+        Some(link) => Err(super::refusal(&format!(
+            "`{}` is a symbolic link, which a command could point anywhere; put what it points \
+             to in its place, or remove it",
+            link.display()
+        ))),
+    }
+}
+
 /// The shared git directory of a linked worktree, so that commits work there. The `.git` file
 /// is in the workspace and a command could rewrite it, so it is believed only when the named
 /// directory links back and sits in that repository's own `worktrees` folder.
@@ -201,6 +223,11 @@ fn linked_git_dir(workspace: &Path, home: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(&dot_git).ok()?;
     let named = text.strip_prefix("gitdir:")?.trim();
     let git_dir = crate::paths::canonicalize(workspace.join(named)).ok()?;
+    // A worktree's git directory lies in its repository, never in the worktree: one in there
+    // was written by whoever can write the workspace.
+    if git_dir.starts_with(workspace) {
+        return None;
+    }
     let back = std::fs::read_to_string(git_dir.join("gitdir")).ok()?;
     if crate::paths::canonicalize(back.trim()).ok()? != dot_git {
         return None;

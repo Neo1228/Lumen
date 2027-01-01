@@ -19,9 +19,11 @@ mod decor;
 mod edits;
 mod find;
 mod format;
+mod image_facts;
 mod inlay_hints;
 mod intel;
 mod keys;
+mod limits;
 mod line_url;
 pub(crate) mod lsp_agent;
 mod lsp_edit;
@@ -78,9 +80,8 @@ pub use status::EditorStatusPicker;
 pub use tabs::{EditorTabInfo, SplitView};
 pub(crate) use tabs::{OpenBufferRecord, SplitRecord};
 
-/// Largest file the in-app editor opens or reloads; bigger ones stay read-only in the viewer
-/// (and never reach a language server).
-const EDITOR_MAX_BYTES: usize = 2 * 1024 * 1024;
+/// Largest file the in-app editor opens or reloads; bigger ones stay read-only in the viewer.
+const EDITOR_MAX_BYTES: usize = lumen_editor::limits::EDIT_MAX_BYTES;
 /// Notebooks carry their pictures inline, so they are larger than source files.
 pub(crate) const NOTEBOOK_MAX_BYTES: usize = 8 * 1024 * 1024;
 
@@ -239,7 +240,8 @@ impl State {
         if self.code.edit_mode && self.code.vim_mode {
             return std::sync::Arc::default();
         }
-        let Some(viewer) = self.preview.viewer.as_ref() else {
+        // Folding reads every line after an edit.
+        let Some(viewer) = self.preview.viewer.as_ref().filter(|_| !self.large_file()) else {
             return std::sync::Arc::default();
         };
         let tab_width = self.code.tools.indent.width(4).max(1);
@@ -314,6 +316,10 @@ impl State {
     /// Index the lines of `text`, the open buffer, unless this revision is indexed.
     pub(super) fn sync_line_index(&self, text: &str) {
         let rev = self.code.tools.text_rev;
+        // A caller that holds the index shared has already synced it.
+        if self.code.tools.metrics.borrow().editor_rev() == Some(rev) {
+            return;
+        }
         let mut metrics = self.code.tools.metrics.borrow_mut();
         if metrics.editor_rev() != Some(rev) {
             let max_chars = metrics.max_chars();
@@ -572,6 +578,9 @@ pub(crate) struct EditorToolsState {
     pub(crate) shift_click: bool,
     /// Bracket pair next to the caret, cached per (caret, text revision).
     pub(crate) bracket_cache: std::cell::Cell<Option<BracketCache>>,
+    pub(crate) long_line: limits::LongLineCache,
+    /// `(path, viewer revision, facts)` of the shown image: reading them is not per-frame work.
+    pub(crate) image_info: image_facts::ImageInfoCache,
     /// Command of the connected language server.
     pub(crate) lsp_command: Option<String>,
     /// How the connected server counts positions.
@@ -677,6 +686,8 @@ impl EditorToolsState {
             alt_click: false,
             shift_click: false,
             bracket_cache: std::cell::Cell::new(None),
+            long_line: limits::LongLineCache::default(),
+            image_info: image_facts::ImageInfoCache::default(),
             lsp_command: None,
             lsp_encoding: lumen_editor::lsp::PositionEncoding::default(),
             bar: None,

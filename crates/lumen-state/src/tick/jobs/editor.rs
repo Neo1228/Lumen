@@ -95,15 +95,6 @@ pub(super) const EDITOR_DISK: JobSlot = slot(
     false,
 );
 
-pub(super) const DAP: JobSlot = slot(
-    "dap",
-    &["DapState.rx"],
-    &["poll_dap"],
-    None,
-    State::poll_dap,
-    false,
-);
-
 pub(super) const BACKGROUND_BUFFERS: JobSlot = slot(
     "background_buffers",
     &[],

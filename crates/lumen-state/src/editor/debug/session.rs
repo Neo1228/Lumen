@@ -272,6 +272,24 @@ impl State {
         self.debug_end_all(message);
     }
 
+    /// Leaving the app: ask every adapter to disconnect and wait until it is gone, so that
+    /// nothing it launched is left running.
+    pub(crate) fn debug_quit(&mut self) {
+        let dbg = &mut self.code.tools.debug;
+        let active = (dbg.client.take(), dbg.session.take());
+        let parked = dbg
+            .parked
+            .iter_mut()
+            .flatten()
+            .map(|slot| (slot.client.take(), slot.session.take()));
+        for (client, session) in std::iter::once(active).chain(parked) {
+            if let Some(mut client) = client {
+                client.disconnect(!session.as_ref().is_some_and(Session::detaches));
+                client.shutdown();
+            }
+        }
+    }
+
     /// End every session (user stop, or a new root session replacing the old run).
     pub(super) fn debug_end_all(&mut self, message: &str) {
         let terminate = !self

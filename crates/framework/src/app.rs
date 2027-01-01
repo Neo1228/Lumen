@@ -156,7 +156,7 @@ pub struct AppSpec<S: 'static> {
     /// hide its own bar), `false` on platforms or runs without one.
     pub on_native_menu: Option<fn(&mut S, bool)>,
     /// Polled every frame: the app wants a translucent, blurred window background (macOS,
-    /// Windows 11, Wayland with KDE blur, X11 with KWin). The renderer then clears to
+    /// Windows 11). The renderer then clears to
     /// transparent; the app paints translucent chrome fills.
     pub window_translucent: Option<fn(&S) -> bool>,
     /// Reports whether the translucent window is really in effect (`true`) or unavailable here.

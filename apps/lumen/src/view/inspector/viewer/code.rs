@@ -283,17 +283,15 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                 }
                 continue;
             }
-            let mut chunk_start = 0usize;
-            let chunks = if wrap {
-                wrap_code_line(line, max_chars)
-            } else {
-                vec![line.to_owned()]
-            };
-            let chunk_count = chunks.len();
-            for (chunk_index, chunk) in chunks.into_iter().enumerate() {
-                let chunk_chars = chunk.chars().count();
-                let chunk_range = (chunk_start, chunk_start + chunk_chars);
-                chunk_start += chunk_chars;
+            let (chunk_count, chunks) = line_chunks(
+                line,
+                wrap.then_some(max_chars),
+                row_index,
+                (first_visible, last_visible),
+            );
+            let line_chars = line.chars().count();
+            for (chunk_index, chunk_start, chunk) in chunks {
+                let chunk_range = (chunk_start, chunk_start + chunk.chars().count());
                 let global_row = row_index + chunk_index;
                 let row_carry = chunk_carry;
                 chunk_carry = syntax.advance(chunk_carry, &chunk);
@@ -320,7 +318,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                     state,
                     &page,
                     &layer,
-                    (line_index, line),
+                    (line_index, line, line_chars),
                     row,
                     row_carry,
                 ));
@@ -413,6 +411,44 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
         .children(overlays)
 }
 
+/// The wrapped rows of `line` to draw, as `(row of the line, first column, text)`, and how many
+/// rows the line has. A very long line builds only the rows on screen, and wraps even when
+/// wrapping is off.
+fn line_chunks(
+    line: &str,
+    max_chars: Option<usize>,
+    row_index: usize,
+    (first_visible, last_visible): (usize, usize),
+) -> (usize, Vec<(usize, usize, String)>) {
+    if is_long_line(line) {
+        let max_chars = max_chars.unwrap_or(usize::MAX);
+        let count = wrap_code_line_count(line, max_chars);
+        let from = first_visible.saturating_sub(row_index).min(count);
+        let to = (last_visible + 1).saturating_sub(row_index).min(count);
+        let rows = long_line_rows(line, max_chars, from..to)
+            .into_iter()
+            .zip(from..)
+            .map(|((column, text), row)| (row, column, text))
+            .collect();
+        return (count, rows);
+    }
+    let rows = match max_chars {
+        Some(max_chars) => wrap_code_line(line, max_chars),
+        None => vec![line.to_owned()],
+    };
+    let mut column = 0;
+    let rows: Vec<_> = rows
+        .into_iter()
+        .enumerate()
+        .map(|(row, text)| {
+            let start = column;
+            column += text.chars().count();
+            (row, start, text)
+        })
+        .collect();
+    (rows.len(), rows)
+}
+
 /// What every row of one frame of the source view shares.
 struct CodeRows<'a> {
     path: &'a str,
@@ -501,11 +537,16 @@ fn code_row(
     state: &State,
     page: &CodeRows<'_>,
     layer: &EditorLayer,
-    (line_index, line): (usize, &str),
+    (line_index, line, line_chars): (usize, &str, usize),
     (chunk_index, chunk_count, chunk, chunk_range): (usize, usize, String, (usize, usize)),
     row_carry: crate::state::Carry,
 ) -> El {
-    let (row_h, font_size, text_h, lang) = (page.row_h, page.font_size, page.text_h, page.lang);
+    let (row_h, font_size, text_h) = (page.row_h, page.font_size, page.text_h);
+    let lang = if is_long_line(line) {
+        "plaintext"
+    } else {
+        page.lang
+    };
     let EditorLayer {
         editing,
         foldable,
@@ -562,7 +603,7 @@ fn code_row(
                 chunk_range,
                 last_chunk,
                 line_index,
-                line_chars: line.chars().count(),
+                line_chars,
                 font_size,
             },
             marks,

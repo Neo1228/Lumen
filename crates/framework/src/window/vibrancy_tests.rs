@@ -1,7 +1,6 @@
 use lumen_input::{GlassPhase, GlassStatus};
 
 use super::vibrancy::{GlassBackend, GlassBlocker, StatusInput, Support, status_of};
-use super::vibrancy_linux::{WaylandGlobals, wayland_globals, wayland_support};
 use super::vibrancy_windows::{MICA_MIN_BUILD, parse_reg_build, support_for_build};
 
 fn input(support: Support) -> StatusInput {
@@ -44,7 +43,7 @@ fn a_refused_transparent_surface_is_reported_not_retried_forever() {
         wants: true,
         transparent_requested: true,
         alpha_surface: false,
-        ..input(Ok(GlassBackend::KdeX11))
+        ..input(Ok(GlassBackend::WindowsMica))
     };
     assert_eq!(
         status(refused),
@@ -90,37 +89,5 @@ fn mica_needs_windows_11_22h2() {
     assert_eq!(
         support_for_build(Some(26100)),
         Ok(GlassBackend::WindowsMica)
-    );
-}
-
-#[test]
-fn the_wayland_globals_decide_the_backend() {
-    let kde = wayland_globals(["wl_compositor", "org_kde_kwin_blur_manager", "xdg_wm_base"]);
-    assert_eq!(wayland_support(kde), Ok(GlassBackend::KdeWayland));
-    let both = wayland_globals([
-        "ext_background_effect_manager_v1",
-        "org_kde_kwin_blur_manager",
-    ]);
-    assert_eq!(
-        wayland_support(both),
-        Ok(GlassBackend::KdeWayland),
-        "winit speaks the KDE protocol, so it wins when both are offered"
-    );
-    let ext_only = wayland_globals(["wl_compositor", "ext_background_effect_manager_v1"]);
-    assert_eq!(
-        ext_only,
-        WaylandGlobals {
-            kde_blur: false,
-            ext_effect: true
-        }
-    );
-    assert_eq!(wayland_support(ext_only), Err(GlassBlocker::WaylandExtOnly));
-    assert_eq!(
-        wayland_support(wayland_globals(["wl_compositor"])),
-        Err(GlassBlocker::WaylandNoBlur)
-    );
-    assert_eq!(
-        wayland_support(wayland_globals([])),
-        Err(GlassBlocker::WaylandNoBlur)
     );
 }

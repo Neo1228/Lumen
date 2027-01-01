@@ -233,6 +233,15 @@ impl WrapIndex {
     }
 }
 
+/// Characters of `line` as drawn: a very long line shows as rows of bounded width.
+fn shown_width(line: &str) -> u32 {
+    if code::is_long_line(line) {
+        code::LONG_ROW_CHARS as u32
+    } else {
+        line.chars().count() as u32
+    }
+}
+
 /// Lines between two remembered comment and string states.
 const CARRY_STRIDE: usize = 256;
 
@@ -265,7 +274,7 @@ impl ViewCache {
         }
         let added: Vec<u32> = lines[splice.head..splice.new_end]
             .iter()
-            .map(|line| line.chars().count() as u32)
+            .map(|line| shown_width(line))
             .collect();
         self.lines_read += added.len();
         let longest = added.iter().copied().max().unwrap_or(0);
@@ -402,10 +411,7 @@ impl EditorMetrics {
     pub fn widest_line(&mut self, lines: &[String]) -> usize {
         let view = &mut self.view;
         if view.widths.len() != lines.len() {
-            view.widths = lines
-                .iter()
-                .map(|line| line.chars().count() as u32)
-                .collect();
+            view.widths = lines.iter().map(|line| shown_width(line)).collect();
             view.widest = view.widths.iter().copied().max().unwrap_or(0);
             view.lines_read += lines.len();
         }
@@ -470,6 +476,12 @@ impl EditorMetrics {
         self.lines.line_start(line)
     }
 
+    /// Logical lines of the indexed text, at least one.
+    #[must_use]
+    pub fn line_count(&self) -> usize {
+        self.lines.line_count()
+    }
+
     /// Logical line holding byte `offset`.
     pub fn line_of(&self, offset: usize) -> usize {
         self.lines.line_of(offset)
@@ -484,50 +496,78 @@ pub fn logical_lines(text: &str) -> impl DoubleEndedIterator<Item = &str> {
         .chain(empty.then_some(""))
 }
 
-/// Update `rows` to `text` and report the logical-line splice. Only the changed lines are
-/// allocated; the common head and tail are found by streaming the new text.
+/// Update `rows` to `text` and report the logical-line splice. The unchanged head and tail are
+/// matched against the text in place, without splitting it: a keystroke in a large file costs a
+/// comparison of its bytes and allocates only the changed lines.
 pub fn sync_plain_lines(rows: &mut Vec<String>, text: &str) -> Option<LineSplice> {
     let old_count = rows.len();
-    let new_lines: Vec<&str> = logical_lines(text).collect();
-    let new_count = new_lines.len();
+    // Where the next head line starts. A buffer without text still has one empty line.
+    let mut start = 0usize;
     let mut head = 0usize;
-    while head < old_count
-        && head < new_count
-        && rows
-            .get(head)
-            .is_some_and(|row| row == new_lines.get(head).copied().unwrap_or(""))
-    {
-        head += 1;
+    if !text.is_empty() {
+        while let Some(row) = rows.get(head)
+            && let Some(end) = line_end(text, start, row)
+        {
+            start = end;
+            head += 1;
+        }
+    } else if rows.first().is_some_and(String::is_empty) {
+        head = 1;
     }
-    let max_tail = old_count.min(new_count).saturating_sub(head);
     let mut tail = 0usize;
-    while tail < max_tail {
-        let Some(row) = rows.get(old_count - 1 - tail) else {
+    let mut tail_start = text.len();
+    let mut end = text.strip_suffix('\n').unwrap_or(text).len();
+    while !text.is_empty() && tail < old_count - head && tail_start > start {
+        let line = &text[..end];
+        let body = line.strip_suffix('\r').unwrap_or(line);
+        let row = rows[old_count - 1 - tail].as_str();
+        // A line loses one final `\r`, so a row ending in one needs a second in the text.
+        if body.len() == line.len() && row.ends_with('\r') {
+            break;
+        }
+        let Some(before) = body.strip_suffix(row) else {
             break;
         };
-        let Some(line) = new_lines.get(new_count - 1 - tail) else {
-            break;
-        };
-        if row != line {
+        if before.len() < start || !(before.is_empty() || before.ends_with('\n')) {
             break;
         }
         tail += 1;
+        tail_start = before.len();
+        end = before.len().saturating_sub(1);
     }
+    let replacement: Vec<String> = if text.is_empty() {
+        (head == 0).then(String::new).into_iter().collect()
+    } else {
+        text[start..tail_start]
+            .split_terminator('\n')
+            .map(|line| line.strip_suffix('\r').unwrap_or(line).to_owned())
+            .collect()
+    };
     let old_end = old_count - tail;
-    let new_end = new_count - tail;
-    if head == old_end && head == new_end && old_count == new_count {
+    let new_end = head + replacement.len();
+    if head == old_end && head == new_end {
         return None;
     }
-    let replacement: Vec<String> = new_lines
-        .get(head..new_end)
-        .map(|slice| slice.iter().map(|line| (*line).to_owned()).collect())
-        .unwrap_or_default();
     rows.splice(head..old_end, replacement);
     Some(LineSplice {
         head,
         old_end,
         new_end,
     })
+}
+
+/// Where the line after `row` starts, when the line at `start` of `text` is exactly `row`.
+fn line_end(text: &str, start: usize, row: &str) -> Option<usize> {
+    let rest = text.get(start..).filter(|rest| !rest.is_empty())?;
+    let after = rest.strip_prefix(row)?;
+    let skip = match after.as_bytes() {
+        [] if !row.ends_with('\r') => 0,
+        [b'\n', ..] if !row.ends_with('\r') => 1,
+        [b'\r'] => 1,
+        [b'\r', b'\n', ..] => 2,
+        _ => return None,
+    };
+    Some(text.len() - after.len() + skip)
 }
 
 /// Viewer rows of a buffer: its lines without line breaks, at least one.
@@ -641,6 +681,37 @@ mod tests {
         assert_eq!(wrap.total_rows(), want.total_rows());
         for line in 0..edited.len() {
             assert_eq!(wrap.row_of_line(line), want.row_of_line(line));
+        }
+    }
+
+    #[test]
+    fn syncing_rows_in_place_ends_at_the_lines_of_the_new_text() {
+        let texts = [
+            "",
+            "\n",
+            "\n\n",
+            "a",
+            "a\n",
+            "a\r\n",
+            "a\r",
+            "a\r\n",
+            "a\r\r\n",
+            "a\r\r\nb",
+            "a\nb",
+            "a\n\nb\n",
+            "ab\nb",
+            "b\na",
+            "x\na\nb",
+            "a\nb\na\nb\n",
+            "\r\n\r\n",
+        ];
+        for old in texts {
+            for new in texts {
+                let mut rows: Vec<String> = logical_lines(old).map(str::to_owned).collect();
+                sync_plain_lines(&mut rows, new);
+                let want: Vec<String> = logical_lines(new).map(str::to_owned).collect();
+                assert_eq!(rows, want, "{old:?} -> {new:?}");
+            }
         }
     }
 

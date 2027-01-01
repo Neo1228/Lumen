@@ -60,11 +60,8 @@ fn every_id_built_at_runtime_resolves() {
     for why in ["draft", "conflicts", "behind", "checks_failing"] {
         ids.push(format!("forge.pr.auto_merge.tip_{why}"));
     }
-    for code in ["windows_mica", "kde_wayland", "kde_x11"] {
-        ids.push(format!("settings.window_translucency_via_{code}"));
-    }
-    let blockers = "opaque_window no_alpha_surface windows_too_old windows_unknown \
-                    wayland_ext_only wayland_no_blur x11_no_blur_hint no_session apply_failed";
+    ids.push("settings.window_translucency_via_windows_mica".to_owned());
+    let blockers = "opaque_window no_alpha_surface windows_too_old windows_unknown";
     for code in blockers.split_whitespace() {
         ids.push(format!("settings.window_translucency_blocked_{code}"));
     }

@@ -3338,10 +3338,8 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "unicode-segmentation",
- "wayland-client",
  "wgpu",
  "winit",
- "x11rb",
 ]
 
 [[package]]
