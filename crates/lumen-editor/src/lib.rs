@@ -29,7 +29,6 @@ mod env_probe;
 pub mod fold;
 pub mod image_compare;
 pub mod image_decode;
-pub mod image_info;
 pub mod indent;
 pub mod intel;
 pub mod limits;

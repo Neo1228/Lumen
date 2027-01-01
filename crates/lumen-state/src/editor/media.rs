@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use lumen_editor::image_decode::{self, Animation, LoopCount};
-use lumen_editor::image_info::{ImageInfo, format_for_path, image_metadata};
+use lumen_editor::image_decode::info::{ImageInfo, format_for_path, image_metadata};
 
 use crate::State;
 use crate::status::StatusMessage;
@@ -184,6 +184,8 @@ impl Default for ImageViewSnapshot {
     }
 }
 
+pub(crate) type ImageInfoEntry = (String, u64, Option<ImageInfo>);
+
 impl State {
     /// True when the open file's image bytes are a PNG (decoded by the PNG decoder).
     pub fn viewer_image_is_png(&self) -> bool {
@@ -201,7 +203,16 @@ impl State {
         if bytes.starts_with(PNG_SIGNATURE) {
             return None;
         }
-        image_metadata(bytes).or_else(|| format_for_path(&viewer.path))
+        let mut cache = self.code.tools.image_info.borrow_mut();
+        if let Some((path, rev, info)) = cache.as_ref()
+            && *path == viewer.path
+            && *rev == viewer.rev
+        {
+            return *info;
+        }
+        let info = image_metadata(bytes).or_else(|| format_for_path(&viewer.path));
+        *cache = Some((viewer.path.clone(), viewer.rev, info));
+        info
     }
 
     /// One-line image description for the viewer header note.

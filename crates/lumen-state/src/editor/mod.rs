@@ -578,6 +578,8 @@ pub(crate) struct EditorToolsState {
     /// Bracket pair next to the caret, cached per (caret, text revision).
     pub(crate) bracket_cache: std::cell::Cell<Option<BracketCache>>,
     pub(crate) long_line: limits::LongLineCache,
+    /// `(path, viewer revision, facts)` of the shown image: reading them is not per-frame work.
+    pub(crate) image_info: std::cell::RefCell<Option<media::ImageInfoEntry>>,
     /// Command of the connected language server.
     pub(crate) lsp_command: Option<String>,
     /// How the connected server counts positions.
@@ -684,6 +686,7 @@ impl EditorToolsState {
             shift_click: false,
             bracket_cache: std::cell::Cell::new(None),
             long_line: limits::LongLineCache::default(),
+            image_info: std::cell::RefCell::default(),
             lsp_command: None,
             lsp_encoding: lumen_editor::lsp::PositionEncoding::default(),
             bar: None,

@@ -296,7 +296,7 @@ pub use lumen_companion::tailscale::TailscaleStatus;
 pub use lumen_dictation::detect::{DictationBackends, Recorder, RecorderKind};
 pub use lumen_editor::code_scan::{Carry, Syntax, indent_guides, indent_unit};
 pub use lumen_editor::debug::store::{BpMark, BpSpec, FunctionBp};
-pub use lumen_editor::image_info::ImageInfo;
+pub use lumen_editor::image_decode::info::ImageInfo;
 pub use lumen_editor::table::Table;
 pub use lumen_git::authorship::{AuthorFilter, LineAuthor};
 pub use lumen_git::conflict::{

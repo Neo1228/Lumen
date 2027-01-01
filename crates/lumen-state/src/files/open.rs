@@ -87,7 +87,7 @@ pub(crate) fn read_file_job(
                     "jpg" | "jpeg" | "jpe" | "gif" | "webp" | "bmp" | "ico"
                 )
             })
-        && lumen_editor::image_info::image_metadata(&bytes).is_some();
+        && lumen_editor::image_decode::info::image_metadata(&bytes).is_some();
     let is_image = is_png || is_other_image;
     let decoded = if is_image {
         None
