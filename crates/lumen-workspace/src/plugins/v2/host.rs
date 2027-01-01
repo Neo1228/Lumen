@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, VecDeque};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -227,6 +228,8 @@ pub struct HostContext {
     pub live: Arc<LiveUi>,
     pub(super) subscriptions: Mutex<BTreeSet<String>>,
     limiter: Mutex<Limiter>,
+    /// Host calls that were refused or failed.
+    failed: AtomicU64,
 }
 
 /// Everything a [`HostContext`] is built from.
@@ -268,6 +271,7 @@ impl HostContext {
             live,
             subscriptions: Mutex::new(BTreeSet::new()),
             limiter: Mutex::new(Limiter::default()),
+            failed: AtomicU64::new(0),
         }
     }
 
@@ -311,6 +315,23 @@ impl HostContext {
 
     /// Check scope and run one host API call.
     pub fn dispatch(&self, method: &str, params: &Value) -> HostResult {
+        let result = self.checked(method, params);
+        if result.is_err() {
+            self.note_failed();
+        }
+        result
+    }
+
+    /// Count a host call that failed, before the plugin hears of it.
+    pub(super) fn note_failed(&self) {
+        self.failed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub(super) fn failed_calls(&self) -> u64 {
+        self.failed.load(Ordering::SeqCst)
+    }
+
+    fn checked(&self, method: &str, params: &Value) -> HostResult {
         if method == "plugin.request" {
             return self.gated(method, None, (1, 10), params);
         }

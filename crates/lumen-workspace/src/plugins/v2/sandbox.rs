@@ -102,18 +102,14 @@ fn probe() -> SandboxStatus {
         }
     } else if cfg!(target_os = "linux") {
         if let Some(bwrap) = lumen_common::sandbox::bwrap().map(PathBuf::from)
-            && runs_ok(
-                &bwrap,
-                &[
-                    "--ro-bind",
-                    "/",
-                    "/",
-                    "--unshare-net",
-                    "--dev",
-                    "/dev",
-                    "/usr/bin/true",
-                ],
-            )
+            && {
+                // With the arguments of a plugin: a container may forbid some of them. `/bin/sh`
+                // is on every system, `/usr/bin/true` is not on NixOS.
+                let shell = Path::new("/bin/sh");
+                let args = bwrap_args(&SandboxPlan::default(), shell, Path::exists);
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                runs_ok(&bwrap, &[&args[..], &["/bin/sh", "-c", ":"]].concat())
+            }
         {
             return SandboxStatus::of(Mechanism::Bwrap);
         }
@@ -261,6 +257,9 @@ pub fn bwrap_args(
         "/lib64",
         "/etc/ssl",
         "/etc/ld.so.cache",
+        // Where NixOS keeps its programs, and the names they have on PATH.
+        "/nix/store",
+        "/run/current-system",
     ] {
         if exists(Path::new(system)) {
             args.extend(["--ro-bind".into(), system.into(), system.into()]);
@@ -450,6 +449,8 @@ mod tests {
         assert!(joined.contains("--bind /p/data /p/data"));
         assert!(!joined.contains("--ro-bind /p/data"));
         assert_eq!(args.last().map(String::as_str), Some("--"));
+        assert!(joined.contains("--ro-bind /nix/store /nix/store"));
+        assert!(joined.contains("--ro-bind /run/current-system /run/current-system"));
         let named = bwrap_args(&plan, Path::new("python3"), |_| true).join(" ");
         assert!(!named.contains("python3"), "{named}");
     }

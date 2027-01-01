@@ -20,10 +20,26 @@ pub struct PluginV2 {
     pub consent: ConsentState,
     /// Which of its files are programs, as a hash.
     pub programs: String,
+    /// How far the system confined plugins when the user allowed this one; `None` when that was
+    /// not kept.
+    pub sandbox: Option<String>,
     pub provenance: Option<Provenance>,
 }
 
 impl PluginV2 {
+    /// What the person has to know when `now`, the level of the sandbox, is below the one the
+    /// plugin was allowed with.
+    pub(crate) fn weaker_sandbox(&self, now: &str) -> Option<String> {
+        let rank = |level: &str| ["none", "partial", "full"].iter().position(|l| *l == level);
+        let allowed = self.sandbox.as_deref()?;
+        (rank(now)? < rank(allowed)?).then(|| {
+            format!(
+                "it was allowed with the level \"{allowed}\" and runs with \"{now}\". {}",
+                super::sandbox::detect().summary
+            )
+        })
+    }
+
     pub fn id(&self) -> &str {
         &self.manifest.id
     }

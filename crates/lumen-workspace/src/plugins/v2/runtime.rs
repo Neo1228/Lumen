@@ -25,6 +25,8 @@ type SpecHook = Box<dyn Fn(SpawnSpec) -> SpawnSpec>;
 
 #[cfg(test)]
 thread_local! {
+    /// The level of the sandbox as the next start finds it.
+    pub(crate) static TEST_LEVEL: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     /// Lets a test replace the program a plugin starts (the test binary acting as a fake plugin).
     pub(crate) static TEST_SPEC: std::cell::RefCell<Option<SpecHook>> = std::cell::RefCell::new(None);
 }
@@ -88,6 +90,15 @@ impl std::fmt::Debug for PluginRuntime {
             .field("data_dir", &self.data_dir)
             .finish_non_exhaustive()
     }
+}
+
+/// How far the system confines plugins.
+fn level_now() -> &'static str {
+    #[cfg(test)]
+    if let Some(level) = TEST_LEVEL.get() {
+        return level;
+    }
+    super::sandbox::detect().level
 }
 
 fn sync_key(content_hash: &str, granted: &[Capability], workspace: Option<&Path>) -> String {
@@ -313,6 +324,9 @@ impl PluginRuntime {
                 slot.process = Some(Arc::new(process));
                 slot.state = RunState::Running;
                 slot.last_error = None;
+                if let Some(reason) = slot.plugin.weaker_sandbox(level_now()) {
+                    crate::hook_gate::note_weaker_sandbox(&slot.data_dir, slot.plugin.id(), reason);
+                }
                 true
             }
             Err(NotStarted { why: err, fault }) => {
@@ -430,7 +444,7 @@ impl PluginRuntime {
     ) -> Result<Answered, NoAnswer> {
         let until = Instant::now() + limit;
         let left = || until.saturating_duration_since(Instant::now());
-        let process = {
+        let (process, ctx) = {
             let mut slots = self.slots();
             let slot = slots.get_mut(id).ok_or_else(|| NoAnswer {
                 why: "it is not the plugin you allowed to judge tool calls".to_owned(),
@@ -441,7 +455,7 @@ impl PluginRuntime {
             }
             let runs = Self::ensure_running_unless(slot, left(), cancel);
             match slot.process.clone() {
-                Some(process) if runs => process,
+                Some(process) if runs => (process, Arc::clone(&slot.ctx)),
                 _ => {
                     let why = slot.last_error.clone();
                     return Err(NoAnswer {
@@ -452,14 +466,19 @@ impl PluginRuntime {
             }
         };
         let params = json!({"event": event, "payload": payload});
+        let failed = ctx.failed_calls();
         let answer = process.request_unless("hook", &params, left(), cancel);
         // It may have read its files only now.
         if let Some(slot) = self.slots().get_mut(id) {
             Self::check_copy(slot)?;
         }
+        let answered = |value| Answered {
+            value,
+            host_failed: ctx.failed_calls() != failed,
+        };
         match answer {
-            Ok(value) => Ok(Ok(value)),
-            Err((Silence::Answered, err)) => Ok(Err(err.message)),
+            Ok(value) => Ok(answered(Ok(value))),
+            Err((Silence::Answered, err)) => Ok(answered(Err(err.message))),
             Err((silence, err)) => {
                 let fault = process.fault(silence);
                 if whole && left().is_zero() {

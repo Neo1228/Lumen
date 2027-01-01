@@ -180,6 +180,6 @@ fn a_plugin_that_is_not_registered_counts_as_changed() {
         (std::time::Duration::from_secs(1), true),
         &std::sync::atomic::AtomicBool::new(false),
     );
-    let fault = asked.map_err(|none| none.fault);
-    assert_eq!(fault, Err(super::fault::Fault::Changed));
+    let fault = asked.err().map(|none| none.fault);
+    assert_eq!(fault, Some(super::fault::Fault::Changed));
 }

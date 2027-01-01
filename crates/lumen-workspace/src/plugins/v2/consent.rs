@@ -30,6 +30,8 @@ pub struct Record {
     pub fingerprint: String,
     /// Which files were programs; `None` in a record from before that was kept.
     pub programs: Option<String>,
+    /// The level of the sandbox then; `None` in a record from before that was kept.
+    pub sandbox: Option<String>,
     pub granted: Vec<String>,
     /// The user let the plugin judge tool calls (`stops_tool_calls` in the file).
     pub judge: Option<Judge>,
@@ -131,6 +133,7 @@ fn record_from(entry: &Map<String, Value>) -> Option<Record> {
         content_hash: text("content_hash")?,
         fingerprint: text("fingerprint")?,
         programs: text("programs"),
+        sandbox: text("sandbox"),
         granted: granted
             .iter()
             .filter_map(|item| item.as_str().map(str::to_owned))
@@ -244,6 +247,9 @@ fn save(data_dir: &Path, records: &Records, sound: bool) -> Result<(), String> {
         if let Some(programs) = &record.programs {
             entry["programs"] = json!(programs);
         }
+        if let Some(sandbox) = &record.sandbox {
+            entry["sandbox"] = json!(sandbox);
+        }
         if let Some(judge) = &record.judge {
             entry["stops_tool_calls"] = json!({"on_error": judge.on_error.name()});
         }
@@ -293,7 +299,14 @@ pub fn grant_plugin(data_dir: &Path, plugin: &Plugin) -> Result<(), String> {
     };
     let record = record_for(&v2.manifest, &plugin.manifest_hash, None);
     let programs = Some(v2.programs.clone());
-    store(data_dir, plugin.key(), Record { programs, ..record })
+    let sandbox = (v2.manifest.profile == Profile::Command)
+        .then(|| super::sandbox::detect().level.to_owned());
+    let record = Record {
+        programs,
+        sandbox,
+        ..record
+    };
+    store(data_dir, plugin.key(), record)
 }
 
 /// The grant for `manifest` at `content_hash`. `granted` lists the capabilities (canonical form)
@@ -315,6 +328,7 @@ fn record_for(manifest: &ManifestV2, content_hash: &str, granted: Option<&[Strin
         content_hash: content_hash.to_owned(),
         fingerprint: fingerprint(&manifest.capabilities),
         programs: None,
+        sandbox: None,
         granted: chosen,
         judge: manifest.judges_calls().map(|on_error| Judge { on_error }),
         at: SystemTime::now()

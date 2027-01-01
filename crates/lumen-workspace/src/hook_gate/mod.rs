@@ -37,8 +37,8 @@ mod store;
 mod tests;
 
 pub use checkout::main_checkout;
-pub(crate) use notices::note;
 pub use notices::{Cause, Unanswered, show_notices_here, take_left, take_unanswered};
+pub(crate) use notices::{note, note_weaker_sandbox};
 use parse::Gate;
 pub(crate) use parse::declares_gates;
 pub use parse::unsandboxed;

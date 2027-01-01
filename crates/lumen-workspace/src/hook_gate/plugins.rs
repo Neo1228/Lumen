@@ -267,7 +267,7 @@ impl PluginGate {
             .ask_hook(&self.key.id, PRE_TOOL_EVENT, payload, time, cancel);
         let none = match said {
             Ok(answered) => {
-                return match answered.and_then(|value| answer(&value)) {
+                return match answered.value.and_then(|value| answer(&value)) {
                     Ok(Answer::Refuse(reason)) => {
                         Ok(Answer::Refuse(match clean(&reason).as_str() {
                             "" => "no reason given".to_owned(),
@@ -275,6 +275,11 @@ impl PluginGate {
                         }))
                     }
                     Ok(pass) => Ok(pass),
+                    Err(why) if answered.host_failed => {
+                        let why = clean(&why);
+                        let why = format!("{why}, after Lumen had refused or failed a host call");
+                        Err((Cause::HostCall, why))
+                    }
                     Err(why) => Err(self.bad_answer(&lazy.plugin, clean(&why))),
                 };
             }
@@ -294,6 +299,7 @@ impl PluginGate {
                 let why = format!("{why}; split the call into smaller ones");
                 (Cause::TooLarge, why)
             }
+            Fault::Garbled => (Cause::Garbled, why),
             Fault::Unknown => (Cause::Unclear, why),
             Fault::Late if !first => split(),
             // It did not have all of its time.

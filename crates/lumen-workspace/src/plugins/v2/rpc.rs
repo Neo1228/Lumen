@@ -6,6 +6,8 @@
 
 use serde_json::{Value, json};
 
+/// The code of a line that is not valid JSON.
+pub(super) const PARSE_ERROR: i64 = -32700;
 pub const MAX_LINE_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,7 +42,7 @@ pub fn parse_line(line: &str) -> Result<Incoming, RpcError> {
         data: None,
     };
     let value: Value = serde_json::from_str(line).map_err(|err| RpcError {
-        code: -32700,
+        code: PARSE_ERROR,
         message: format!("parse error: {err}"),
         data: None,
     })?;

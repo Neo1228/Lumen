@@ -37,6 +37,7 @@ fn scene_plugin(manifest: &Value, consented: bool, installed: bool) -> Plugin {
         dir: PathBuf::from("/plugins").join(&id),
         format: Format::Json,
         programs: String::new(),
+        sandbox: None,
         consent,
         provenance,
     };
