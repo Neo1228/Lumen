@@ -6,7 +6,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
+
+use lumen_common::proc::{CaptureLimits, WaitOutcome, git_in, run_git_bounded};
+
+/// Most of a status listing that is read, and how long its pipes are drained after git ends.
+const STATUS_LIMIT: usize = 16 * 1024 * 1024;
+const PIPE_GRACE: Duration = Duration::from_secs(1);
 
 /// The decoration mark a row shows, in Git's one-letter vocabulary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -84,38 +91,53 @@ impl GitRead {
 /// read: the tree simply shows no decorations.
 pub fn read_git_status(cwd: &Path, timeout: Duration) -> GitRead {
     // A folder outside every repository is asked again whenever one of its files changes.
-    if !under_git(cwd) {
-        return GitRead::default();
-    }
-    let top = git_text(cwd, lumen_core::git::REV_PARSE_TOPLEVEL, timeout);
-    let Ok(top) = top else {
+    let Some(top) = repository_top(cwd) else {
         return GitRead::default();
     };
-    let top = PathBuf::from(top.trim());
-    let args = [
+    let mut args = lumen_core::git::SAFE_FLAGS.to_vec();
+    args.extend([
         "status",
         "--porcelain=v1",
         "-z",
         "--ignored=matching",
         "--untracked-files=all",
-    ];
-    let Ok(status) = git_text(cwd, &args, timeout) else {
+    ]);
+    let Ok(status) = git_output(cwd, &args, timeout) else {
         return GitRead::default();
     };
     parse_porcelain_v1_z(&status, relative_prefix(cwd, &top).as_deref())
 }
 
-/// Whether a repository can hold `cwd`: a `.git` (a folder, or the file of a worktree or
-/// submodule) in it or above it, as far up as git looks. Without one git finds none either, so
-/// neither a shell nor git has to start to learn that.
-fn under_git(cwd: &Path) -> bool {
-    lumen_common::paths::canonicalize(cwd).is_ok_and(|real| {
-        real.ancestors()
-            .enumerate()
-            // Git always looks in the folder it starts in.
-            .take_while(|(above, folder)| *above == 0 || lumen_common::host::git_looks_in(folder))
-            .any(|(_, folder)| folder.join(".git").exists())
-    })
+/// The top of the repository that holds `cwd`: the closest folder, as far up as git looks, with
+/// a `.git` (a folder, or the file of a worktree or submodule). Found here, so that neither a
+/// shell nor git has to start to learn it.
+fn repository_top(cwd: &Path) -> Option<PathBuf> {
+    let real = lumen_common::paths::canonicalize(cwd).ok()?;
+    real.ancestors()
+        .enumerate()
+        // Git always looks in the folder it starts in.
+        .take_while(|(above, folder)| *above == 0 || lumen_common::host::git_looks_in(folder))
+        .find(|(_, folder)| folder.join(".git").exists())
+        .map(|(_, folder)| folder.to_path_buf())
+}
+
+/// Run git in `cwd` with no shell around it: its standard output when it ran to a clean end.
+fn git_output(cwd: &Path, args: &[&str], timeout: Duration) -> Result<String, GitStatusError> {
+    let limits = CaptureLimits {
+        timeout,
+        max_bytes: STATUS_LIMIT,
+        grace: PIPE_GRACE,
+        timeout_grace: PIPE_GRACE,
+    };
+    let mut command = git_in(cwd, args);
+    let done = run_git_bounded(&mut command, Stdio::null(), limits, || false)
+        .map_err(|err| GitStatusError::Shell(err.to_string()))?;
+    if matches!(done.outcome, WaitOutcome::Exited(status) if status.success()) {
+        return Ok(String::from_utf8_lossy(&done.stdout).into_owned());
+    }
+    Err(GitStatusError::Status(
+        String::from_utf8_lossy(&done.stderr).into_owned(),
+    ))
 }
 
 /// The workspace path under the repository root, with a trailing `/`, or `None` at the root.
@@ -148,20 +170,6 @@ impl std::fmt::Display for GitStatusError {
 }
 
 impl std::error::Error for GitStatusError {}
-
-fn git_text(cwd: &Path, args: &[&str], timeout: Duration) -> Result<String, GitStatusError> {
-    let line = crate::scm::git_line(cwd, args);
-    let (code, stdout, stderr) = lumen_common::proc::run_posix_bounded(cwd, &line, timeout)
-        .map_err(GitStatusError::Shell)?;
-    if code == Some(0) {
-        return Ok(stdout);
-    }
-    Err(GitStatusError::Status(if stderr.trim().is_empty() {
-        stdout
-    } else {
-        stderr
-    }))
-}
 
 /// Parse `git status --porcelain=v1 -z --ignored=matching` output. `prefix` is the workspace
 /// folder under the repository root (`None` at the root); paths outside it are dropped and the
@@ -284,18 +292,45 @@ mod tests {
             std::fs::create_dir_all(&folder).expect("writable");
             folder
         };
-        assert!(!under_git(&make("plain/deep")));
-        assert!(!under_git(&dir.join("missing")));
+        assert!(repository_top(&make("plain/deep")).is_none());
+        assert!(repository_top(&dir.join("missing")).is_none());
         make("repo/.git");
-        assert!(under_git(&make("repo")));
-        assert!(under_git(&make("repo/src/deep")));
+        assert!(repository_top(&make("repo")).is_some());
+        assert!(repository_top(&make("repo/src/deep")).is_some());
         // A worktree or a submodule has a file of that name.
         std::fs::write(make("tree").join(".git"), "gitdir: elsewhere\n").expect("writable");
-        assert!(under_git(&make("tree/src")));
+        assert!(repository_top(&make("tree/src")).is_some());
         assert_eq!(
             read_git_status(&dir.join("plain"), Duration::from_secs(30)),
             GitRead::default()
         );
+    }
+
+    #[test]
+    fn a_tree_status_read_starts_git_and_no_shell() {
+        // In a process of its own, where the count is that of this test alone.
+        if lumen_common::testutil::rerun_with_env(
+            module_path!(),
+            "a_tree_status_read_starts_git_and_no_shell",
+            &[],
+        ) {
+            return;
+        }
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-git", "one-call");
+        let sub = dir.join("sub dir");
+        std::fs::create_dir_all(&sub).expect("writable");
+        let init = lumen_common::proc::git_command()
+            .args(["init", "-q"])
+            .current_dir(&dir)
+            .status();
+        assert!(init.is_ok_and(|status| status.success()));
+        std::fs::write(sub.join("new.txt"), "one\n").expect("writable");
+        let before = lumen_common::proc::login_env::commands_made_for_tests();
+        let read = read_git_status(&sub, Duration::from_secs(60));
+        let started = lumen_common::proc::login_env::commands_made_for_tests() - before;
+        assert_eq!(read.mark("new.txt"), Some(GitMark::Untracked));
+        // The guard's read of the repository's settings, and `git status`.
+        assert_eq!(started, 2);
     }
 
     #[test]
