@@ -142,10 +142,10 @@ const REFUSED: [&str; 7] = [
 /// How far apart a path and the reason stand in one message.
 const NEAR: usize = 600;
 
-/// The path in `workspace` that a program says it could not write, in something it printed or
-/// sent, and whether it wanted a folder there. `None` when it says no such thing.
+/// The paths in `workspace` that a program says it could not write, in something it printed or
+/// sent, in the order it says so.
 #[must_use]
-pub fn refused_write(said: &str, workspace: &Path) -> Option<RefusedWrite> {
+pub fn refused_writes(said: &str, workspace: &Path) -> Vec<RefusedWrite> {
     let lower = said.to_lowercase();
     // Lower case can change the length of a text; then the places do not fit.
     let lower = if lower.len() == said.len() {
@@ -153,35 +153,62 @@ pub fn refused_write(said: &str, workspace: &Path) -> Option<RefusedWrite> {
     } else {
         said.to_owned()
     };
-    let reason = REFUSED.iter().filter_map(|words| lower.find(words)).min()?;
     let real = crate::paths::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
-    let path = [workspace, real.as_path()].into_iter().find_map(|root| {
-        let root = root.to_str()?;
-        let before = said.get(..reason)?.rfind(root);
-        let after = || Some(reason + said.get(reason..)?.find(root)?);
-        let at = before.or_else(after)?;
-        (at.abs_diff(reason) <= NEAR).then(|| path_at(said, at, root.len()))?
-    })?;
-    let below = path
-        .strip_prefix(workspace)
-        .or_else(|_| path.strip_prefix(&real))
-        .ok()
-        .filter(|below| !below.as_os_str().is_empty())?;
-    let folder = [
-        "mkdir",
-        "create director",
-        "creating director",
-        "create dir",
-    ]
-    .iter()
-    .any(|words| lower.contains(words));
-    Some(RefusedWrite {
-        path: real.join(below),
-        folder,
-    })
+    let mut reasons: Vec<usize> = REFUSED
+        .iter()
+        .flat_map(|words| lower.match_indices(words).map(|(at, _)| at))
+        .collect();
+    reasons.sort_unstable();
+    let mut found: Vec<RefusedWrite> = Vec::new();
+    for reason in reasons {
+        let roots = [workspace, real.as_path()];
+        let path = roots
+            .iter()
+            .find_map(|root| path_near(said, reason, root.to_str()?));
+        let below = path.as_ref().and_then(|path| {
+            let below = roots.iter().find_map(|root| path.strip_prefix(root).ok())?;
+            (!below.as_os_str().is_empty()).then_some(below)
+        });
+        let Some(below) = below else {
+            continue;
+        };
+        let path = real.join(below);
+        if found.iter().any(|known| known.path == path) {
+            continue;
+        }
+        let folder = ["mkdir", "create dir", "creating dir"]
+            .iter()
+            .any(|words| line_at(&lower, reason).contains(words));
+        found.push(RefusedWrite { path, folder });
+    }
+    found
 }
 
-/// What [`refused_write`] found.
+/// The path below `root` that belongs to the reason at `reason`: in the same line before it or
+/// behind it, else the last one before, else the next one behind.
+fn path_near(said: &str, reason: usize, root: &str) -> Option<PathBuf> {
+    let line = line_start(said, reason);
+    let end = line + line_at(said, reason).len();
+    let before = |from: usize| Some(from + said.get(from..reason)?.rfind(root)?);
+    let behind = |to: usize| Some(reason + said.get(reason..to)?.find(root)?);
+    let at = before(line)
+        .or_else(|| behind(end))
+        .or_else(|| before(0))
+        .or_else(|| behind(said.len()))?;
+    (at.abs_diff(reason) <= NEAR).then(|| path_at(said, at, root.len()))?
+}
+
+fn line_start(text: &str, at: usize) -> usize {
+    let before = text.get(..at).unwrap_or_default();
+    before.rfind('\n').map_or(0, |newline| newline + 1)
+}
+
+fn line_at(text: &str, at: usize) -> &str {
+    let rest = text.get(line_start(text, at)..).unwrap_or_default();
+    rest.lines().next().unwrap_or_default()
+}
+
+/// What [`refused_writes`] found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefusedWrite {
     pub path: PathBuf,
@@ -208,7 +235,7 @@ fn path_at(said: &str, at: usize, root: usize) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, reason = "test assertions")]
+    #![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
 
     use super::*;
     use crate::testutil::TestDir;
@@ -243,7 +270,10 @@ mod tests {
                 false,
             ),
         ] {
-            let found = refused_write(said, ws).expect(said);
+            let all = refused_writes(said, ws);
+            let [found] = all.as_slice() else {
+                panic!("{said}: {all:?}");
+            };
             assert_eq!(found.path, ws.join(path), "{said}");
             assert_eq!(found.folder, folder, "{said}");
         }
@@ -253,8 +283,27 @@ mod tests {
             "read-only file system",
             "/w/my app: read-only file system",
         ] {
-            assert_eq!(refused_write(said, ws), None, "{said}");
+            assert_eq!(refused_writes(said, ws), [], "{said}");
         }
+    }
+
+    /// What a server prints in one go is read whole.
+    #[test]
+    fn every_refusal_in_a_text_is_found() {
+        let said = "sh: 1: cannot create /w/.envrc: Read-only file system\n\
+                    sh: 1: cannot create /w/made.lock: Read-only file system\n\
+                    OSError: [Errno 30] Read-only file system: '/w/a'\n\
+                    OSError: [Errno 30] Read-only file system: '/w/b'\n\
+                    EROFS: read-only file system, mkdir '/w/c'\n\
+                    failed to write `/w/d`\n\nCaused by:\n  Operation not permitted\n";
+        let found = refused_writes(said, Path::new("/w"));
+        let paths: Vec<_> = found.iter().filter_map(|one| one.path.to_str()).collect();
+        assert_eq!(
+            paths,
+            ["/w/.envrc", "/w/made.lock", "/w/a", "/w/b", "/w/c", "/w/d"]
+        );
+        let folders: Vec<bool> = found.iter().map(|one| one.folder).collect();
+        assert_eq!(folders, [false, false, false, false, true, false]);
     }
 
     #[test]

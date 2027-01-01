@@ -41,7 +41,7 @@ use std::sync::LazyLock;
 pub use holds::Hold;
 pub use linux::{bwrap, bwrap_args};
 pub use macos::{profile, sbpl_quote};
-pub use outputs::{RefusedWrite, make_allowed, may_open, refused_write};
+pub use outputs::{RefusedWrite, make_allowed, may_open, refused_writes};
 pub use policy::Policy;
 pub use proxy::Proxy;
 pub use settings::{

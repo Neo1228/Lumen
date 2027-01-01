@@ -3,6 +3,7 @@
 //! can write all of them. Each is asked about once with its path, and again when it changes;
 //! until then it does not start, and a line above the editor says so.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use lumen_common::sandbox::{Level, RefusedWrite, Tools, load_level, make_allowed, may_open};
@@ -45,6 +46,8 @@ pub(crate) struct ToolTrust {
     dismissed: Vec<PendingTool>,
     /// Writes the person was asked about in this session, whatever the answer.
     writes: Vec<PathBuf>,
+    /// More of them, to ask about when the question on screen is answered.
+    waiting: VecDeque<(RefusedWrite, LspPlan)>,
 }
 
 impl State {
@@ -70,7 +73,13 @@ impl State {
         let quiet = matches!(then, ToolThen::Serve(..))
             && self.code.tools.trust.dismissed.contains(&pending);
         if !quiet {
-            self.code.tools.trust.ask = Some(ToolAsk::Start { pending, then });
+            let trust = &mut self.code.tools.trust;
+            if let Some(ToolAsk::Write { refused, plan }) = trust.ask.take() {
+                // It is asked about again after this one.
+                trust.writes.retain(|path| *path != refused.path);
+                trust.waiting.push_front((refused, plan));
+            }
+            trust.ask = Some(ToolAsk::Start { pending, then });
             self.status = StatusMessage::info(text.clone());
         }
         self.code.tools.lsp_note = Some(text);
@@ -133,14 +142,28 @@ impl State {
 
     /// The sandbox refused the server of `plan` a write in the project: ask about it once.
     pub(crate) fn tool_was_refused(&mut self, refused: RefusedWrite, plan: LspPlan) {
-        let trust = &self.code.tools.trust;
-        if trust.ask.is_some() || trust.writes.contains(&refused.path) {
+        let real = lumen_common::paths::canonicalize(&self.ws.cwd);
+        let Some(real) = real.ok().filter(|real| refused.path.starts_with(real)) else {
+            // The project was changed since.
+            return;
+        };
+        let trust = &mut self.code.tools.trust;
+        if trust.writes.contains(&refused.path) {
             return;
         }
-        self.code.tools.trust.writes.push(refused.path.clone());
+        if trust.ask.is_some() {
+            let known = trust
+                .waiting
+                .iter()
+                .any(|(one, _)| one.path == refused.path);
+            if !known {
+                trust.waiting.push_back((refused, plan));
+            }
+            return;
+        }
+        trust.writes.push(refused.path.clone());
         let text = self.write_text(&refused, &plan);
-        let real = lumen_common::paths::canonicalize(&self.ws.cwd);
-        if !real.is_ok_and(|real| may_open(&real, &refused.path)) {
+        if !may_open(&real, &refused.path) {
             // What starts programs later stays closed, whoever asks.
             self.code.tools.lsp_note = Some(text);
             return;
@@ -149,8 +172,22 @@ impl State {
         self.code.tools.trust.ask = Some(ToolAsk::Write { refused, plan });
     }
 
+    /// Ask about the next write that waits for it.
+    fn ask_about_next_write(&mut self) {
+        while self.code.tools.trust.ask.is_none()
+            && let Some((refused, plan)) = self.code.tools.trust.waiting.pop_front()
+        {
+            self.tool_was_refused(refused, plan);
+        }
+    }
+
     /// Allow what was asked about, exactly as it was shown, and go on.
     pub fn tool_allow(&mut self) {
+        self.allow_asked();
+        self.ask_about_next_write();
+    }
+
+    fn allow_asked(&mut self) {
         let Some(ask) = self.code.tools.trust.ask.take() else {
             return;
         };
@@ -195,6 +232,7 @@ impl State {
         if let Some(ToolAsk::Start { pending, .. }) = self.code.tools.trust.ask.take() {
             self.code.tools.trust.dismissed.push(pending);
         }
+        self.ask_about_next_write();
     }
 
     /// The question about a language server of the project, for a picture of it.

@@ -148,6 +148,7 @@ fn a_language_server_runs_in_the_sandbox_when_it_is_on() {
     );
     let script = format!(
         "touch '{}'; echo x > '{root}/.envrc'; echo x > '{root}/made.lock'; \
+         echo x > '{root}/more.lock'; \
          exec python3 '{stub}' \"$TMPDIR/log\"",
         marker.display(),
         root = root.display(),
@@ -175,11 +176,18 @@ fn a_language_server_runs_in_the_sandbox_when_it_is_on() {
     assert!(question.contains("made.lock"), "{question}");
     assert!(!root.join("made.lock").exists() && !root.join(".envrc").exists());
 
+    // The second file is asked about after the first, though the server said both at once.
+    state.tool_allow();
+    assert!(wait_until(|| {
+        state.tick();
+        let question = state.tool_question();
+        question.is_some_and(|text| text.contains("more.lock"))
+    }));
     state.tool_allow();
     assert!(
         wait_until(|| {
             state.tick();
-            let text = fs::read_to_string(root.join("made.lock"));
+            let text = fs::read_to_string(root.join("more.lock"));
             ready(&state) && text.is_ok_and(|text| text == "x\n")
         }),
         "{}",
@@ -190,4 +198,52 @@ fn a_language_server_runs_in_the_sandbox_when_it_is_on() {
     assert!(!root.join(".envrc").exists(), "this stays closed");
     assert!(!marker.exists(), "the server wrote Lumen's own folder");
     drop(dir);
+}
+
+/// Several questions wait for each other; none is lost, none is asked twice, and what belongs to
+/// another project is not asked about here.
+#[test]
+fn questions_about_writes_wait_their_turn() {
+    let (mut state, _dir) = fresh_state("tool-queue");
+    let root = lumen_core::paths::canonicalize(&state.ws.cwd).expect("workspace");
+    let elsewhere = lumen_core::paths::canonicalize(&state.host.data_dir).expect("data");
+    let plan = || lsp::LspPlan {
+        binary: PathBuf::from("/bin/sh"),
+        args: Vec::new(),
+        language: "rust".into(),
+        label: "sh".into(),
+    };
+    let refuse = |state: &mut State, path: PathBuf| {
+        let refused = sandbox::RefusedWrite {
+            path,
+            folder: false,
+        };
+        state.tool_was_refused(refused, plan());
+    };
+    let asks = |state: &State, name: &str| {
+        let question = state.tool_question();
+        question.is_some_and(|text| text.contains(name))
+    };
+    refuse(&mut state, elsewhere.join("other.lock"));
+    assert_eq!(state.tool_question(), None);
+    for name in ["one.lock", "two.lock", "two.lock", ".envrc", "three.lock"] {
+        refuse(&mut state, root.join(name));
+    }
+    assert!(asks(&state, "one.lock"));
+
+    // A program that waits for trust goes first, and the write comes back after it.
+    let program = root.join("node_modules/.bin/tool");
+    plant(&program, &elsewhere.join("escaped"));
+    assert!(!state.tool_may_start(&program, tool_trust::ToolThen::Again));
+    assert!(asks(&state, "node_modules/.bin/tool"));
+    state.tool_not_now();
+    assert!(asks(&state, "one.lock"));
+
+    state.tool_not_now();
+    assert!(asks(&state, "two.lock"));
+    state.tool_not_now();
+    assert!(asks(&state, "three.lock"), "a closed file is skipped");
+    refuse(&mut state, root.join("one.lock"));
+    state.tool_not_now();
+    assert_eq!(state.tool_question(), None);
 }

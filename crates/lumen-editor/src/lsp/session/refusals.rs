@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::SyncSender;
 use std::thread::{self, JoinHandle};
 
-use lumen_common::sandbox::{RefusedWrite, refused_write};
+use lumen_common::sandbox::{RefusedWrite, refused_writes};
 use serde_json::{Value, json};
 
 /// Name of the message to the session; no server sends one like it.
@@ -54,8 +54,7 @@ pub(super) fn listen(
                 Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(_) => return,
             }
-            if let Some(refused) = refused_write(&tail, &root) {
-                tail.clear();
+            for refused in refused_writes(&tail, &root) {
                 if seen.len() < MAX_PATHS && seen.insert(refused.path.clone()) {
                     // A full inbox loses it; the server says it again when it tries again.
                     let _ = tx.try_send(note(&refused));
@@ -84,7 +83,7 @@ pub(super) fn pass_on(value: &Value, root: &Path, tx: &SyncSender<Value>) {
         }
         _ => return,
     };
-    if let Some(refused) = said.iter().find_map(|text| refused_write(text, root)) {
+    for refused in said.iter().flat_map(|text| refused_writes(text, root)) {
         let _ = tx.try_send(note(&refused));
     }
 }

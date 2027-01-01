@@ -167,7 +167,7 @@ fn cargo_checks_a_project_it_can_only_read() {
     let (ok, text) = run(&reading(&fx), &check(private));
     assert!(!ok, "{text}");
     let real = resolved(&ws);
-    let refused = refused_write(&text, &ws).expect(&text);
+    let refused = refused_writes(&text, &ws).pop().expect(&text);
     assert_eq!(refused.path, real.join("Cargo.lock"), "{text}");
 
     make_allowed(&ws, &refused).expect("made");
