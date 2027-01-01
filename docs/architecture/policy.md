@@ -18,7 +18,7 @@ A *policy decision point* (PDP) evaluates policy and renders the decision; a *po
 
 ### One permission, two inputs
 
-`Permission` (`provider/src/permission.rs`) is the one value a person chooses: Plan, Ask, Edit, Auto, Full, and Refuse, which is kept for stores that refused everything and is not offered. `mode()` gives the harness mode an agent runs in and `approval()` how the hook answers; nothing else may pair the two. `Permission::from_store` turns whatever a store holds (the value, the older mode and approval policy, both or neither) into one value, and the strictest wins. `StoredPermission` (`lumen-state/src/persist/store.rs`) reads and writes the keys through it, so no writer of a store can pass the older pair on or drop it; `lumen-cli/src/cli/entry_tests.rs` lists every way in by name. `lumen-state/src/tests/permission.rs` runs every value against every kind of agent and call through the real adapters.
+`Permission` (`provider/src/permission.rs`) is the one value a person chooses: Plan, Ask, Edit, Auto, Full, and two that are not offered, Refuse and Block, which are kept for stores that refused everything in Plan mode and outside it. `pair()` turns the value back into one mode and one approval policy. Everything that runs follows from that pair and never looks at the value: the flags of Claude Code and Codex, the MCP servers handed over, the mode of an ACP agent, the mode a remote host is sent, the roles of subagents and the hook. `permission_probe.rs` pins each of them for every pair of the older settings. `Permission::from_store` turns whatever a store holds (the value, the older mode and approval policy, both or neither) into one value, and the strictest wins. `StoredPermission` (`lumen-state/src/persist/store.rs`) reads and writes the keys through it, so no writer of a store can pass the older pair on or drop it. A state without a window opens only with a `HeadlessRun`, which says what its agents may do. `lumen-state/src/tests/permission.rs` runs every value against every kind of agent and call through the real adapters.
 
 ### Mode and "nobody to ask", decided in one place
 
@@ -42,7 +42,7 @@ Codex also uses `untrusted` under Ask first and Edit freely without either (`cod
 
 | Location | Answer |
 | --- | --- |
-| `lumen-state/src/approvals/companion.rs` (`approval_hook`) | Ask and Full show a card for what reaches them; Auto approves tool calls that are not explicit; Refuse denies them |
+| `lumen-state/src/approvals/companion.rs` (`approval_hook`) | Ask and Full show a card for what reaches them; Auto approves tool calls that are not explicit; Refuse and Block deny them |
 | `approvals.rs` (`accept_edits_hook`) | approves ordinary, fully visible, low-risk edits |
 | `provider/src/approval_rules.rs` | approves a command the user saved for this project (built-in agent, under Ask, Edit, Plan and Full) |
 | `provider/src/approval_risk.rs` | what counts as risky: no "always", no saved rule, no accept-edits |

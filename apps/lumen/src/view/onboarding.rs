@@ -506,6 +506,24 @@ fn connect_body(state: &State, width: f32) -> El {
     )
 }
 
+/// The sentence of a choice, in as many lines as it needs, and their height beyond the first.
+fn choice_words(text: &str, width: f32) -> (El, f32) {
+    // Padding, the gap and the mark of the choice leave this much.
+    let lines = wrap_to_width(
+        text,
+        FS_CAPTION,
+        width - 2.0 * SPACE_LG - SPACE_MD - 12.0,
+        false,
+    );
+    let height = 16.0 * lines.len().max(1) as f32;
+    let words = col().size(Size::Grow(1.0), Size::Fixed(height)).children(
+        lines
+            .iter()
+            .map(|line| fixed_label(line, FS_CAPTION, muted(), 16.0)),
+    );
+    (words, height - 16.0)
+}
+
 fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El {
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(BODY_STEP_H + extra))
@@ -520,7 +538,8 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                 (Permission::Edit, "onboarding.approval.edit"),
             ];
             for (value, key) in choices {
-                let (label, desc) = (tr(value.label_id()), tr(value.desc_id()));
+                let label = tr(value.label_id());
+                let (desc, extra_h) = choice_words(&tr(value.desc_id()), width);
                 let selected = state.permission() == value;
                 let hovered = state.input().hovered == Some(key);
                 let fill = if selected {
@@ -536,7 +555,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                         .build(
                             row()
                                 .pressed(selected)
-                                .size(Size::Fixed(width), Size::Fixed(44.0))
+                                .size(Size::Fixed(width), Size::Fixed(44.0 + extra_h))
                                 .border(
                                     if selected {
                                         t().ring
@@ -551,7 +570,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                 .align(Align::Center)
                                 .child(
                                     col()
-                                        .size(Size::Grow(1.0), Size::Fixed(34.0))
+                                        .size(Size::Grow(1.0), Size::Fixed(34.0 + extra_h))
                                         .justify(Justify::Center)
                                         .gap(SPACE_2XS)
                                         .child(
@@ -560,7 +579,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                                 .fit_content()
                                                 .height(Size::Fixed(16.0)),
                                         )
-                                        .child(fixed_label(&desc, FS_CAPTION, muted(), 16.0)),
+                                        .child(desc),
                                 )
                                 .child(
                                     row()
@@ -789,4 +808,25 @@ fn footer_row(state: &State, step: OnboardingStep, width: f32) -> El {
 /// `overlay_dialogs::platform`).
 pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     crate::view::overlay_dialogs::crash_overlay(state, width, height)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The three sentences are read whole in every language: the step keeps its height.
+    #[test]
+    fn the_sentences_of_the_permissions_fit_the_step() {
+        for language in lumen_i18n::Language::ALL {
+            let used: f32 = [Permission::Ask, Permission::Plan, Permission::Edit]
+                .iter()
+                .map(|value| {
+                    let text = lumen_i18n::text(language, value.desc_id());
+                    44.0 + choice_words(&text, 532.0).1
+                })
+                .sum();
+            let used = used + 2.0 * SPACE_SM;
+            assert!(used <= BODY_STEP_H, "{}: {used}", language.code());
+        }
+    }
 }

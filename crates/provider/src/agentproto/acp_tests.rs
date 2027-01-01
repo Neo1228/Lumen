@@ -678,25 +678,25 @@ fn always_covers_the_approved_command_and_no_other() {
     assert_eq!(seen[2].always_label, None, "its words do not say it all");
 }
 
-/// Only its plan mode keeps an agent that asks about nothing from changing files.
+/// As before there was one setting: a plan turn starts, and a read-only role with it, also on an
+/// agent that has no plan mode or does not take it. Its questions still come to the hook.
 #[test]
-fn a_plan_turn_needs_an_agent_that_takes_a_plan_mode() {
+fn a_plan_turn_starts_on_an_agent_without_a_plan_mode() {
     let option = json!([{"id": "level", "category": "mode", "type": "select",
         "currentValue": "normal",
         "options": [{"value": "normal"}, {"value": "plan"}]}]);
     let modes = json!({"currentModeId": "ask", "availableModes": [
         {"id": "ask", "name": "Ask"}, {"id": "plan", "name": "Plan"}]});
-    for (session, takes_it, starts) in [
-        (json!({}), true, false),
+    for (session, takes_it) in [
+        (json!({}), true),
         (
             json!({"modes": {"currentModeId": "ask", "availableModes": [{"id": "ask"}]}}),
             true,
-            false,
         ),
-        (json!({"modes": modes}), true, true),
-        (json!({"modes": modes}), false, false),
-        (json!({"configOptions": option}), true, true),
-        (json!({"configOptions": option}), false, false),
+        (json!({"modes": modes}), true),
+        (json!({"modes": modes}), false),
+        (json!({"configOptions": option}), true),
+        (json!({"configOptions": option}), false),
     ] {
         let what = format!("{session} taken: {takes_it}");
         let wire = connect(move |mut agent| {
@@ -726,17 +726,6 @@ fn a_plan_turn_needs_an_agent_that_takes_a_plan_mode() {
         });
         let (hook, _) = recording_hook(|_| ApprovalDecision::Deny);
         let req = request(HarnessMode::Plan, Some(hook));
-        let ended = run(wire, "Fake", &req, &mut |_| {});
-        match ended {
-            Ok(()) => assert!(starts, "{what}"),
-            Err(err) => {
-                assert!(!starts, "{what}: {err}");
-                let text = err.to_string();
-                assert!(
-                    text.contains("Fake has no plan mode") && text.contains("Choose Ask first"),
-                    "{text}"
-                );
-            }
-        }
+        run(wire, "Fake", &req, &mut |_| {}).unwrap_or_else(|err| panic!("{what}: {err}"));
     }
 }

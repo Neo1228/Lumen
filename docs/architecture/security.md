@@ -38,7 +38,7 @@
 
 | Value | What happens |
 | --- | --- |
-| **Plan only** (`plan`) | Reads and makes a plan. Nothing changes unless you allow it. An ACP agent without a plan mode does not start: nothing would hold it |
+| **Plan only** (`plan`) | Reads and makes a plan. Nothing changes unless you allow it. An ACP agent without a plan mode is not held to this: it runs what it does not ask about |
 | **Ask first** (`ask`, default) | Asks before edits and commands |
 | **Edit freely** (`edit`) | Edits project files without asking. Commands, deletions and secret files still ask |
 | **Run without asking** (`auto`) | Edits and commands run without asking. Rules, secrets and leaving the sandbox still ask |

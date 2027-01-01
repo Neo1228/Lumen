@@ -56,7 +56,7 @@ One setting says what agents may do without asking.
 
 | Value | What happens |
 | --- | --- |
-| **Plan only** (`plan`) | Reads and makes a plan. Nothing changes unless you allow it. An ACP agent without a plan mode does not start: nothing would hold it |
+| **Plan only** (`plan`) | Reads and makes a plan. Nothing changes unless you allow it. An ACP agent without a plan mode is not held to this: it runs what it does not ask about |
 | **Ask first** (`ask`, default) | Asks before edits and commands |
 | **Edit freely** (`edit`) | Edits project files without asking. Commands, deletions and secret files still ask |
 | **Run without asking** (`auto`) | Edits and commands run without asking. Rules, secrets and leaving the sandbox still ask |
@@ -64,7 +64,7 @@ One setting says what agents may do without asking.
 
 Change it with the control beside the message box, `/permission <plan|ask|edit|auto|full>`, **Settings → Agents → Permission**, or `Tab`, which steps through the first three values only. 
 
-Earlier releases had two settings, a mode and an approval policy. A stored pair becomes the one value that allows no more than the pair did. A pair that refused everything ("Block"), in Plan mode too, becomes **Refuse without asking** (`/permission refuse`), which is shown only while it is in force. `/mode` and `/approvals <auto|ask|deny>` still work and say what replaces them.
+Earlier releases had two settings, a mode and an approval policy. A stored pair becomes the one value that allows no more than the pair did. A pair that refused everything ("Block"), in Plan mode too, becomes **Refuse without asking** (`/permission refuse` in Plan mode, `/permission block` outside it), which is shown only while it is in force. `/mode` and `/approvals <auto|ask|deny>` still work and say what replaces them.
 
 ## Select a workspace
 

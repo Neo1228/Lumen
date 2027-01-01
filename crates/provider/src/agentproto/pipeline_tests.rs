@@ -736,7 +736,7 @@ fn codex_in_full_access_is_screened_and_sent_back_by_the_stop_check() {
 #[test]
 fn a_screened_codex_command_is_not_offered_for_the_session() {
     let fixture = Fixture::new("lumen-codex-always");
-    fixture.hooks(r#"{"pre_tool":[{"command":"true"}]}"#);
+    fixture.hooks(r#"{"on_pre_tool_use":["true"]}"#);
     let wire = connect(move |mut agent| {
         codex_start(&mut agent);
         let command = call(

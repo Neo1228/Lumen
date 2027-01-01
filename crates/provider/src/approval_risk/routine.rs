@@ -199,7 +199,7 @@ fn program(name: &str, args: &[&str]) -> bool {
     match (name, args) {
         ("echo" | "printf" | "true" | "false" | "test", _) => true,
         ("pwd" | "whoami", []) => true,
-        ("cd", [folder]) | ("type" | "where", [folder]) => !is_option(folder),
+        ("cd" | "type" | "where", [folder]) => !is_option(folder),
         // `/o` and its longer spellings name the file to write on Windows.
         ("sort", _)
             if args

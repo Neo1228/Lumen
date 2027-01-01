@@ -339,13 +339,14 @@ fn a_spawned_agent_follows_the_saved_command_rules() {
 #[test]
 fn a_rule_for_a_path_in_the_project_is_offered_and_kept() {
     let (mut state, _dir) = fresh_state("rule-in-project");
-    let workspace = TestDir::with_prefix("lumen-rule", "ws");
-    let cwd = std::path::PathBuf::from("/work/app");
-    state.ws.cwd = lumen_common::paths::canonicalize(&workspace).unwrap();
+    // A folder that exists and is no temporary one, where every path counts as harmless.
+    let cwd = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let inside = format!("cp a {}/b", cwd.display());
+    state.ws.cwd = cwd.to_path_buf();
     let ask = |state: &mut State, command: &str| {
         let hook = state.approval_hook(MAIN_TURN_OWNER);
         let hook = state
-            .with_saved_rules(hook, "lumen-native", &cwd)
+            .with_saved_rules(hook, "opengateway", cwd)
             .expect("hook");
         let detail = format!("run_command {command}");
         let turn = std::thread::spawn(move || {
@@ -363,12 +364,8 @@ fn a_rule_for_a_path_in_the_project_is_offered_and_kept() {
         turn.join().expect("the answer");
         offered
     };
-    assert_eq!(ask(&mut state, "cp a /work/app/b"), Some(true));
-    assert_eq!(
-        ask(&mut state, "cp a /work/app/b"),
-        None,
-        "the rule answers"
-    );
+    assert_eq!(ask(&mut state, &inside), Some(true));
+    assert_eq!(ask(&mut state, &inside), None, "the rule answers");
     for _ in 0..2 {
         assert_eq!(ask(&mut state, "cp a /work/other/b"), Some(false));
     }
