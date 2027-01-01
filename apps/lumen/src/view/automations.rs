@@ -106,7 +106,7 @@ fn checkable_button(state: &State, label: &str, key: &str, active: bool, width: 
         .font(FS_SMALL)
         .radius(RADIUS_SM);
     if active {
-        spec = spec.fill(t().accent).ink(fg_text());
+        spec = spec.fill(t().selected).ink(fg_text());
     }
     Button::new(spec).build(state)
 }

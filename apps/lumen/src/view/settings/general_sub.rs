@@ -175,7 +175,7 @@ pub(super) fn icon_only_button(
             .size(ICON_BUTTON)
             .icon_size(ICON_MD)
             .ink(if hovered && danger {
-                t().destructive
+                t().danger
             } else if hovered {
                 fg_text()
             } else {

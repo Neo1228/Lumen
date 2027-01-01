@@ -81,7 +81,7 @@ pub(crate) fn set_custom_theme(theme: Option<&crate::state::ThemeFile>) {
         } else {
             ThemeTokens::light()
         };
-        for (key, value) in &theme.colors {
+        for (key, value) in theme_keys(theme) {
             let Some(color) = parse_theme_color(value) else {
                 continue;
             };
@@ -94,91 +94,41 @@ pub(crate) fn set_custom_theme(theme: Option<&crate::state::ThemeFile>) {
 
 fn apply_token(tokens: &mut ThemeTokens, key: &str, color: Color) {
     match key {
-        "background" => tokens.background = color,
-        "foreground" => tokens.foreground = color,
-        "card" => tokens.card = color,
-        "popover" => tokens.popover = color,
-        "popover_foreground" => tokens.popover_foreground = color,
-        "panel_surface" => tokens.panel_surface = color,
-        "panel_border" => tokens.panel_border = color,
-        "menu_border" => tokens.menu_border = color,
-        "primary" => tokens.primary = color,
-        "primary_foreground" => tokens.primary_foreground = color,
-        "secondary" => tokens.secondary = color,
-        "secondary_foreground" => tokens.secondary_foreground = color,
-        "muted_foreground" => tokens.muted_foreground = color,
-        "accent" => tokens.accent = color,
-        "accent_foreground" => tokens.accent_foreground = color,
+        "surface" => tokens.surface = color,
+        "surface_raised" => tokens.surface_raised = color,
+        "surface_side" => tokens.surface_side = color,
+        "surface_frame" => tokens.surface_frame = color,
+        "fill" => tokens.fill = color,
+        "selected" => tokens.selected = color,
+        "hover" => tokens.hover = color,
+        "wash" => tokens.wash = color,
         "border" => tokens.border = color,
-        "input" => tokens.input = color,
+        "border_raised" => tokens.border_raised = color,
+        "border_strong" => tokens.border_strong = color,
         "ring" => tokens.ring = color,
-        "destructive" => tokens.destructive = color,
-        "destructive_foreground" => tokens.destructive_foreground = color,
+        "text" => tokens.text = color,
+        "text_body" => tokens.text_body = color,
+        "text_muted" => tokens.text_muted = color,
+        "text_subtle" => tokens.text_subtle = color,
+        "accent" => tokens.accent = color,
+        "on_accent" => tokens.on_accent = color,
+        "danger" => tokens.danger = color,
+        "on_danger" => tokens.on_danger = color,
         "success" => tokens.success = color,
-        "warning_text" => tokens.warning_text = color,
-        "sidebar" => tokens.sidebar = color,
-        "sidebar_border" => tokens.sidebar_border = color,
-        "callout_note" => tokens.callout_note = color,
-        "callout_important" => tokens.callout_important = color,
-        "editor_surface" => tokens.editor_surface = color,
-        "floating_border" => tokens.floating_border = color,
-        "menu_separator" => tokens.menu_separator = color,
-        "dialog_surface" => tokens.dialog_surface = color,
-        "sidebar_foreground" => tokens.sidebar_foreground = color,
-        "sidebar_accent" => tokens.sidebar_accent = color,
-        "sidebar_ring" => tokens.sidebar_ring = color,
-        "worktree_sidebar_accent_foreground" => {
-            tokens.worktree_sidebar_accent_foreground = color;
-        }
-        "worktree_sidebar_ring" => tokens.worktree_sidebar_ring = color,
-        "tab_strip_divider" => tokens.tab_strip_divider = color,
-        "worktree_sidebar" => tokens.worktree_sidebar = color,
-        "worktree_sidebar_foreground" => tokens.worktree_sidebar_foreground = color,
-        "worktree_sidebar_accent" => tokens.worktree_sidebar_accent = color,
-        "worktree_sidebar_border" => tokens.worktree_sidebar_border = color,
-        "worktree_sidebar_section_divider" => tokens.worktree_sidebar_section_divider = color,
-        "shell_frame" => tokens.shell_frame = color,
-        "split_divider" => tokens.split_divider = color,
-        "split_divider_hover" => tokens.split_divider_hover = color,
-        "control_off" => tokens.control_off = color,
-        "tab_hover" => tokens.tab_hover = color,
-        "tab_inactive_foreground" => tokens.tab_inactive_foreground = color,
-        "tab_active_foreground" => tokens.tab_active_foreground = color,
-        "explorer_selected" => tokens.explorer_selected = color,
-        "explorer_hover" => tokens.explorer_hover = color,
-        "chat_canvas" => tokens.chat_canvas = color,
-        "chat_sheet" => tokens.chat_sheet = color,
-        "chat_hint" => tokens.chat_hint = color,
-        "chat_selection" => tokens.chat_selection = color,
-        "chat_foreground" => tokens.chat_foreground = color,
-        "chat_foreground_strong" => tokens.chat_foreground_strong = color,
-        "chat_foreground_faint" => tokens.chat_foreground_faint = color,
-        "chat_user_surface" => tokens.chat_user_surface = color,
-        "chat_user_border" => tokens.chat_user_border = color,
-        "chat_code_surface" => tokens.chat_code_surface = color,
-        "chat_code_foreground" => tokens.chat_code_foreground = color,
-        "chat_code_border" => tokens.chat_code_border = color,
-        "chat_inline_code_surface" => tokens.chat_inline_code_surface = color,
-        "chat_inline_code_border" => tokens.chat_inline_code_border = color,
-        "chat_composer_surface" => tokens.chat_composer_surface = color,
-        "chat_composer_border" => tokens.chat_composer_border = color,
-        "chat_focus_ring" => tokens.chat_focus_ring = color,
-        "chat_unread" => tokens.chat_unread = color,
-        "diff_added_background" => tokens.diff_added_background = color,
-        "diff_added_gutter" => tokens.diff_added_gutter = color,
-        "diff_added_emphasis" => tokens.diff_added_emphasis = color,
-        "diff_removed_background" => tokens.diff_removed_background = color,
-        "diff_removed_gutter" => tokens.diff_removed_gutter = color,
-        "diff_removed_emphasis" => tokens.diff_removed_emphasis = color,
-        "search_match" => tokens.search_match = color,
-        "search_match_active" => tokens.search_match_active = color,
+        "warning" => tokens.warning = color,
+        "info" => tokens.info = color,
+        "important" => tokens.important = color,
+        "diff_added" => tokens.diff_added = color,
+        "diff_removed" => tokens.diff_removed = color,
         "code_keyword" => tokens.code_keyword = color,
         "code_string" => tokens.code_string = color,
         "code_number" => tokens.code_number = color,
         "code_comment" => tokens.code_comment = color,
         "code_function" => tokens.code_function = color,
-        "terminal_background" => tokens.terminal_background = color,
-        "terminal_foreground" => tokens.terminal_foreground = color,
+        "code_control" => tokens.code_control = color,
+        "code_variable" => tokens.code_variable = color,
+        "code_constant" => tokens.code_constant = color,
+        "code_type" => tokens.code_type = color,
         _ => {}
     }
 }
@@ -262,354 +212,57 @@ pub(crate) fn readable_ink(fill: Color, candidates: &[Color]) -> Color {
     best
 }
 
-/// Composite a translucent colour over an opaque base: a border painted over the box's own fill.
-fn over(fg: Color, base: Color) -> Color {
-    mix(fg, base, f32::from(fg.a) / 2.55)
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ThemeTokens {
     pub dark: bool,
-    // Core surfaces
-    pub background: Color,
-    pub foreground: Color,
-    pub card: Color,
-    pub popover: Color,
-    pub popover_foreground: Color,
-    pub panel_surface: Color,
-    pub panel_border: Color,
-    pub menu_border: Color,
-    // Interactive / semantic
-    pub primary: Color,
-    pub primary_foreground: Color,
-    pub secondary: Color,
-    pub secondary_foreground: Color,
-    pub muted_foreground: Color,
-    pub accent: Color,
-    pub accent_foreground: Color,
+    // Surfaces: the work, what floats or is a card, side panels, the frame around the work.
+    pub surface: Color,
+    pub surface_raised: Color,
+    pub surface_side: Color,
+    pub surface_frame: Color,
+    /// A quiet solid fill: secondary buttons, user messages, inline code.
+    pub fill: Color,
+    /// A selected row or option.
+    pub selected: Color,
+    /// Translucent tint under the pointer.
+    pub hover: Color,
+    /// Translucent tint of a field or a pill that has no edge of its own.
+    pub wash: Color,
+    /// Separators. Decoration, not held to a contrast.
     pub border: Color,
-    pub input: Color,
+    /// Edges of popovers, menus and outline buttons. Decoration, the label names the control.
+    pub border_raised: Color,
+    /// The edge a control is recognised by: fields, checkboxes, an off switch. 3:1.
+    pub border_strong: Color,
+    /// Focus ring. 3:1 against what is on both sides of it.
     pub ring: Color,
-    pub destructive: Color,
-    pub destructive_foreground: Color,
+    pub text: Color,
+    /// Running text of chat and code.
+    pub text_body: Color,
+    pub text_muted: Color,
+    pub text_subtle: Color,
+    /// The primary action: the ink of the Lumen mark.
+    pub accent: Color,
+    pub on_accent: Color,
+    pub danger: Color,
+    pub on_danger: Color,
     pub success: Color,
-    pub warning_text: Color,
-    pub sidebar: Color,
-    pub sidebar_foreground: Color,
-    pub sidebar_border: Color,
-    pub sidebar_accent: Color,
-    pub sidebar_ring: Color,
-    pub callout_note: Color,
-    pub callout_important: Color,
-    pub editor_surface: Color,
-    pub floating_border: Color,
-    pub menu_separator: Color,
-    pub dialog_surface: Color,
-    // Sidebar / shell
-    pub worktree_sidebar: Color,
-    pub worktree_sidebar_foreground: Color,
-    pub worktree_sidebar_accent: Color,
-    pub worktree_sidebar_accent_foreground: Color,
-    pub worktree_sidebar_border: Color,
-    pub worktree_sidebar_ring: Color,
-    pub worktree_sidebar_section_divider: Color,
-    pub shell_frame: Color,
-    pub split_divider: Color,
-    pub split_divider_hover: Color,
-    /// Track of a switch that is off: 3:1 against the surfaces it sits on and against its
-    /// thumb (WCAG 2.2 SC 1.4.11).
-    pub control_off: Color,
-    // Tabs
-    pub tab_hover: Color,
-    pub tab_inactive_foreground: Color,
-    pub tab_active_foreground: Color,
-    pub tab_strip_divider: Color,
-    // Rows
-    pub explorer_selected: Color,
-    pub explorer_hover: Color,
-    // Chat
-    pub chat_canvas: Color,
-    pub chat_sheet: Color,
-    pub chat_foreground: Color,
-    pub chat_foreground_strong: Color,
-    pub chat_foreground_faint: Color,
-    pub chat_hint: Color,
-    pub chat_selection: Color,
-    pub chat_user_surface: Color,
-    pub chat_user_border: Color,
-    pub chat_code_surface: Color,
-    pub chat_code_foreground: Color,
-    pub chat_code_border: Color,
-    pub chat_inline_code_surface: Color,
-    pub chat_inline_code_border: Color,
-    pub chat_composer_surface: Color,
-    pub chat_composer_border: Color,
-    pub chat_focus_ring: Color,
-    pub chat_unread: Color,
-    // Git / diff
-    pub diff_added_background: Color,
-    pub diff_added_gutter: Color,
-    pub diff_added_emphasis: Color,
-    pub diff_removed_background: Color,
-    pub diff_removed_gutter: Color,
-    pub diff_removed_emphasis: Color,
-    pub search_match: Color,
-    pub search_match_active: Color,
-    // Syntax colours (stock fallback when no plugin theme is active)
+    pub warning: Color,
+    pub info: Color,
+    pub important: Color,
+    // Diff washes
+    pub diff_added: Color,
+    pub diff_removed: Color,
+    // Syntax colours (used when no plugin theme is active)
     pub code_keyword: Color,
     pub code_string: Color,
     pub code_number: Color,
     pub code_comment: Color,
     pub code_function: Color,
-    // Terminal (Ghostty Default Style Dark / Builtin Tango Light)
-    pub terminal_background: Color,
-    pub terminal_foreground: Color,
-}
-
-impl ThemeTokens {
-    pub(crate) fn dark() -> Self {
-        let background = Color::rgb(0x0a, 0x0a, 0x0a);
-        let foreground = Color::rgb(0xf0, 0xf0, 0xf0);
-        let muted_fg = Color::rgb(0xac, 0xac, 0xac);
-        let card = Color::rgb(0x17, 0x17, 0x17);
-        let chat_canvas = Color::rgb(0x15, 0x15, 0x15); // rendered mix(foreground 5%, background)
-        let chat_foreground = mix(foreground, chat_canvas, 88.0);
-        let chat_strong = mix(foreground, chat_canvas, 98.0);
-        let chat_faint = mix(muted_fg, chat_canvas, 83.0);
-        let chat_composer_surface = mix(foreground, chat_canvas, 4.0); // #1e1e1e
-        // --chat-composer-border: color-mix(foreground 9%, transparent).
-        let chat_composer_border = Color::rgba(foreground.r, foreground.g, foreground.b, 48);
-        // The inline-code border (8% foreground) paints over the inline-code fill (6%), so
-        // flatten the pair into one opaque stroke.
-        let inline_code_surface = mix(foreground, chat_canvas, 6.0);
-        let inline_code_border = over(
-            Color::rgba(foreground.r, foreground.g, foreground.b, 20),
-            inline_code_surface,
-        );
-        let accent = Color::rgb(0x40, 0x40, 0x40);
-        let worktree = Color::rgb(0x2a, 0x2a, 0x2a);
-        let sidebar = Color::rgb(0x17, 0x17, 0x17);
-        let border = Color::rgba(255, 255, 255, 18);
-        let note = Color::rgb(0x44, 0x93, 0xf8);
-        let dialog_surface = Color::rgb(sidebar.r, sidebar.g, sidebar.b);
-        let diff_added = Color::rgb(0x81, 0xb8, 0x8b);
-        let diff_removed = Color::rgb(0xc7, 0x4e, 0x39);
-        Self {
-            dark: true,
-            background,
-            foreground,
-            card,
-            popover: card,
-            popover_foreground: foreground,
-            panel_surface: Color::rgb(31, 31, 35),
-            panel_border: Color::rgba(255, 255, 255, 56),
-            menu_border: Color::rgba(255, 255, 255, 23),
-            primary: Color::rgb(0xe5, 0xe5, 0xe5),
-            primary_foreground: Color::rgb(0x17, 0x17, 0x17),
-            secondary: Color::rgb(0x26, 0x26, 0x26),
-            secondary_foreground: foreground,
-            muted_foreground: muted_fg,
-            accent,
-            accent_foreground: foreground,
-            border,
-            input: Color::rgba(255, 255, 255, 38),
-            ring: Color::rgb(0x73, 0x73, 0x73),
-            destructive: Color::rgb(0xff, 0x65, 0x68),
-            destructive_foreground: Color::rgb(0x45, 0x0a, 0x0a),
-            success: Color::rgb(0x86, 0xef, 0xac),
-            warning_text: Color::rgb(0xea, 0xb3, 0x08),
-            sidebar,
-            sidebar_foreground: foreground,
-            sidebar_border: border,
-            sidebar_accent: Color::rgb(0x26, 0x26, 0x26),
-            sidebar_ring: Color::rgb(0x52, 0x52, 0x52),
-            callout_note: note,
-            callout_important: Color::rgb(0xab, 0x7d, 0xf8),
-            editor_surface: Color::rgb(0x1e, 0x1e, 0x1e),
-            floating_border: Color::rgba(255, 255, 255, 36),
-            menu_separator: Color::rgba(255, 255, 255, 26),
-            dialog_surface,
-            worktree_sidebar: worktree,
-            worktree_sidebar_foreground: foreground,
-            worktree_sidebar_accent: Color::rgb(0x35, 0x35, 0x35),
-            worktree_sidebar_accent_foreground: foreground,
-            worktree_sidebar_border: border,
-            worktree_sidebar_ring: Color::rgb(0x73, 0x73, 0x73),
-            worktree_sidebar_section_divider: Color::rgba(255, 255, 255, 36),
-            shell_frame: worktree,
-            split_divider: Color::rgb(0x71, 0x71, 0x7a),
-            split_divider_hover: Color::rgb(0xa1, 0xa1, 0xaa),
-            control_off: Color::rgb(0x80, 0x80, 0x80),
-            tab_hover: Color::rgba(foreground.r, foreground.g, foreground.b, 15),
-            tab_inactive_foreground: muted_fg,
-            tab_active_foreground: foreground,
-            tab_strip_divider: Color::rgba(255, 255, 255, 41),
-            explorer_selected: mix_alpha(accent, 70.0, 255),
-            explorer_hover: mix_alpha(accent, 80.0, 255),
-            chat_canvas,
-            chat_sheet: mix(foreground, chat_canvas, 3.0),
-            chat_foreground,
-            chat_foreground_strong: chat_strong,
-            chat_foreground_faint: chat_faint,
-            chat_hint: mix(chat_faint, chat_canvas, 67.0),
-            chat_selection: mix(note, chat_canvas, 40.0),
-            chat_user_surface: mix(foreground, chat_canvas, 7.0),
-            chat_user_border: Color::rgba(foreground.r, foreground.g, foreground.b, 15),
-            chat_code_surface: mix(foreground, chat_canvas, 3.5),
-            chat_code_foreground: mix(foreground, chat_canvas, 85.0),
-            chat_code_border: Color::rgba(foreground.r, foreground.g, foreground.b, 18),
-            chat_inline_code_surface: inline_code_surface,
-            chat_inline_code_border: inline_code_border,
-            chat_composer_surface,
-            chat_composer_border,
-            chat_focus_ring: mix(foreground, chat_canvas, 50.0),
-            // --chat-unread / --chat-warning mix 70% token toward the chat foreground.
-            chat_unread: mix(note, foreground, 70.0),
-            diff_added_background: Color::rgba(diff_added.r, diff_added.g, diff_added.b, 41),
-            diff_added_gutter: Color::rgba(diff_added.r, diff_added.g, diff_added.b, 77),
-            diff_added_emphasis: Color::rgba(diff_added.r, diff_added.g, diff_added.b, 51),
-            diff_removed_background: Color::rgba(
-                diff_removed.r,
-                diff_removed.g,
-                diff_removed.b,
-                46,
-            ),
-            diff_removed_gutter: Color::rgba(diff_removed.r, diff_removed.g, diff_removed.b, 82),
-            diff_removed_emphasis: Color::rgba(diff_removed.r, diff_removed.g, diff_removed.b, 51),
-            search_match: Color::rgb(0xfa, 0xcc, 0x15),
-            search_match_active: Color::rgb(0xfb, 0x92, 0x3c),
-            code_keyword: Color::rgb(0x56, 0x9c, 0xd6),
-            code_string: Color::rgb(0xce, 0x91, 0x78),
-            code_number: Color::rgb(0xb5, 0xce, 0xa8),
-            code_comment: Color::rgb(0x6a, 0x99, 0x55),
-            code_function: Color::rgb(0xdc, 0xdc, 0xaa),
-            terminal_background: Color::rgb(0x28, 0x2c, 0x34),
-            terminal_foreground: Color::rgb(0xff, 0xff, 0xff),
-        }
-    }
-
-    pub(crate) fn light() -> Self {
-        let background = Color::rgb(0xff, 0xff, 0xff);
-        let foreground = Color::rgb(0x0a, 0x0a, 0x0a);
-        // 4.5:1 also on the grey fills muted text sits on (#e5e5e5 fields, selected rows).
-        let muted_fg = Color::rgb(0x63, 0x63, 0x63);
-        let card = Color::rgb(0xff, 0xff, 0xff);
-        let chat_canvas = background;
-        let chat_foreground = mix(foreground, chat_canvas, 88.0);
-        let chat_strong = mix(foreground, chat_canvas, 98.0);
-        let chat_faint = mix(muted_fg, chat_canvas, 100.0);
-        let chat_composer_surface = chat_canvas;
-        let chat_composer_border = Color::rgba(foreground.r, foreground.g, foreground.b, 48);
-        // The inline-code border (9% foreground) paints over the inline-code fill (4%).
-        let inline_code_surface = mix(foreground, chat_canvas, 4.0);
-        let inline_code_border = over(
-            Color::rgba(foreground.r, foreground.g, foreground.b, 23),
-            inline_code_surface,
-        );
-        let accent = Color::rgb(0xf5, 0xf5, 0xf5);
-        let worktree = Color::rgb(0xf5, 0xf5, 0xf5);
-        let sidebar = Color::rgb(0xfa, 0xfa, 0xfa);
-        let border = Color::rgb(0xe5, 0xe5, 0xe5);
-        let note = Color::rgb(0x09, 0x69, 0xda);
-        let dialog_surface = Color::rgb(background.r, background.g, background.b);
-        let diff_added = Color::rgb(0x58, 0x7c, 0x0c);
-        let diff_removed = Color::rgb(0xad, 0x07, 0x07);
-        Self {
-            dark: false,
-            background,
-            foreground,
-            card,
-            popover: card,
-            popover_foreground: foreground,
-            panel_surface: Color::rgb(0xff, 0xff, 0xff),
-            panel_border: Color::rgba(0, 0, 0, 56),
-            menu_border: Color::rgba(0, 0, 0, 18),
-            primary: Color::rgb(0x17, 0x17, 0x17),
-            primary_foreground: Color::rgb(0xfa, 0xfa, 0xfa),
-            secondary: Color::rgb(0xf5, 0xf5, 0xf5),
-            secondary_foreground: Color::rgb(0x17, 0x17, 0x17),
-            muted_foreground: muted_fg,
-            accent,
-            accent_foreground: Color::rgb(0x17, 0x17, 0x17),
-            border,
-            input: Color::rgb(0xe5, 0xe5, 0xe5),
-            // 3:1 on white and on the #e5e5e5 border of an unfocused field.
-            ring: Color::rgb(0x73, 0x73, 0x73),
-            // Darkened from #e40014 so destructive text clears 4.5:1 on the #f5f5f5 sidebar.
-            destructive: Color::rgb(0xdc, 0x00, 0x13),
-            destructive_foreground: Color::rgb(0xff, 0xff, 0xff),
-            success: Color::rgb(0x14, 0x76, 0x38),
-            warning_text: mix(Color::rgb(0xca, 0x8a, 0x04), foreground, 70.0),
-            sidebar,
-            sidebar_foreground: foreground,
-            sidebar_border: border,
-            sidebar_accent: Color::rgb(0xf5, 0xf5, 0xf5),
-            sidebar_ring: Color::rgb(0x73, 0x73, 0x73),
-            callout_note: note,
-            callout_important: Color::rgb(0x82, 0x50, 0xdf),
-            editor_surface: Color::rgb(0xff, 0xff, 0xff),
-            floating_border: Color::rgba(0, 0, 0, 36),
-            menu_separator: Color::rgba(0, 0, 0, 18),
-            dialog_surface,
-            worktree_sidebar: worktree,
-            worktree_sidebar_foreground: foreground,
-            worktree_sidebar_accent: Color::rgb(0xea, 0xea, 0xea),
-            worktree_sidebar_accent_foreground: Color::rgb(0x17, 0x17, 0x17),
-            worktree_sidebar_border: border,
-            worktree_sidebar_ring: Color::rgb(0x73, 0x73, 0x73),
-            worktree_sidebar_section_divider: Color::rgb(0xd4, 0xd4, 0xd8),
-            shell_frame: worktree,
-            split_divider: Color::rgb(0x86, 0x86, 0x90),
-            split_divider_hover: Color::rgb(0x71, 0x71, 0x7a),
-            control_off: Color::rgb(0x80, 0x80, 0x80),
-            tab_hover: Color::rgba(foreground.r, foreground.g, foreground.b, 13),
-            tab_inactive_foreground: muted_fg,
-            tab_active_foreground: foreground,
-            tab_strip_divider: border,
-            explorer_selected: mix(foreground, accent, 8.0),
-            explorer_hover: mix(foreground, accent, 10.0),
-            chat_canvas,
-            chat_sheet: chat_canvas,
-            chat_foreground,
-            chat_foreground_strong: chat_strong,
-            chat_foreground_faint: chat_faint,
-            chat_hint: mix(chat_faint, chat_canvas, 72.0),
-            chat_selection: mix(note, chat_canvas, 30.0),
-            chat_user_surface: mix(foreground, chat_canvas, 4.0),
-            chat_user_border: Color::rgba(foreground.r, foreground.g, foreground.b, 18),
-            chat_code_surface: mix(foreground, chat_canvas, 2.0),
-            chat_code_foreground: mix(foreground, chat_canvas, 85.0),
-            chat_code_border: Color::rgba(foreground.r, foreground.g, foreground.b, 18),
-            chat_inline_code_surface: inline_code_surface,
-            chat_inline_code_border: inline_code_border,
-            chat_composer_surface,
-            chat_composer_border,
-            chat_focus_ring: mix(foreground, chat_canvas, 50.0),
-            chat_unread: mix(note, foreground, 70.0),
-            diff_added_background: Color::rgba(diff_added.r, diff_added.g, diff_added.b, 33),
-            diff_added_gutter: Color::rgba(diff_added.r, diff_added.g, diff_added.b, 66),
-            diff_added_emphasis: Color::rgba(diff_added.r, diff_added.g, diff_added.b, 38),
-            diff_removed_background: Color::rgba(
-                diff_removed.r,
-                diff_removed.g,
-                diff_removed.b,
-                28,
-            ),
-            diff_removed_gutter: Color::rgba(diff_removed.r, diff_removed.g, diff_removed.b, 56),
-            diff_removed_emphasis: Color::rgba(diff_removed.r, diff_removed.g, diff_removed.b, 38),
-            search_match: Color::rgb(0xfa, 0xcc, 0x15),
-            search_match_active: Color::rgb(0xfb, 0x92, 0x3c),
-            code_keyword: Color::rgb(0x00, 0x00, 0xff),
-            code_string: Color::rgb(0xa3, 0x15, 0x15),
-            // Light+ hues, darkened to clear 4.5:1 on code surfaces, diff washes and the
-            // selection.
-            code_number: Color::rgb(0x0a, 0x6b, 0x47),
-            code_comment: Color::rgb(0x00, 0x6d, 0x00),
-            code_function: Color::rgb(0x74, 0x5a, 0x22),
-            terminal_background: Color::rgb(0xff, 0xff, 0xff),
-            terminal_foreground: Color::rgb(0x2e, 0x34, 0x34),
-        }
-    }
+    pub code_control: Color,
+    pub code_variable: Color,
+    pub code_constant: Color,
+    pub code_type: Color,
 }
 
 static DARK_TOKENS: LazyLock<ThemeTokens> = LazyLock::new(ThemeTokens::dark);
@@ -640,13 +293,13 @@ pub(crate) fn tokens() -> &'static ThemeTokens {
 /// Foreground alpha helper (exact UI alpha byte).
 pub(crate) fn fg_u8(alpha: u8) -> Color {
     let t = tokens();
-    Color::rgba(t.foreground.r, t.foreground.g, t.foreground.b, alpha)
+    Color::rgba(t.text.r, t.text.g, t.text.b, alpha)
 }
 
 /// Active tab pill fill mixed over the strip surface.
 pub(crate) fn tab_active_over(base: Color) -> Color {
     let token = tokens();
-    mix(token.foreground, base, if token.dark { 20.0 } else { 14.0 })
+    mix(token.text, base, if token.dark { 20.0 } else { 14.0 })
 }
 
 #[path = "theme_tokens_scale.rs"]
@@ -654,8 +307,13 @@ mod scale;
 pub(crate) use scale::*;
 #[path = "theme_tokens_contrast.rs"]
 mod contrast;
+#[path = "theme_tokens_legacy.rs"]
+mod legacy;
+use legacy::theme_keys;
 #[path = "theme_tokens_motion.rs"]
 pub(crate) mod motion;
+#[path = "theme_tokens_palette.rs"]
+mod palette;
 
 #[cfg(test)]
 #[path = "theme_tokens_tests.rs"]

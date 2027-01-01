@@ -300,7 +300,7 @@ pub(super) fn change_rows(state: &State, kp: &str, cols: SettingsCols) -> Vec<El
             .map(|line| {
                 let (mark, color) = match line.kind {
                     McpDiffKind::Same | McpDiffKind::Gap => (None, dim()),
-                    McpDiffKind::Removed => (Some("\u{2212}"), t().destructive),
+                    McpDiffKind::Removed => (Some("\u{2212}"), t().danger),
                     McpDiffKind::Added => (Some("+"), green()),
                     McpDiffKind::Section => (None, fg_body()),
                 };

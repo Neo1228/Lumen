@@ -69,7 +69,7 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
         if selected {
             accent()
         } else {
-            over(divider(), t().card)
+            over(divider(), t().surface_raised)
         },
         if selected { 2.0 } else { 1.0 },
     )
@@ -102,7 +102,7 @@ fn palette_card(selected: bool, key_prefix: &str, card_w: f32) -> El {
         if selected {
             accent()
         } else {
-            over(divider(), t().card)
+            over(divider(), t().surface_raised)
         },
         if selected { 2.0 } else { 1.0 },
     )

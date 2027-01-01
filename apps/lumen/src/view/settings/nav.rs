@@ -53,7 +53,7 @@ pub(in crate::view) fn chrome_inset(state: &State) -> (f32, f32) {
 
 /// Sidebar foreground at `percent` over the sidebar surface.
 fn side_fg(percent: f32) -> Color {
-    mix(t().worktree_sidebar_foreground, sidebar_surface(), percent)
+    mix(t().text, sidebar_surface(), percent)
 }
 
 /// The panes the sidebar lists (Shortcuts only when the view has that pane).
@@ -80,9 +80,9 @@ fn nav_item(
     let title = tr(pane.title());
     let tone = if active { fg_text() } else { side_fg(80.0) };
     let fill = if active {
-        t().worktree_sidebar_accent
+        t().selected
     } else if hovered {
-        mix(t().worktree_sidebar_accent, sidebar_surface(), 70.0)
+        mix(t().selected, sidebar_surface(), 70.0)
     } else {
         Color::TRANSPARENT
     };
@@ -131,9 +131,9 @@ fn bot_nav_item(
     let active = on_pane && state.bots_selected().is_some_and(|open| open.id == bot.id);
     let hovered = is_hovered(state, &key);
     let fill = if active {
-        t().worktree_sidebar_accent
+        t().selected
     } else if hovered {
-        mix(t().worktree_sidebar_accent, sidebar_surface(), 70.0)
+        mix(t().selected, sidebar_surface(), 70.0)
     } else {
         Color::TRANSPARENT
     };
@@ -296,9 +296,9 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
     let keycap_w = if selected { 26.0 } else { 0.0 };
     let text_w = width - 24.0 - 16.0 - 8.0 - keycap_w - if selected { 8.0 } else { 0.0 };
     let fill = if selected {
-        t().worktree_sidebar_accent
+        t().selected
     } else if hovered {
-        mix(t().worktree_sidebar_accent, sidebar_surface(), 60.0)
+        mix(t().selected, sidebar_surface(), 60.0)
     } else {
         Color::TRANSPARENT
     };
@@ -490,7 +490,7 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
             fg_u8(ALPHA_FAINT)
         }
     } else {
-        let bg = t().background;
+        let bg = t().surface;
         wash(bg, if hovered && !focused { 179 } else { 153 })
     };
     let field = row()
@@ -629,7 +629,7 @@ pub(in crate::view) fn settings_sidebar(
     // More rows below the fold: the list fades out instead of being cut by the status bar, which
     // gave no sign that it scrolls while the scrollbar is hidden at rest.
     if total_h - view_h - offset > 1.0 {
-        let base = t().worktree_sidebar;
+        let base = t().surface_frame;
         for step in 0..NAV_FADE_STEPS {
             let alpha = (255 * (step + 1) / NAV_FADE_STEPS).min(255) as u8;
             let h = NAV_FADE_H / NAV_FADE_STEPS as f32;
@@ -660,7 +660,7 @@ pub(in crate::view) fn settings_sidebar(
     }
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(t().worktree_sidebar)
+        .fill(t().surface_frame)
         // The strip under the macOS window buttons moves the window: no rail header is left to.
         .child(blank(top_inset).key("titlebar.drag"))
         .child(back)
@@ -790,11 +790,7 @@ pub(in crate::view) fn settings_header(
                 )
                 .size(32.0)
                 .icon_size(ICON_LG)
-                .ink(if hovered {
-                    t().accent_foreground
-                } else {
-                    muted()
-                })
+                .ink(if hovered { t().text } else { muted() })
                 .fill(if hovered {
                     crate::view::widgets::ghost_hover_fill()
                 } else {

@@ -201,7 +201,7 @@ fn progress_row(step: OnboardingStep, width: f32) -> El {
         .size(Size::Auto, Size::Fixed(STEP_H))
         .gap(SPACE_MD)
         .align(Align::Center);
-    let active_fill = t().foreground;
+    let active_fill = t().text;
     let done_base = muted();
     let done_fill =
         crate::view::theme::wash(done_base, (f32::from(done_base.a) * 0.7).round() as u8);
@@ -319,7 +319,7 @@ fn return_pill(state: &State, width: f32) -> El {
     row()
         .key("onboarding.away")
         .size(Size::Fixed(button_w), Size::Fixed(32.0))
-        .fill(t().popover)
+        .fill(t().surface_raised)
         .radius(RADIUS_MD)
         .child(card_button_with(
             state,
@@ -582,7 +582,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                         .radius(RADIUS_SM)
                                         .border(
                                             if selected {
-                                                t().primary
+                                                t().accent
                                             } else {
                                                 fg_u8(ALPHA_DIM)
                                             },
@@ -594,7 +594,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                                 row()
                                                     .size(Size::Fixed(5.0), Size::Fixed(5.0))
                                                     .radius(RADIUS_CHIP)
-                                                    .fill(t().primary),
+                                                    .fill(t().accent),
                                             )
                                         }),
                                 ),
@@ -630,7 +630,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                 "onboarding.folder",
                 field_label.clone(),
             )
-            .rest(t().background)
+            .rest(t().surface)
             .build(
                 row()
                     .role("text")

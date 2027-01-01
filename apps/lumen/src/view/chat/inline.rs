@@ -440,13 +440,13 @@ pub(in crate::view) fn rich_line_weighted(
                         .size(Size::Fixed(chip_w), Size::Fixed(line_h))
                         // The same chip as other inline code; the link ink says it opens.
                         .fill(inline_code())
-                        .border(t().chat_inline_code_border, 1.0)
+                        .border(t().border, 1.0)
                         .radius(RADIUS_SM)
                         .padding(Edges::xy(INLINE_CODE_PAD_X_PX, 0.0))
                         .center()
                         .on_press(move |s: &mut State| s.open_chat_link(&click_path))
                         .child(
-                            El::mono(path, mono_size, t().callout_note)
+                            El::mono(path, mono_size, t().info)
                                 .size(Size::Fixed(label_w), Size::Fixed(label_h)),
                         ),
                 );
@@ -455,7 +455,7 @@ pub(in crate::view) fn rich_line_weighted(
                     row()
                         .size(Size::Fixed(chip_w), Size::Fixed(line_h))
                         .fill(inline_code())
-                        .border(t().chat_inline_code_border, 1.0)
+                        .border(t().border, 1.0)
                         .radius(crate::theme_tokens::RADIUS_SM)
                         .padding(Edges::xy(INLINE_CODE_PAD_X_PX, 0.0))
                         .center()
@@ -483,7 +483,7 @@ pub(in crate::view) fn rich_line_weighted(
                     let key = stable_key("chat.link", &piece, &target, 0);
                     let label = tr_args("chat.inline.open_link", &[("target", Arg::Str(&target))]);
                     out = out.child(
-                        El::text(piece, size, t().callout_note)
+                        El::text(piece, size, t().info)
                             .then_if(span_bold, El::semibold)
                             .then_if(span.italic, El::italic)
                             .key(key)

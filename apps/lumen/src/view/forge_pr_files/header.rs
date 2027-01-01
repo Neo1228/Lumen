@@ -128,7 +128,7 @@ pub(super) fn file_header(
     right = right.child(
         crate::view::widgets::press::Pressable::new(format!("{key}.viewed"), viewed_path_label)
             .rest(if viewed_hover {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             })
@@ -146,27 +146,16 @@ pub(super) fn file_header(
                     .child(
                         row()
                             .size(Size::Fixed(14.0), Size::Fixed(14.0))
-                            .border(
-                                if viewed {
-                                    t().primary
-                                } else {
-                                    t().muted_foreground
-                                },
-                                1.0,
-                            )
+                            .border(if viewed { t().accent } else { t().text_muted }, 1.0)
                             .fill(if viewed {
-                                t().primary
+                                t().accent
                             } else {
                                 Color::TRANSPARENT
                             })
                             .radius(RADIUS_CHIP)
                             .center()
                             .child(if viewed {
-                                El::icon(
-                                    icons::svg(AppIcon::Check),
-                                    ICON_XS,
-                                    t().primary_foreground,
-                                )
+                                El::icon(icons::svg(AppIcon::Check), ICON_XS, t().on_accent)
                             } else {
                                 row().size(Size::Fixed(10.0), Size::Fixed(10.0))
                             }),
@@ -180,7 +169,7 @@ pub(super) fn file_header(
     let right = file_buttons(state, right, (index, view), (&key, toggle_label.clone()));
     col()
         .size(Size::Fixed(width), Size::Fixed(FILE_HEAD_H + 1.0))
-        .fill(if hovered { t().accent } else { canvas() })
+        .fill(if hovered { t().selected } else { canvas() })
         .child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(FILE_HEAD_H))
@@ -292,7 +281,7 @@ fn file_buttons(
         row()
             .size(Size::Fixed(20.0), Size::Fixed(20.0))
             .fill(if copy_hover {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             })
@@ -309,7 +298,7 @@ fn file_buttons(
         row()
             .size(Size::Fixed(20.0), Size::Fixed(20.0))
             .fill(if link_hover {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             })
@@ -325,7 +314,7 @@ fn file_buttons(
         row()
             .size(Size::Fixed(20.0), Size::Fixed(20.0))
             .fill(if toggle_hover {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             })
@@ -385,7 +374,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
                 .icon_size(ICON_LG)
                 .ink(muted())
                 .fill(if hovered {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })
@@ -397,7 +386,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         bar = bar.child(
             row()
                 .size(Size::Fixed(bar_w), Size::Fixed(4.0))
-                .fill(over(t().input, canvas()))
+                .fill(over(t().wash, canvas()))
                 .radius(RADIUS_XXS)
                 .clip_rounded()
                 .child(
@@ -444,9 +433,9 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         let key = format!("{key_prefix}pr.layout.{slug}");
         let hovered = is_hovered(state, &key);
         let fill = if active {
-            over(t().input, canvas())
+            over(t().wash, canvas())
         } else if hovered {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         };
@@ -502,7 +491,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         .icon_size(ICON_LG)
         .ink(muted())
         .fill(if ellipsis_hover {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })

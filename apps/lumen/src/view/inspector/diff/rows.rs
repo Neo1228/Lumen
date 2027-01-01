@@ -206,11 +206,8 @@ impl Ctx<'_> {
     pub(super) fn tint(&self, kind: Option<LineKind>) -> (Color, Color) {
         let pct = if t().dark { 26.0 } else { 30.0 };
         match kind {
-            Some(LineKind::Added) => (t().diff_added_background, mix_alpha(self.added(), pct, 255)),
-            Some(LineKind::Removed) => (
-                t().diff_removed_background,
-                mix_alpha(self.removed(), pct, 255),
-            ),
+            Some(LineKind::Added) => (t().diff_added, mix_alpha(self.added(), pct, 255)),
+            Some(LineKind::Removed) => (t().diff_removed, mix_alpha(self.removed(), pct, 255)),
             _ => (Color::TRANSPARENT, Color::TRANSPARENT),
         }
     }
@@ -415,7 +412,7 @@ impl Ctx<'_> {
         let hovered = is_hovered(self.state, &key);
         crate::view::widgets::press::Pressable::new(key, label)
             .rest(mix_alpha(
-                t().accent,
+                t().selected,
                 if hovered { 100.0 } else { 60.0 },
                 255,
             ))
@@ -530,11 +527,11 @@ impl Ctx<'_> {
                 )
                 .chip(14.0)
                 .icon_size(ICON_XS)
-                .ink(t().primary_foreground)
+                .ink(t().on_accent)
                 .fill(if hovered {
-                    t().primary
+                    t().accent
                 } else {
-                    mix_alpha(t().primary, 85.0, 255)
+                    mix_alpha(t().accent, 85.0, 255)
                 })
                 .radius(RADIUS_CHIP),
                 move |s: &mut State| s.note_open_press(line),
@@ -700,9 +697,9 @@ impl Ctx<'_> {
         ) + 1.0;
         crate::view::widgets::press::Pressable::new(key, label.clone())
             .rest(if hovered {
-                mix_alpha(t().accent, 60.0, 255)
+                mix_alpha(t().selected, 60.0, 255)
             } else {
-                mix_alpha(t().callout_note, 10.0, 255)
+                mix_alpha(t().info, 10.0, 255)
             })
             .build(
                 row()
@@ -731,9 +728,9 @@ impl Ctx<'_> {
                 let el = crate::view::widgets::press::Pressable::new(k, label)
                     .frame(row())
                     .size(Size::Fixed(w), Size::Fixed(24.0))
-                    .border(over(t().input, inspector_surface()), 1.0)
+                    .border(over(t().border_raised, inspector_surface()), 1.0)
                     .fill(if hovered {
-                        mix_alpha(t().input, 50.0, t().input.a)
+                        mix_alpha(t().wash, 50.0, t().wash.a)
                     } else {
                         Color::TRANSPARENT
                     })
@@ -743,11 +740,7 @@ impl Ctx<'_> {
                         El::text(
                             label,
                             FS_MICRO,
-                            if destructive {
-                                t().destructive
-                            } else {
-                                fg_text()
-                            },
+                            if destructive { t().danger } else { fg_text() },
                         )
                         .medium()
                         .size(
@@ -791,7 +784,7 @@ impl Ctx<'_> {
         };
         row()
             .size(Size::Fixed(self.width), Size::Fixed(HUNK_H))
-            .fill(mix_alpha(t().callout_note, 12.0, 255))
+            .fill(mix_alpha(t().info, 12.0, 255))
             .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
             .gap(SPACE_MD)
             .align(Align::Center)

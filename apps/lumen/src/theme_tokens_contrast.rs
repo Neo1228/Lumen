@@ -37,70 +37,25 @@ impl ThemeTokens {
             Color::rgb(180, 215, 255)
         };
         Self {
-            background: bg,
-            foreground: fg,
-            card: bg,
-            popover: bg,
-            popover_foreground: fg,
-            panel_surface: bg,
-            panel_border: fg,
-            menu_border: fg,
-            primary: fg,
-            primary_foreground: bg,
-            secondary: bg,
-            secondary_foreground: fg,
-            muted_foreground: secondary_text,
-            accent: selection,
-            accent_foreground: fg,
+            surface: bg,
+            surface_raised: bg,
+            surface_side: bg,
+            surface_frame: bg,
+            fill: bg,
+            selected: selection,
+            hover: selection,
+            wash: bg,
             border: fg,
-            input: fg,
+            border_raised: fg,
+            border_strong: fg,
             ring,
-            destructive_foreground: bg,
-            sidebar: bg,
-            sidebar_foreground: fg,
-            sidebar_border: fg,
-            sidebar_accent: selection,
-            sidebar_ring: ring,
-            editor_surface: bg,
-            floating_border: fg,
-            menu_separator: fg,
-            dialog_surface: bg,
-            worktree_sidebar: bg,
-            worktree_sidebar_foreground: fg,
-            worktree_sidebar_accent: selection,
-            worktree_sidebar_accent_foreground: fg,
-            worktree_sidebar_border: fg,
-            worktree_sidebar_ring: ring,
-            worktree_sidebar_section_divider: fg,
-            shell_frame: fg,
-            split_divider: fg,
-            split_divider_hover: ring,
-            control_off: secondary_text,
-            tab_hover: selection,
-            tab_inactive_foreground: secondary_text,
-            tab_active_foreground: fg,
-            tab_strip_divider: fg,
-            explorer_selected: selection,
-            explorer_hover: mix(selection, bg, 60.0),
-            chat_canvas: bg,
-            chat_sheet: bg,
-            chat_foreground: fg,
-            chat_foreground_strong: fg,
-            chat_foreground_faint: secondary_text,
-            chat_hint: secondary_text,
-            chat_selection: selection,
-            chat_user_surface: bg,
-            chat_user_border: fg,
-            chat_code_surface: bg,
-            chat_code_foreground: fg,
-            chat_code_border: fg,
-            chat_inline_code_surface: bg,
-            chat_inline_code_border: fg,
-            chat_composer_surface: bg,
-            chat_composer_border: fg,
-            chat_focus_ring: ring,
-            terminal_background: bg,
-            terminal_foreground: fg,
+            text: fg,
+            text_body: fg,
+            text_muted: secondary_text,
+            text_subtle: secondary_text,
+            accent: fg,
+            on_accent: bg,
+            on_danger: bg,
             ..self
         }
     }
@@ -131,15 +86,15 @@ mod tests {
     fn text_borders_and_ring_clear_their_contrast_floors_in_both_palettes() {
         for base in [ThemeTokens::dark(), ThemeTokens::light()] {
             let hc = base.high_contrast();
-            assert!(ratio(hc.foreground, hc.background) >= 21.0 - 0.01);
-            assert!(ratio(hc.muted_foreground, hc.background) >= 7.0);
-            assert!(ratio(hc.chat_hint, hc.chat_composer_surface) >= 7.0);
-            assert!(ratio(hc.tab_inactive_foreground, hc.background) >= 7.0);
-            assert!(ratio(hc.border, hc.background) >= 7.0);
-            assert!(ratio(hc.panel_border, hc.card) >= 7.0);
-            assert!(ratio(hc.ring, hc.background) >= 7.0, "{:?}", hc.ring);
-            assert!(ratio(hc.accent_foreground, hc.accent) >= 7.0);
-            assert!(ratio(hc.chat_foreground, hc.chat_selection) >= 7.0);
+            assert!(ratio(hc.text, hc.surface) >= 21.0 - 0.01);
+            assert!(ratio(hc.text_muted, hc.surface) >= 7.0);
+            assert!(ratio(hc.text_subtle, hc.surface_raised) >= 7.0);
+            assert!(ratio(hc.text_muted, hc.surface) >= 7.0);
+            assert!(ratio(hc.border, hc.surface) >= 7.0);
+            assert!(ratio(hc.border_raised, hc.surface_raised) >= 7.0);
+            assert!(ratio(hc.ring, hc.surface) >= 7.0, "{:?}", hc.ring);
+            assert!(ratio(hc.text, hc.selected) >= 7.0);
+            assert!(ratio(hc.text_body, hc.selected) >= 7.0);
             assert_eq!(hc.dark, base.dark);
         }
     }
@@ -148,9 +103,9 @@ mod tests {
     fn high_contrast_keeps_semantic_hues() {
         let base = ThemeTokens::dark();
         let hc = base.high_contrast();
-        assert_eq!(hc.destructive, base.destructive);
+        assert_eq!(hc.danger, base.danger);
         assert_eq!(hc.success, base.success);
-        assert_eq!(hc.diff_added_background, base.diff_added_background);
+        assert_eq!(hc.diff_added, base.diff_added);
     }
 
     /// Forced-colours sanity: every semantic text token stays readable on the pure high-contrast
@@ -161,49 +116,42 @@ mod tests {
         for base in [ThemeTokens::dark(), ThemeTokens::light()] {
             let hc = base.high_contrast();
             for (name, surface) in [
-                ("background", hc.background),
-                ("card", hc.card),
-                ("popover", hc.popover),
-                ("sidebar", hc.sidebar),
-                ("worktree_sidebar", hc.worktree_sidebar),
-                ("dialog_surface", hc.dialog_surface),
-                ("editor_surface", hc.editor_surface),
+                ("surface", hc.surface),
+                ("surface_raised", hc.surface_raised),
+                ("surface_side", hc.surface_side),
+                ("surface_frame", hc.surface_frame),
+                ("fill", hc.fill),
             ] {
                 assert_eq!(surface.a, 255, "{name} must be opaque");
             }
             for (name, line) in [
                 ("border", hc.border),
-                ("panel_border", hc.panel_border),
-                ("menu_border", hc.menu_border),
-                ("input", hc.input),
+                ("border_raised", hc.border_raised),
+                ("border_strong", hc.border_strong),
                 ("ring", hc.ring),
-                ("chat_focus_ring", hc.chat_focus_ring),
-                ("split_divider", hc.split_divider),
-                ("tab_strip_divider", hc.tab_strip_divider),
             ] {
                 assert_eq!(line.a, 255, "{name} line must be opaque in forced colours");
             }
             for (name, ink) in [
-                ("foreground", hc.foreground),
-                ("muted_foreground", hc.muted_foreground),
-                ("destructive", hc.destructive),
+                ("text", hc.text),
+                ("text_muted", hc.text_muted),
+                ("danger", hc.danger),
                 ("success", hc.success),
-                ("warning_text", hc.warning_text),
-                ("callout_note", hc.callout_note),
-                ("callout_important", hc.callout_important),
-                ("chat_unread", hc.chat_unread),
+                ("warning", hc.warning),
+                ("info", hc.info),
+                ("important", hc.important),
             ] {
                 assert!(
-                    ratio(ink, hc.background) >= 4.5,
+                    ratio(ink, hc.surface) >= 4.5,
                     "{name} on high-contrast background is {:.2}:1",
-                    ratio(ink, hc.background)
+                    ratio(ink, hc.surface)
                 );
             }
             for (name, surface) in [
-                ("background", hc.background),
-                ("card", hc.card),
-                ("sidebar", hc.sidebar),
-                ("selection", hc.chat_selection),
+                ("surface", hc.surface),
+                ("surface_raised", hc.surface_raised),
+                ("surface_side", hc.surface_side),
+                ("selected", hc.selected),
             ] {
                 assert!(
                     ratio(hc.ring, surface) >= 3.0,
@@ -212,9 +160,9 @@ mod tests {
                 );
             }
             assert!(
-                ratio(hc.ring, hc.background) >= 7.0,
+                ratio(hc.ring, hc.surface) >= 7.0,
                 "focus ring on background is {:.2}:1",
-                ratio(hc.ring, hc.background)
+                ratio(hc.ring, hc.surface)
             );
         }
     }

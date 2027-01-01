@@ -325,7 +325,7 @@ fn session_row(state: &State, width: f32, item: &CliSessionRow, now: u64, stacke
             .child(actions)
     };
     shell
-        .fill(t().panel_surface)
-        .border(t().panel_border, 1.0)
+        .fill(t().surface_raised)
+        .border(t().border_raised, 1.0)
         .radius(RADIUS_MD)
 }

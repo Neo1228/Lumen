@@ -130,28 +130,20 @@ pub(in crate::view) fn choice_row<F: Fn(&mut State) + 'static>(
         .gap(8.0)
         .align(Align::Center)
         .child(if selected {
-            El::icon(icons::svg(AppIcon::Check), ICON_MD, t().accent_foreground)
+            El::icon(icons::svg(AppIcon::Check), ICON_MD, t().text)
         } else {
             row().size(Size::Fixed(ICON_MD), Size::Fixed(ICON_MD))
         })
         .child(El::text(label, FS_BODY, fg_text()).size(Size::Fixed(label_w), Size::Fixed(18.0)))
         .child(spacer())
         .child(
-            El::text(
-                note,
-                FS_CAPTION,
-                if selected {
-                    t().accent_foreground
-                } else {
-                    dim()
-                },
-            )
-            .size(Size::Fixed(note_w.max(1.0)), Size::Fixed(17.0)),
+            El::text(note, FS_CAPTION, if selected { t().text } else { dim() })
+                .size(Size::Fixed(note_w.max(1.0)), Size::Fixed(17.0)),
         )
         .on_press(action);
     // Menu row focus fill: black/8 in light mode, white/14 in dark mode.
     item.fill(if selected {
-        t().accent
+        t().selected
     } else if hovered {
         fg_u8(if t().dark { 36 } else { 20 })
     } else {

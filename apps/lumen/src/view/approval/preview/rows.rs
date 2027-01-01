@@ -89,7 +89,7 @@ pub(super) fn file_row(
     let mut file_row = row()
         .key(format!("approval.path.{id}.{index}"))
         .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_FILE_H))
-        .fill(mix_alpha(t().foreground, 9.0, 255))
+        .fill(mix_alpha(t().text, 9.0, 255))
         .padding(edges(SPACE_SM, 0.0, SPACE_XS, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)

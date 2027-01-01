@@ -99,7 +99,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(1.0))
-                    .fill(over(wash(t().border, t().border.a / 2), t().popover)),
+                    .fill(over(wash(t().border, t().border.a / 2), t().surface_raised)),
             )
     };
     let search = col()
@@ -112,7 +112,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .radius(RADIUS_SM)
-                .fill(over(wash(t().secondary, 77), t().popover))
+                .fill(over(wash(t().fill, 77), t().surface_raised))
                 .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
                 .child(
                     El::text_input("quick.search", query.clone(), FS_SMALL, fg_text())
@@ -201,7 +201,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                         .gap(SPACE_MD)
                         .align(Align::Center)
                         .fill(if selected {
-                            t().accent
+                            t().selected
                         } else {
                             Color::TRANSPARENT
                         })
@@ -267,7 +267,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                         .gap(SPACE_MD)
                         .align(Align::Center)
                         .fill(if is_hovered(state, "quick.add") {
-                            t().accent
+                            t().selected
                         } else {
                             Color::TRANSPARENT
                         })

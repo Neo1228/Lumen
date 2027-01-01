@@ -93,7 +93,7 @@ pub(super) fn folder_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         height += extra;
         block = block
             .size(Size::Grow(1.0), Size::Fixed(height))
-            .child(hint_block(&lines, t().destructive, width));
+            .child(hint_block(&lines, t().danger, width));
     }
     let nest_on = state.nest_workspaces();
     vec![

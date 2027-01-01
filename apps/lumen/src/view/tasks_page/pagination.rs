@@ -17,8 +17,8 @@ pub(super) fn failure_row(state: &State, main_w: f32, key_prefix: &str) -> Optio
             .role("status")
             .label(text.clone())
             .size(Size::Fixed(main_w), Size::Fixed(36.0))
-            .fill(mix(amber, t().background, 10.0))
-            .border(mix(amber, t().background, 28.0), 1.0)
+            .fill(mix(amber, t().surface, 10.0))
+            .border(mix(amber, t().surface, 28.0), 1.0)
             .padding(Edges::xy(GUTTER, 0.0))
             .align(Align::Center)
             .child(text_line(text, FS_BODY - 0.5, amber, 18.0)),
@@ -41,7 +41,7 @@ pub(super) fn pagination_bar(
         .role("navigation")
         .label(tr("forge.tasks.pagination_aria"))
         .size(Size::Fixed(main_w), Size::Fixed(44.0))
-        .border(over(divider(), t().background), 1.0)
+        .border(over(divider(), t().surface), 1.0)
         .align(Align::Center)
         .justify(Justify::Center)
         .gap(SPACE_XS);
@@ -129,7 +129,7 @@ pub(super) fn pagination_bar(
                             .child(El::text(
                                 (page + 1).to_string(),
                                 FS_SMALL,
-                                if active { t().background } else { muted() },
+                                if active { t().surface } else { muted() },
                             )),
                         move |s: &mut State| s.tasks_goto_page(page),
                     ),

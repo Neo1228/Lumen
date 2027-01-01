@@ -83,7 +83,7 @@ pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El,
         )
         .padding(edges(SPACE_XL_PLUS, SPACE_LG, SPACE_XL_PLUS, SPACE_LG))
         .gap(SPACE_2XS_PLUS)
-        .fill(t().card)
+        .fill(t().surface_raised)
         .border(over(state_color(task.state), t().border), 1.0)
         .radius(RADIUS_LG);
     let id_w = (text_width_px(&task.id, FS_BODY, true) + 4.0).min(inner_w * 0.35);
@@ -222,8 +222,8 @@ pub(super) fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
         .key(format!("orchestration.spec.{}", task.id))
         .size(Size::Fixed(width), Size::Fixed(height))
         .padding(edges(SPACE_XL_PLUS, SPACE_LG, SPACE_XL_PLUS, SPACE_LG))
-        .fill(t().card)
-        .border(over(t().border, t().card), 1.0)
+        .fill(t().surface_raised)
+        .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_LG)
         .children(rows);
     Some((card, height))

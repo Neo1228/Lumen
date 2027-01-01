@@ -31,8 +31,8 @@ const NOTES_H: f32 = 76.0;
 
 fn box_border(focused: bool) -> Color {
     over(
-        if focused { t().ring } else { t().input },
-        t().dialog_surface,
+        if focused { t().ring } else { t().border_strong },
+        t().surface_raised,
     )
 }
 
@@ -398,7 +398,7 @@ fn link_row(
         .child(if first {
             row().size(Size::Fixed(inner_w), Size::Fixed(1.0))
         } else {
-            hairline(over(t().border, t().dialog_surface), 1.0)
+            hairline(over(t().border, t().surface_raised), 1.0)
         })
         .child(line)
 }
@@ -591,7 +591,7 @@ fn notes_field(
                 row()
                     .size(Size::Fixed(inner_w + 6.0), Size::Fixed(NOTES_H + 6.0))
                     .radius(RADIUS_MD + 3.0)
-                    .border(over(ring, t().dialog_surface), 3.0)
+                    .border(over(ring, t().surface_raised), 3.0)
                     .absolute(-3.0, -3.0),
             )
             .child(area)
@@ -685,8 +685,8 @@ fn emoji_popover(state: &State, current: &str, inner_w: f32) -> El {
             Size::Fixed(w),
             Size::Fixed(8.0 + 16.0 + 4.0 + cell * 3.0 + 10.0 + 16.0 + 6.0 + 20.0 + 8.0),
         )
-        .fill(t().popover)
-        .border(over(control_border(), t().dialog_surface), 1.0)
+        .fill(t().surface_raised)
+        .border(over(control_border(), t().surface_raised), 1.0)
         .radius(RADIUS_MD)
         .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
         .gap(0.0)

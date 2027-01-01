@@ -84,8 +84,8 @@ pub(super) fn trust_row(index: usize, item: &TrustItem, width: f32) -> (El, f32)
         let box_h = lines.len() as f32 * TRUST_LINE_H + 8.0;
         let mut preview = col()
             .size(Size::Fixed(width), Size::Fixed(box_h))
-            .fill(t().background)
-            .border(over(t().input, t().background), 1.0)
+            .fill(t().surface)
+            .border(over(t().border_raised, t().surface), 1.0)
             .radius(RADIUS_SM)
             .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
             .gap(0.0);
@@ -132,8 +132,8 @@ pub(super) fn trust_overlay(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(24.0))
                 .radius(RADIUS_SM)
-                .fill(t().background)
-                .border(over(t().input, t().background), 1.0)
+                .fill(t().surface)
+                .border(over(t().border_raised, t().surface), 1.0)
                 .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
                 .child(fixed_label(&workspace, FS_TINY, muted(), LINE_H_SMALL)),

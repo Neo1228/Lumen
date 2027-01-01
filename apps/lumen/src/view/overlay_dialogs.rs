@@ -241,8 +241,8 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
     let preview_h = 96.0;
     let mut preview_col = col()
         .size(Size::Fixed(inner_w), Size::Fixed(preview_h))
-        .fill(t().background)
-        .border(over(t().input, t().background), 1.0)
+        .fill(t().surface)
+        .border(over(t().border_raised, t().surface), 1.0)
         .radius(RADIUS_SM)
         .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
         .gap(0.0)

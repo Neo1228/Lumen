@@ -161,7 +161,7 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         .pages_error()
         .map(|text| hint_lines_for_error(text, width));
     if let Some(lines) = &error {
-        extra.push(hint_block(lines, t().destructive, width));
+        extra.push(hint_block(lines, t().danger, width));
         extra_h += 8.0 + lines.len() as f32 * DESC_LINE_H_PX;
     }
     let intro =

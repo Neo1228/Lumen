@@ -112,7 +112,7 @@ fn agent_rail(state: &State, h: f32) -> El {
                 .size(Size::Fixed(TILE), Size::Fixed(TILE))
                 .radius(RADIUS_MD)
                 .fill(if active || hovered {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })
@@ -310,8 +310,8 @@ fn surface(key: &str, label: String, w: f32, h: f32) -> El {
         .role("dialog")
         .label(label)
         .size(Size::Fixed(w), Size::Fixed(h))
-        .fill(t().popover)
-        .border(over(t().menu_border, t().popover), 1.0)
+        .fill(t().surface_raised)
+        .border(over(t().border_raised, t().surface_raised), 1.0)
         .radius(RADIUS_CARD)
         .clip()
         .gap(0.0)
@@ -355,7 +355,7 @@ fn model_panel(state: &State, width: f32) -> (El, f32) {
     };
     let mut panel = surface("picker.panel", tr("picker.title.models"), width, h)
         .child(query_header(state, inner_w))
-        .child(hairline(t().menu_border, 1.0));
+        .child(hairline(t().border_raised, 1.0));
     let mut listbox = col()
         .key("picker.list")
         .role("listbox")
@@ -397,7 +397,7 @@ fn model_panel(state: &State, width: f32) -> (El, f32) {
                 .child(
                     row()
                         .size(Size::Fixed(1.0), Size::Fixed(list_h))
-                        .fill(t().menu_border),
+                        .fill(t().border_raised),
                 )
                 .child(listbox),
         );
@@ -679,7 +679,7 @@ fn model_item(
         row().size(Size::Fixed(16.0), Size::Fixed(16.0))
     });
     if active || hovered {
-        item = item.fill(t().accent);
+        item = item.fill(t().selected);
     }
     item
 }
@@ -758,7 +758,7 @@ fn mode_panel(state: &State) -> (El, f32) {
             );
         } else {
             if hovered {
-                item = item.fill(t().accent);
+                item = item.fill(t().selected);
             }
             item = item.on_press(move |s: &mut State| s.select_mode(mode));
         }

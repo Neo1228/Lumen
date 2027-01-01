@@ -12,7 +12,7 @@ pub(super) fn browser_logs(state: &State, width: f32, height: f32) -> El {
     let header = row()
         .key("browser.logs.header")
         .size(Size::Fixed(width), Size::Fixed(30.0))
-        .fill(t().sidebar)
+        .fill(t().surface_side)
         .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)

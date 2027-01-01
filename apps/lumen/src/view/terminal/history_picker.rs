@@ -18,7 +18,7 @@ pub(super) fn history_picker_el(
         El::text(tr("terminal.history.filter_placeholder"), FS_SMALL, muted())
             .size(Size::Fixed(field_w - 12.0), Size::Fixed(16.0))
     } else {
-        El::text(query_shown.clone(), FS_SMALL, t().foreground)
+        El::text(query_shown.clone(), FS_SMALL, t().text)
             .size(Size::Fixed(field_w - 12.0), Size::Fixed(16.0))
     };
     let mut field = row()
@@ -27,7 +27,7 @@ pub(super) fn history_picker_el(
         .label(tr("terminal.history.filter_aria"))
         .size(Size::Fixed(field_w), Size::Fixed(26.0))
         .padding(Edges::xy(SPACE_SM, 0.0))
-        .border(t().primary, 1.0)
+        .border(t().accent, 1.0)
         .radius(RADIUS_SM)
         .align(Align::Center)
         .child(query);
@@ -38,7 +38,7 @@ pub(super) fn history_picker_el(
         Some(text_width_px(&before, FS_SMALL, false))
     };
     if let Some(caret_x) = caret_x {
-        field = field.child(rule(6.0 + half_px(caret_x), 5.0, 1.0, 16.0, t().foreground));
+        field = field.child(rule(6.0 + half_px(caret_x), 5.0, 1.0, 16.0, t().text));
     }
     let mut panel = col()
         .key(format!("{key_prefix}terminal.history"))
@@ -47,7 +47,7 @@ pub(super) fn history_picker_el(
         .size(Size::Fixed(width), Size::Grow(1.0))
         .absolute(GRID_PAD_X, 4.0)
         .layer(4)
-        .fill(over(t().card, page))
+        .fill(over(t().surface_raised, page))
         .border(over(t().border, page), 1.0)
         .radius(RADIUS_MD)
         .padding(edges(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM))
@@ -81,20 +81,11 @@ pub(super) fn history_picker_el(
                 .radius(RADIUS_XS)
                 .align(Align::Center)
                 .fill(if selected {
-                    over(t().accent, over(t().card, page))
+                    over(t().selected, over(t().surface_raised, page))
                 } else {
                     Color::TRANSPARENT
                 })
-                .child(mono_el(
-                    shown,
-                    FS_SMALL,
-                    if selected {
-                        t().accent_foreground
-                    } else {
-                        t().foreground
-                    },
-                    family,
-                )),
+                .child(mono_el(shown, FS_SMALL, t().text, family)),
         );
     }
     panel

@@ -151,8 +151,8 @@ pub(super) fn task_row(
         .size(Size::Fixed(width), Size::Fixed(height))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .fill(t().card)
-        .border(over(t().border, t().card), 1.0)
+        .fill(t().surface_raised)
+        .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_LG)
         .child(main);
     if retry {

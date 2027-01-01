@@ -93,7 +93,7 @@ pub(super) fn composer_image_chips(state: &State, chat_w: f32) -> El {
                 .align(Align::Center)
                 .padding(edges(SPACE_SM, 0.0, SPACE_2XS, 0.0))
                 .fill(inline_code())
-                .border(t().chat_inline_code_border, 1.0)
+                .border(t().border, 1.0)
                 .radius(RADIUS_MD)
                 .on_press(move |s: &mut State| s.open_pending_image(index))
                 .hover_wash(state)
@@ -166,11 +166,7 @@ pub(super) fn composer_field(state: &State, paint: &ComposerPaint) -> El {
     let geometry = &paint.geometry;
     let draft = state.composer().draft;
     let empty = draft.is_empty() && state.composer().preedit.is_empty();
-    let color = if empty {
-        dim()
-    } else {
-        t().chat_foreground_strong
-    };
+    let color = if empty { dim() } else { t().text };
     let x0 = FIELD_PAD_X;
     let top = FIELD_PAD_Y;
     let mut field = row()
@@ -276,17 +272,13 @@ pub(super) fn composer_field(state: &State, paint: &ComposerPaint) -> El {
                             Size::Fixed(COMPOSER_LINE_H - 2.0),
                         )
                         .fill(inline_code())
-                        .border(t().chat_inline_code_border, 1.0)
+                        .border(t().border, 1.0)
                         .radius(crate::theme_tokens::RADIUS_SM)
                         .absolute(x0 + left - 2.0, y + 1.0),
                 );
             }
             for (start, end, mention) in segments {
-                let seg_color = if mention.is_some() {
-                    t().callout_note
-                } else {
-                    color
-                };
+                let seg_color = if mention.is_some() { t().info } else { color };
                 let mut parts: Vec<(usize, usize, Color)> = Vec::new();
                 if let Some(sel) = paint.selection.as_ref()
                     && sel.start < end

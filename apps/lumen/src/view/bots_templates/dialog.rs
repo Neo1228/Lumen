@@ -120,7 +120,7 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
         "bots.new.picture",
         tr("settings_a.bot_new.picture"),
     )
-    .rest(t().accent)
+    .rest(t().selected)
     .build(
         row()
             .size(Size::Fixed(48.0), Size::Fixed(48.0))
@@ -439,7 +439,7 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
                         .size(Size::Fixed(16.0), Size::Fixed(16.0))
                         .radius(RADIUS_XS)
                         .border(control_border(), 1.0)
-                        .fill(if on { t().accent } else { Color::TRANSPARENT })
+                        .fill(if on { t().selected } else { Color::TRANSPARENT })
                         .center()
                         .then_if(on, |el| {
                             el.child(El::icon(icons::svg(AppIcon::Check), ICON_SM, fg_text()))

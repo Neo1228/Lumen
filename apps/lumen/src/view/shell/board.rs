@@ -13,7 +13,7 @@ use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::ALPHA_TINT;
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, SCRIM_ALPHA, cyan, dim,
-    fg_body, fg_text, green, muted, over, red, yellow,
+    fg_body, fg_text, field_edge, green, muted, over, red, yellow,
 };
 use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant, OVERFLOW_W, row_overflow};
 use crate::view::widgets::inline_empty;
@@ -383,19 +383,13 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
         .child(fixed_label_semibold(&target, FS_SMALL, fg_body(), 16.0));
     let prompt_field =
         crate::view::widgets::press::Pressable::new("board.prompt", tr("board.prompt_aria"))
-            .rest(t().background)
+            .rest(t().surface)
             .build(
                 row()
                     .role("text")
                     .size(Size::Fixed(field_w + 22.0), Size::Fixed(32.0))
                     .radius(RADIUS_MD)
-                    .border(
-                        over(
-                            if prompt_focus { t().ring } else { t().input },
-                            t().background,
-                        ),
-                        1.0,
-                    )
+                    .border(over(field_edge(prompt_focus), t().surface), 1.0)
                     .padding(Edges::xy(SPACE_LG, 0.0))
                     .align(Align::Center)
                     .child(body),

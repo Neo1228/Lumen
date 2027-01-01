@@ -27,7 +27,7 @@ const RULE_H: f32 = 9.0;
 pub(super) fn popup_shell(width: f32, height: f32) -> El {
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(t().popover)
+        .fill(t().surface_raised)
         .layer(1)
         .border(fg_u8(ALPHA_DIM), 1.0)
         .radius(RADIUS_XS)
@@ -88,7 +88,7 @@ fn span_el(span: &MdSpan) -> El {
             .semibold()
             .size(size, Size::Fixed(ROW_H)),
         MdStyle::Link => {
-            El::text(span.text.clone(), FS_SMALL, t().primary).size(size, Size::Fixed(ROW_H))
+            El::text(span.text.clone(), FS_SMALL, t().accent).size(size, Size::Fixed(ROW_H))
         }
         MdStyle::Plain | MdStyle::Italic => {
             El::text(span.text.clone(), FS_SMALL, fg_text()).size(size, Size::Fixed(ROW_H))

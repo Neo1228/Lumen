@@ -87,7 +87,7 @@ fn scope_tool(
         row()
             .size(Size::Fixed(20.0), Size::Fixed(20.0))
             .fill(if hovered || active {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             })
@@ -129,7 +129,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
                 .icon_size(ICON_SM)
                 .ink(muted())
                 .fill(if clear_hover {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })
@@ -153,7 +153,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
     let hovered = is_hovered(state, "scm.scope") || open;
     let trigger = crate::view::widgets::press::Pressable::new("scm.scope", tr("scm.scope.pick"))
         .rest(if hovered {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })
@@ -187,7 +187,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
             row()
                 .size(Size::Fixed(20.0), Size::Fixed(20.0))
                 .fill(if clear_hover {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })
@@ -286,7 +286,7 @@ fn item(
     );
     crate::view::widgets::press::Pressable::new(key, title.to_owned())
         .rest(if hovered {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })
@@ -369,7 +369,7 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
         .role("menu")
         .label(tr("scm.scope.menu"))
         .size(Size::Fixed(w), Size::Fixed(h))
-        .fill(t().popover)
+        .fill(t().surface_raised)
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
         .padding(edges(SPACE_XS, SPACE_XS, SPACE_XS, SPACE_XS))
@@ -458,7 +458,7 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
         .child(
             crate::view::widgets::press::Pressable::new("scm.scope.older", tr("scm.scope.older"))
                 .rest(if older_hover {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })

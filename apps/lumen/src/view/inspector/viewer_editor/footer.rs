@@ -114,9 +114,9 @@ pub(in crate::view::inspector) fn editor_footer(state: &State, width: f32) -> Op
                     problems_label,
                     FS_CAPTION,
                     if footer.errors > 0 {
-                        t().destructive
+                        t().danger
                     } else if footer.warnings > 0 {
-                        t().warning_text
+                        t().warning
                     } else {
                         muted()
                     },
@@ -141,7 +141,7 @@ pub(in crate::view::inspector) fn editor_footer(state: &State, width: f32) -> Op
                     server_label,
                     FS_CAPTION,
                     if footer.indexing {
-                        t().warning_text
+                        t().warning
                     } else {
                         muted()
                     },

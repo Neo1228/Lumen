@@ -268,11 +268,11 @@ pub(super) fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEn
         ))
         .size(Size::Fixed(width), Size::Fixed(ROW_H))
         .fill(if selected {
-            t().accent
+            t().selected
         } else {
-            t().panel_surface
+            t().surface_raised
         })
-        .border(t().panel_border, 1.0)
+        .border(t().border_raised, 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)

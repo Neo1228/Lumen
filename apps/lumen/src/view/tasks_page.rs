@@ -159,7 +159,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     let title_w = (inner - fixed - GAP * slots).max(80.0);
     out = out
         .child(table_head(&cols, main_w, title_w))
-        .child(hairline(over(divider(), t().background), 1.0));
+        .child(hairline(over(divider(), t().surface), 1.0));
     used += THEAD_H + 1.0;
     if let Some(row_el) = failure_row(state, main_w, key_prefix) {
         out = out.child(row_el);
@@ -339,9 +339,9 @@ fn new_issue_button(state: &State, main_w: f32, key_prefix: &str) -> El {
 
     crate::view::widgets::press::Pressable::new(new_key.clone(), tr("forge.tasks.new"))
         .rest(if is_hovered(state, &new_key) {
-            mix(t().primary, t().background, 90.0)
+            mix(t().accent, t().surface, 90.0)
         } else {
-            t().primary
+            t().accent
         })
         .build(
             row()
@@ -356,14 +356,10 @@ fn new_issue_button(state: &State, main_w: f32, key_prefix: &str) -> El {
                 .radius(RADIUS_MD)
                 .gap(SPACE_SM)
                 .center()
-                .child(El::icon(
-                    icons::svg(AppIcon::Plus),
-                    ICON_MD,
-                    t().primary_foreground,
-                ))
+                .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, t().on_accent))
                 .then_if(!compact_header, |el| {
                     el.child(
-                        El::text(new_label, FS_BODY, t().primary_foreground)
+                        El::text(new_label, FS_BODY, t().on_accent)
                             .medium()
                             .size(Size::Fixed(new_w), Size::Fixed(18.0)),
                     )
@@ -388,7 +384,7 @@ fn table_head(cols: &[table::Col], main_w: f32, title_w: f32) -> El {
         .padding(Edges::xy(GUTTER, 0.0))
         .gap(GAP)
         .align(Align::Center)
-        .fill(mix(muted(), t().background, 5.0))
+        .fill(mix(muted(), t().surface, 5.0))
         .child(head_cell(tr("forge.tasks.col.id"), ID_W))
         .child(head_cell(tr("forge.tasks.col.title"), title_w));
     for col in cols {

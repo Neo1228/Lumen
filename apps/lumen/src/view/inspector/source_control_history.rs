@@ -179,7 +179,7 @@ fn commit_row(state: &State, width: f32, columns: usize, when_w: f32, commit: &C
     let hovered = is_hovered(state, &key);
     let head = commit.refs.iter().any(|r| r.kind == RefKind::Head);
     let surface = if hovered {
-        mix_alpha(t().accent, 40.0, 255)
+        mix_alpha(t().selected, 40.0, 255)
     } else {
         inspector_surface()
     };
@@ -231,7 +231,7 @@ fn commit_row(state: &State, width: f32, columns: usize, when_w: f32, commit: &C
         },
     );
     if hovered {
-        el = el.fill(mix_alpha(t().accent, 40.0, 255));
+        el = el.fill(mix_alpha(t().selected, 40.0, 255));
     }
     el.child(
         row()
@@ -296,7 +296,7 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
                     tr("git.history.scope"),
                 )
                 .rest(if scope_hover {
-                    mix_alpha(t().input, 50.0, t().input.a)
+                    mix_alpha(t().wash, 50.0, t().wash.a)
                 } else {
                     Color::TRANSPARENT
                 })
@@ -304,7 +304,7 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
                     row()
                         .size(Size::Fixed(scope_w), Size::Fixed(24.0))
                         .border(
-                            crate::view::theme::over(t().input, inspector_surface()),
+                            crate::view::theme::over(t().border_raised, inspector_surface()),
                             1.0,
                         )
                         .radius(RADIUS_MD)
@@ -603,7 +603,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                             tr_args("korean.git.parent", &[("short", Arg::Str(&short))]),
                         )
                         .rest(if hovered {
-                            mix_alpha(t().accent, 60.0, 255)
+                            mix_alpha(t().selected, 60.0, 255)
                         } else {
                             Color::TRANSPARENT
                         })
@@ -720,7 +720,7 @@ fn file_row(state: &State, width: f32, index: usize, entry: &crate::state::ScmEn
         move |s: &mut State| s.scm_open_commit_file(index),
     );
     if hovered {
-        el = el.fill(mix_alpha(t().accent, 40.0, 255));
+        el = el.fill(mix_alpha(t().selected, 40.0, 255));
     }
     if let Some((added, removed)) = entry.counts.filter(|(a, r)| a + r > 0) {
         for (count, sign, kind) in [

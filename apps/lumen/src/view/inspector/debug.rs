@@ -30,14 +30,14 @@ fn category_color(category: Category) -> Color {
     match category {
         Category::Console => muted(),
         Category::Stdout | Category::Result | Category::Input => fg_text(),
-        Category::Stderr | Category::Error => t().destructive,
-        Category::Important => t().warning_text,
+        Category::Stderr | Category::Error => t().danger,
+        Category::Important => t().warning,
     }
 }
 
 fn mark_color(mark: BpMark) -> Color {
     match mark {
-        BpMark::Plain | BpMark::Conditional | BpMark::Log => t().destructive,
+        BpMark::Plain | BpMark::Conditional | BpMark::Log => t().danger,
         BpMark::Unverified => muted(),
     }
 }
@@ -179,11 +179,7 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
                 } else {
                     watch.value.as_str()
                 };
-                let color = if watch.error {
-                    t().destructive
-                } else {
-                    fg_text()
-                };
+                let color = if watch.error { t().danger } else { fg_text() };
                 rows.push(
                     item(18.0)
                         .child(row_text(

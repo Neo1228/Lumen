@@ -57,8 +57,8 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
         .role("alert")
         .label(title_text.clone())
         .size(Size::Fixed(card_w), Size::Fixed(card_h))
-        .fill(t().panel_surface)
-        .border(over(red(), t().panel_surface), 1.0)
+        .fill(t().surface_raised)
+        .border(over(red(), t().surface_raised), 1.0)
         .radius(RADIUS_LG)
         .padding(Edges::all(SPACE_2XL))
         .gap(SPACE_SM)
@@ -84,7 +84,7 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
         .child(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(28.0))
-                .fill(t().background)
+                .fill(t().surface)
                 .border(divider(), 1.0)
                 .radius(RADIUS_SM)
                 .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
@@ -102,7 +102,7 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
     if output_h > 0.0 {
         let mut output = col()
             .size(Size::Fixed(inner_w), Size::Fixed(output_h))
-            .fill(t().background)
+            .fill(t().surface)
             .border(divider(), 1.0)
             .radius(RADIUS_SM)
             .padding(Edges::xy(SPACE_MD, SPACE_SM))

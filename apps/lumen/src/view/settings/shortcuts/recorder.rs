@@ -53,7 +53,7 @@ pub(super) fn recorder(
         .frame(row())
         .size(Size::Fixed(width), Size::Fixed(RECORDER_H))
         .center()
-        .fill(t().accent)
+        .fill(t().selected)
         .border(t().ring, 1.0)
         .radius(RADIUS_MD)
         .child(El::text(label.clone(), FS_SMALL, fg_text()).size(
@@ -72,7 +72,7 @@ pub(super) fn recorder(
         ),
     )
     .rest(if hovered {
-        t().accent
+        t().selected
     } else {
         Color::TRANSPARENT
     })
@@ -105,7 +105,7 @@ pub(super) fn shortcut_pill(text: &str, icon: Option<&'static str>, color: Color
         .tone(ChipTone::Custom(
             Color::TRANSPARENT,
             color,
-            over(t().border, t().card),
+            over(t().border, t().surface_raised),
         ))
         .width(text_w + icon_w + 29.0);
     if let Some(svg) = icon {
@@ -137,7 +137,11 @@ pub(super) fn menu_button(state: &State, kp: &str, shortcut: &ShortcutRow) -> El
         IconButtonSpec::new(&key, &title, ELLIPSIS)
             .icon_size(ICON_MD)
             .ink(if lit { fg_text() } else { dim() })
-            .fill(if lit { t().accent } else { Color::TRANSPARENT })
+            .fill(if lit {
+                t().selected
+            } else {
+                Color::TRANSPARENT
+            })
             .radius(RADIUS_MD),
         move |s: &mut State| s.settings_toggle_select(id),
     )

@@ -104,7 +104,7 @@ pub(super) fn tab_button(
         content = content.child(
             row()
                 .size(Size::Fixed(badge_w), Size::Fixed(18.0))
-                .fill(over(t().input, canvas()))
+                .fill(over(t().wash, canvas()))
                 .radius(RADIUS_LG)
                 .center()
                 .child(El::text(badge.clone(), FS_TINY, muted()).medium().size(
@@ -311,7 +311,7 @@ fn pr_back_button(state: &State, key_prefix: &str) -> El {
                 .icon_size(ICON_LG)
                 .ink(muted())
                 .fill(if hovered {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })
@@ -475,7 +475,7 @@ fn pr_meta_row(detail: &PrDetail, main_w: f32, gutter: f32) -> El {
         crate::view::tasks_page::state_label(&lowered)
     };
     let tone = if lowered.contains("merge") {
-        t().callout_important
+        t().important
     } else if lowered.contains("clos") || lowered.contains("cancel") {
         red()
     } else {
@@ -575,7 +575,7 @@ fn pr_chip_row(detail: &PrDetail, main_w: f32, gutter: f32) -> Option<El> {
             chip_row = chip_row.child(
                 row()
                     .size(Size::Fixed(w), Size::Fixed(20.0))
-                    .fill(over(t().input, canvas()))
+                    .fill(over(t().wash, canvas()))
                     .border(divider(), 1.0)
                     .radius(RADIUS_LG)
                     .center()

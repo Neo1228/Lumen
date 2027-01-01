@@ -48,11 +48,11 @@ pub(super) fn catalog_chip(
             label,
             13.0,
             true,
-            if selected { t().background } else { fg_body() },
+            if selected { t().surface } else { fg_body() },
             if selected {
-                t().foreground
+                t().text
             } else if hovered {
-                t().accent
+                t().selected
             } else {
                 crate::theme_tokens::fg_u8(ALPHA_SOFT)
             },
@@ -283,7 +283,7 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
                 el.size(Size::Fixed(78.0), Size::Fixed(28.0))
                     .radius(RADIUS_MD)
                     .fill(if selected {
-                        t().accent
+                        t().selected
                     } else {
                         Color::TRANSPARENT
                     })

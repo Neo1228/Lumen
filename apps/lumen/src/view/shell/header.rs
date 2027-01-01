@@ -176,7 +176,7 @@ fn sidebar_toggle(state: &State) -> El {
         )
         .radius(RADIUS_XS)
         .fill(if is_hovered(state, "sidebar.toggle") {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })

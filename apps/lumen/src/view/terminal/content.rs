@@ -405,12 +405,12 @@ pub(super) fn paste_prompt_el(
         .size(Size::Fixed(width), Size::Grow(1.0))
         .absolute(x, 8.0)
         .layer(5)
-        .fill(over(t().card, page))
+        .fill(over(t().surface_raised, page))
         .border(yellow(), 1.0)
         .radius(RADIUS_MD)
         .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_LG))
         .gap(SPACE_MD)
-        .child(El::text(title, FS_BODY, t().foreground))
+        .child(El::text(title, FS_BODY, t().text))
         .child(
             mono_el(body, FS_TINY, muted(), terminal_family(state))
                 .wrap()
@@ -481,12 +481,8 @@ pub(super) fn exit_badge_el(
         .radius(RADIUS_XS)
         .gap(SPACE_XS)
         .align(Align::Center)
-        .child(El::icon(icons::svg(icon), ICON_2XS, t().accent_foreground))
-        .child(El::text(
-            badge.exit.to_string(),
-            FS_TINY,
-            t().accent_foreground,
-        ))
+        .child(El::icon(icons::svg(icon), ICON_2XS, t().text))
+        .child(El::text(badge.exit.to_string(), FS_TINY, t().text))
 }
 
 /// "Jump to bottom" chip at the lower right of the grid while the view is in the history.
@@ -509,9 +505,9 @@ pub(super) fn jump_to_bottom(
     let hovered = is_hovered(state, &key);
     crate::view::widgets::press::Pressable::new(key, tr("terminal.jump_bottom"))
         .rest(if hovered {
-            over(t().accent, crate::theme_tokens::terminal_bg())
+            over(t().selected, crate::theme_tokens::terminal_bg())
         } else {
-            over(t().card, crate::theme_tokens::terminal_bg())
+            over(t().surface_raised, crate::theme_tokens::terminal_bg())
         })
         .build(
             row()
@@ -523,12 +519,8 @@ pub(super) fn jump_to_bottom(
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_SM)
                 .align(Align::Center)
-                .child(El::icon(
-                    icons::svg(AppIcon::ArrowDown),
-                    ICON_SM,
-                    t().foreground,
-                ))
-                .child(El::text(label, FS_SMALL, t().foreground).size(
+                .child(El::icon(icons::svg(AppIcon::ArrowDown), ICON_SM, t().text))
+                .child(El::text(label, FS_SMALL, t().text).size(
                     Size::Fixed(
                         text_width_px(
                             &tr_args(

@@ -501,15 +501,15 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
             .size(Size::Fixed(w), Size::Fixed(h))
             .absolute(x, y)
             .enter(tooltip_enter(above))
-            .fill(t().popover)
-            .border(over(t().border, t().popover), 1.0)
+            .fill(t().surface_raised)
+            .border(over(t().border, t().surface_raised), 1.0)
             .radius(RADIUS_MD)
             .padding(Edges::xy(SPACE_XL, SPACE_SM))
             .align(Align::Start)
             .child(tip_col);
         return Some(
             overlay_root(width, height).child(tip).child(
-                El::icon(TOOLTIP_ARROW, ICON_XS, t().popover)
+                El::icon(TOOLTIP_ARROW, ICON_XS, t().surface_raised)
                     .absolute(arrow_x, arrow_y)
                     .enter(tooltip_enter(above)),
             ),
@@ -538,21 +538,21 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
         .size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 16.0))
         .gap(0.0);
     for line in &lines {
-        text_col = text_col.child(fixed_label(line, FS_SMALL, t().background, 16.0));
+        text_col = text_col.child(fixed_label(line, FS_SMALL, t().surface, 16.0));
     }
     let tip = row()
         .key("tooltip")
         .size(Size::Fixed(w), Size::Fixed(h))
         .absolute(x, y)
         .enter(tooltip_enter(above))
-        .fill(t().foreground)
+        .fill(t().text)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_XL, SPACE_SM))
         .align(Align::Center)
         .child(text_col);
     Some(
         overlay_root(width, height).child(tip).child(
-            El::icon(TOOLTIP_ARROW, ICON_XS, t().foreground)
+            El::icon(TOOLTIP_ARROW, ICON_XS, t().text)
                 .absolute(arrow_x, arrow_y)
                 .enter(tooltip_enter(above)),
         ),

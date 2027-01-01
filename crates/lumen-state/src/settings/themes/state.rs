@@ -219,12 +219,7 @@ impl State {
             return scheme.colors();
         }
         if self.app.settings_ui.prefs.terminal_follows_app_theme {
-            let palette = if self.theme_is_dark() {
-                TerminalPalette::Midnight
-            } else {
-                TerminalPalette::Paper
-            };
-            return palette.colors();
+            return self.app_terminal_colors();
         }
         if let Some(terminal) = self
             .active_theme()
@@ -242,6 +237,31 @@ impl State {
             };
         }
         self.app.settings_ui.prefs.terminal_palette().colors()
+    }
+
+    /// The terminal on the app's own surfaces: the canvas and text of the theme in effect, with
+    /// the ANSI colours of the dark or light palette.
+    fn app_terminal_colors(&self) -> lumen_terminal::terminal::TerminalColors {
+        use lumen_terminal::terminal::{APP_CHROME_DARK, APP_CHROME_LIGHT};
+        let dark = self.theme_is_dark();
+        let (palette, (foreground, background)) = if dark {
+            (TerminalPalette::Midnight, APP_CHROME_DARK)
+        } else {
+            (TerminalPalette::Paper, APP_CHROME_LIGHT)
+        };
+        let theme = self.active_theme();
+        let custom = |keys: [&str; 2]| {
+            let colors = &theme.as_ref()?.colors;
+            let (r, g, b, _) = keys
+                .iter()
+                .find_map(|key| parse_hex_rgba(colors.get(*key)?))?;
+            Some((r, g, b))
+        };
+        lumen_terminal::terminal::TerminalColors {
+            foreground: custom(["text", "foreground"]).unwrap_or(foreground),
+            background: custom(["surface", "background"]).unwrap_or(background),
+            ansi: palette.ansi(),
+        }
     }
 
     /// Import a theme or terminal colour scheme from `path`. iTerm2 `.itermcolors`, Alacritty

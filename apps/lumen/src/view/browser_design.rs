@@ -76,11 +76,11 @@ pub(in crate::view) fn design_card(
     let shot = pick.shot.as_deref().and_then(decoded);
     let shot_h = if shot.is_some() { SHOT_H + 8.0 } else { 0.0 };
     let card_h = 24.0 + 20.0 + 6.0 + 17.0 + 8.0 + shot_h + 32.0 + 10.0 + 28.0;
-    let input_fill = over(t().input, t().card);
+    let input_fill = over(t().wash, t().surface_raised);
     let input = El::text_input(DESIGN_NOTE_KEY, pick.note.clone(), FS_BODY, fg_text())
         .placeholder(tr("shell_ux.design.note"))
         .fill(input_fill)
-        .border(over(t().border, t().card), 1.0)
+        .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, 0.0))
         .size(Size::Fixed(inner), Size::Fixed(32.0))
@@ -95,8 +95,8 @@ pub(in crate::view) fn design_card(
         .label(tr("shell_ux.design.title"))
         .size(Size::Fixed(card_w), Size::Fixed(card_h))
         .absolute(x + (w - card_w) / 2.0, (y + h - card_h - 12.0).max(y))
-        .fill(t().card)
-        .border(over(t().border, t().card), 1.0)
+        .fill(t().surface_raised)
+        .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_MD)
         .shadow(Elevation::Dialog.shadow())
         .padding(Edges::all(SPACE_XL))
@@ -173,8 +173,8 @@ pub(in crate::view) fn clear_confirm(
     }
     let panel = col()
         .key("browser.clear.dialog")
-        .fill(t().dialog_surface)
-        .border(over(t().border, t().dialog_surface), 1.0)
+        .fill(t().surface_raised)
+        .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::all(SPACE_3XL))
         .gap(0.0)

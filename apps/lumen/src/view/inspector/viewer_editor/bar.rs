@@ -176,7 +176,7 @@ pub(in crate::view::inspector) fn editor_bar(state: &State, view: &BarView, widt
                         count,
                         FS_CAPTION,
                         if bar.error.is_some() || (view.total == 0 && !bar.query.is_empty()) {
-                            t().destructive
+                            t().danger
                         } else {
                             muted()
                         },
@@ -280,7 +280,7 @@ pub(in crate::view::inspector) fn editor_bar(state: &State, view: &BarView, widt
                     El::text(
                         fit_text(&message, FS_CAPTION, inner, false),
                         FS_CAPTION,
-                        t().destructive,
+                        t().danger,
                     )
                     .size(Size::Grow(1.0), Size::Fixed(14.0)),
                 ),

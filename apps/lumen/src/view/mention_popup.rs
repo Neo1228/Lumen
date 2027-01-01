@@ -109,8 +109,8 @@ pub(in crate::view) fn mention_popup(
         .role("listbox")
         .label(label.clone())
         .size(Size::Fixed(width), Size::Fixed(panel_h))
-        .fill(t().popover)
-        .border(over(t().border, t().popover), BORDER)
+        .fill(t().surface_raised)
+        .border(over(t().border, t().surface_raised), BORDER)
         .radius(RADIUS_LG)
         .padding(Edges::all(PAD))
         .gap(ROW_GAP);

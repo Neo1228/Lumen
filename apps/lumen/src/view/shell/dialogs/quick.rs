@@ -64,18 +64,18 @@ pub(super) fn quick_manage_dialog(
             .size(Size::Grow(1.0), Size::Fixed(26.0))
             .radius(RADIUS_SM)
             .fill(if on {
-                t().accent
+                t().selected
             } else if active {
                 fg_u8(ALPHA_HOVER)
             } else {
                 Color::TRANSPARENT
             })
-            .border(over(t().border, t().panel_surface), 1.0)
+            .border(over(t().border, t().surface_raised), 1.0)
             .center()
             .child(fixed_label(
                 &label,
                 FS_SMALL,
-                if on { t().accent_foreground } else { fg_body() },
+                if on { t().text } else { fg_body() },
                 16.0,
             ))
     };
@@ -126,7 +126,7 @@ pub(super) fn quick_manage_dialog(
             .radius(RADIUS_SM)
             .border(
                 if view.focus == QuickField::Enter {
-                    over(t().ring, t().panel_surface)
+                    over(t().ring, t().surface_raised)
                 } else {
                     Color::TRANSPARENT
                 },

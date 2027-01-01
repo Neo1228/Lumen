@@ -24,10 +24,10 @@ fn contrast(a: Color, b: Color) -> f32 {
 fn warning_text_and_muted_text_meet_contrast() {
     let d = ThemeTokens::dark();
     let l = ThemeTokens::light();
-    assert!(contrast(d.warning_text, d.worktree_sidebar) >= 4.5);
-    assert!(contrast(l.warning_text, l.background) >= 4.5);
-    assert!(contrast(d.muted_foreground, d.background) >= 4.5);
-    assert!(contrast(l.muted_foreground, l.background) >= 4.5);
+    assert!(contrast(d.warning, d.surface_frame) >= 4.5);
+    assert!(contrast(l.warning, l.surface) >= 4.5);
+    assert!(contrast(d.text_muted, d.surface) >= 4.5);
+    assert!(contrast(l.text_muted, l.surface) >= 4.5);
 }
 
 /// State fills (PR state pill, merge button, danger button rest and hover) carry the ink that
@@ -42,44 +42,26 @@ fn state_fill_inks_meet_wcag_aa() {
         ThemeTokens::dark().high_contrast(),
         ThemeTokens::light().high_contrast(),
     ] {
-        let hover = mix(theme.foreground, theme.success, 15.0);
+        let hover = mix(theme.text, theme.success, 15.0);
         let danger_rest = if theme.dark {
             over(
-                Color::rgba(
-                    theme.destructive.r,
-                    theme.destructive.g,
-                    theme.destructive.b,
-                    153,
-                ),
-                theme.panel_surface,
+                Color::rgba(theme.danger.r, theme.danger.g, theme.danger.b, 153),
+                theme.surface_raised,
             )
         } else {
-            theme.destructive
+            theme.danger
         };
         let danger_hover = over(
-            Color::rgba(
-                theme.destructive.r,
-                theme.destructive.g,
-                theme.destructive.b,
-                230,
-            ),
-            theme.panel_surface,
+            Color::rgba(theme.danger.r, theme.danger.g, theme.danger.b, 230),
+            theme.surface_raised,
         );
         let fills = [
             ("success", theme.success, [white, black]),
             ("success hover", hover, [white, black]),
-            ("merged", theme.callout_important, [white, black]),
-            ("closed", theme.destructive, [white, black]),
-            (
-                "danger rest",
-                danger_rest,
-                [white, theme.destructive_foreground],
-            ),
-            (
-                "danger hover",
-                danger_hover,
-                [white, theme.destructive_foreground],
-            ),
+            ("merged", theme.important, [white, black]),
+            ("closed", theme.danger, [white, black]),
+            ("danger rest", danger_rest, [white, theme.on_danger]),
+            ("danger hover", danger_hover, [white, theme.on_danger]),
         ];
         for (name, fill, inks) in fills {
             let ink = readable_ink(fill, &inks);
@@ -115,22 +97,18 @@ fn state_and_material_fills_keep_text_at_aa() {
         };
         let label = format!("dark={dark} high={high}");
         for (surface, bg) in [
-            ("background", theme.background),
-            ("card", theme.card),
-            ("sidebar", theme.worktree_sidebar),
+            ("surface", theme.surface),
+            ("surface_side", theme.surface_side),
+            ("surface_frame", theme.surface_frame),
             ("popover", Material::Popover.fill()),
             ("sheet", Material::Sheet.fill()),
-            ("panel", theme.panel_surface),
         ] {
             for (state, fill) in [
                 ("rest", bg),
                 ("hover", over(tint, over(state_hover(), bg))),
                 ("selected", over(tint, over(state_selected(), bg))),
             ] {
-                for (ink, fg) in [
-                    ("foreground", theme.foreground),
-                    ("muted", theme.muted_foreground),
-                ] {
+                for (ink, fg) in [("foreground", theme.text), ("muted", theme.text_muted)] {
                     assert_text_aa(&format!("{label} {surface} {state} {ink}"), fg, fill);
                 }
             }
@@ -167,179 +145,5 @@ fn assert_text_aa(name: &str, fg: Color, bg: Color) {
     );
 }
 
-/// Every UI text pair in both appearances meets WCAG AA (4.5:1).
-///
-/// Syntax-highlighting colours are excluded: they follow the editor palette rather than
-/// the interface ink. Focus rings and low-emphasis borders are non-text cues; the
-/// structural split dividers are checked separately at 3:1.
-#[test]
-fn text_token_pairs_meet_wcag_aa() {
-    for (label, theme) in [
-        ("dark", ThemeTokens::dark()),
-        ("light", ThemeTokens::light()),
-    ] {
-        let surfaces = [
-            ("background", theme.background),
-            ("card", theme.card),
-            ("popover", theme.popover),
-            ("sidebar", theme.sidebar),
-            ("worktree_sidebar", theme.worktree_sidebar),
-            ("panel_surface", theme.panel_surface),
-            ("editor_surface", theme.editor_surface),
-        ];
-        for (surface, bg) in surfaces {
-            assert_text_aa(
-                &format!("{label}: foreground on {surface}"),
-                theme.foreground,
-                bg,
-            );
-            assert_text_aa(
-                &format!("{label}: muted_foreground on {surface}"),
-                theme.muted_foreground,
-                bg,
-            );
-            assert_text_aa(
-                &format!("{label}: destructive on {surface}"),
-                theme.destructive,
-                bg,
-            );
-            assert_text_aa(&format!("{label}: success on {surface}"), theme.success, bg);
-            assert_text_aa(
-                &format!("{label}: warning_text on {surface}"),
-                theme.warning_text,
-                bg,
-            );
-            assert_text_aa(
-                &format!("{label}: callout_note on {surface}"),
-                theme.callout_note,
-                bg,
-            );
-            assert_text_aa(
-                &format!("{label}: callout_important on {surface}"),
-                theme.callout_important,
-                bg,
-            );
-        }
-        // Selected and hovered fills carry neutral text and ink; status colours stay on
-        // plain surfaces (resting rows and badges), not on accent fills.
-        for (surface, bg) in [
-            ("accent", theme.accent),
-            ("worktree_sidebar_accent", theme.worktree_sidebar_accent),
-        ] {
-            assert_text_aa(
-                &format!("{label}: foreground on {surface}"),
-                theme.foreground,
-                bg,
-            );
-            assert_text_aa(
-                &format!("{label}: muted_foreground on {surface}"),
-                theme.muted_foreground,
-                bg,
-            );
-        }
-        // Ink on filled controls.
-        assert_text_aa(
-            &format!("{label}: primary ink"),
-            theme.primary_foreground,
-            theme.primary,
-        );
-        assert_text_aa(
-            &format!("{label}: secondary ink"),
-            theme.secondary_foreground,
-            theme.secondary,
-        );
-        assert_text_aa(
-            &format!("{label}: accent ink"),
-            theme.accent_foreground,
-            theme.accent,
-        );
-        assert_text_aa(
-            &format!("{label}: destructive ink"),
-            theme.destructive_foreground,
-            theme.destructive,
-        );
-        assert_text_aa(
-            &format!("{label}: popover ink"),
-            theme.popover_foreground,
-            theme.popover,
-        );
-        assert_text_aa(
-            &format!("{label}: sidebar ink"),
-            theme.sidebar_foreground,
-            theme.sidebar,
-        );
-        assert_text_aa(
-            &format!("{label}: sidebar-accent ink"),
-            theme.worktree_sidebar_accent_foreground,
-            theme.worktree_sidebar_accent,
-        );
-        // Tab strip labels over the strip and over the active pill.
-        for (surface, base) in [
-            ("background", theme.background),
-            ("card", theme.card),
-            ("sidebar", theme.sidebar),
-            ("worktree_sidebar", theme.worktree_sidebar),
-        ] {
-            assert_text_aa(
-                &format!("{label}: inactive tab on {surface}"),
-                theme.tab_inactive_foreground,
-                base,
-            );
-            assert_text_aa(
-                &format!("{label}: active tab on {surface}"),
-                theme.tab_active_foreground,
-                tab_active_over(base),
-            );
-        }
-        // Chat transcript text on the canvas, user bubbles and code cards.
-        for (surface, bg) in [
-            ("chat_canvas", theme.chat_canvas),
-            ("chat_user_surface", theme.chat_user_surface),
-            ("chat_code_surface", theme.chat_code_surface),
-            ("chat_inline_code_surface", theme.chat_inline_code_surface),
-        ] {
-            assert_text_aa(
-                &format!("{label}: chat_foreground on {surface}"),
-                theme.chat_foreground,
-                bg,
-            );
-            assert_text_aa(
-                &format!("{label}: chat_foreground_strong on {surface}"),
-                theme.chat_foreground_strong,
-                bg,
-            );
-            assert_text_aa(
-                &format!("{label}: chat_foreground_faint on {surface}"),
-                theme.chat_foreground_faint,
-                bg,
-            );
-        }
-        assert_text_aa(
-            &format!("{label}: code text"),
-            theme.chat_code_foreground,
-            theme.chat_code_surface,
-        );
-        assert_text_aa(
-            &format!("{label}: chat on composer"),
-            theme.chat_foreground,
-            theme.chat_composer_surface,
-        );
-        // The composer's idle hint is a placeholder, held to the 3:1 non-text/placeholder floor.
-        let hint = contrast(theme.chat_hint, theme.chat_composer_surface);
-        assert!(
-            hint >= 3.0,
-            "{label}: chat_hint contrast {hint:.2}:1 below 3:1"
-        );
-        // Split dividers must stay visible on the pane surface at 3:1.
-        for (name, color) in [
-            ("split_divider", theme.split_divider),
-            ("split_divider_hover", theme.split_divider_hover),
-        ] {
-            let ratio = contrast(color, theme.card);
-            assert!(
-                ratio >= 3.0,
-                "{label}: {name} contrast {ratio:.2}:1 below 3:1"
-            );
-        }
-    }
-}
+#[path = "theme_tokens_pairs_tests.rs"]
+mod pairs;

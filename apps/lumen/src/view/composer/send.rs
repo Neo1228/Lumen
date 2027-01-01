@@ -34,11 +34,11 @@ pub(super) fn send_button(state: &State) -> El {
     let (send_bg, send_color) = if stops {
         (
             if send_hovered {
-                crate::theme_tokens::mix(t().secondary, surface, 80.0)
+                crate::theme_tokens::mix(t().fill, surface, 80.0)
             } else {
-                t().secondary
+                t().fill
             },
-            t().secondary_foreground,
+            t().text,
         )
     } else if empty {
         (crate::theme_tokens::mix(fg_text(), surface, 12.0), muted())

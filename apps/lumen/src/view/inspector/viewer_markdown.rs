@@ -153,7 +153,7 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
     let pre_h = (h - FRONT_CHROME_H).max(0.0);
     let (pre_bg, pre_border) = if crate::theme_tokens::is_dark() {
         let wash = crate::view::brand::white(15);
-        let bg = over(wash, over(t().secondary.alpha(102), t().background));
+        let bg = over(wash, over(t().fill.alpha(102), t().surface));
         (bg, over(wash, bg))
     } else {
         let bg = crate::view::brand::FRONT_MATTER_FILL_LIGHT;
@@ -172,14 +172,14 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
         .radius(RADIUS_XS)
         // The border sits over the card's own wash, so the hairline is composited here rather than
         // left to the page behind it.
-        .fill(t().secondary.alpha(102))
+        .fill(t().fill.alpha(102))
         .border(
             over(
                 {
                     let border = t().border;
                     border.alpha((f32::from(border.a) * 0.6) as u8)
                 },
-                over(t().secondary.alpha(102), t().background),
+                over(t().fill.alpha(102), t().surface),
             ),
             1.0,
         )

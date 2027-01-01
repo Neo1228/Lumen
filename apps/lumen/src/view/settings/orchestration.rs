@@ -21,7 +21,7 @@ use crate::view::theme::{
     FS_MD, ICON_LG, ICON_MD, ICON_XL, RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL,
     SPACE_XS,
 };
-use crate::view::theme::{control_border, fg_text, muted, over, red, wash};
+use crate::view::theme::{control_border, fg_text, muted, over, red, select_fill, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered};
 
 /// Skill setup card: icon tile, status pill, error, description, action.
@@ -38,7 +38,7 @@ const RECHECK_H_PX: f32 = 32.0;
 
 /// The status pill: 11px medium text in a bordered pill with a 6px dot.
 fn status_pill(text: &str, tone: Color, base: Color) -> (El, f32) {
-    let card = t().card;
+    let card = t().surface_raised;
     let fill = over(wash(base, 26), card);
     let border = over(wash(base, 102), card);
     let w = crate::view::widgets::badge_pill_width(text, 11.0, true, 8.0, true);
@@ -150,8 +150,8 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     let tile = row()
         .size(Size::Fixed(SKILL_TILE_PX), Size::Fixed(SKILL_TILE_PX))
         .radius(RADIUS_MD)
-        .fill(t().background)
-        .border(over(t().border, t().background), 1.0)
+        .fill(t().surface)
+        .border(over(t().border, t().surface), 1.0)
         .center()
         .child(El::icon(icons::svg(AppIcon::Workflow), ICON_XL, fg_text()));
     let header = row()
@@ -180,7 +180,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     let button_w = 10.0 + 14.0 + 6.0 + label_w + 10.0;
     let recheck = crate::view::widgets::press::Pressable::new(key, label.clone())
         .rest(if hovered {
-            over(wash(t().accent, if t().dark { 128 } else { 255 }), t().card)
+            select_fill()
         } else {
             Color::TRANSPARENT
         })
@@ -272,8 +272,8 @@ fn starter_card(
     let tile = row()
         .size(Size::Fixed(32.0), Size::Fixed(32.0))
         .radius(RADIUS_SM)
-        .fill(t().background)
-        .border(over(t().border, t().background), 1.0)
+        .fill(t().surface)
+        .border(over(t().border, t().surface), 1.0)
         .center()
         .child(El::icon(
             icons::svg(starter_icon(starter.id)),
@@ -290,7 +290,11 @@ fn starter_card(
         })
         .child(tile);
     let card = crate::view::widgets::press::Pressable::new(key, title)
-        .rest(if hovered { t().accent } else { control_fill() })
+        .rest(if hovered {
+            t().selected
+        } else {
+            control_fill()
+        })
         .build(
             row()
                 .size(Size::Fixed(width), Size::Fixed(height))

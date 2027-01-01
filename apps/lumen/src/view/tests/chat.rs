@@ -426,7 +426,7 @@ fn a_failed_count_is_readable_in_both_themes() {
     for dark in [true, false] {
         crate::theme_tokens::set_dark(dark);
         let t = crate::theme_tokens::tokens();
-        let ratio = contrast_ratio(t.destructive, t.chat_canvas);
+        let ratio = contrast_ratio(t.danger, t.surface);
         assert!(ratio >= 4.5, "dark {dark}: {ratio}");
     }
     crate::theme_tokens::set_dark(true);

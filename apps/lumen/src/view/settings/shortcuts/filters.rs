@@ -208,7 +208,7 @@ pub(super) fn facet_item(
 ) -> El {
     let hovered = is_hovered(state, &key);
     let color = if selected {
-        t().accent_foreground
+        t().text
     } else if hovered {
         fg_text()
     } else {
@@ -225,7 +225,7 @@ pub(super) fn facet_item(
     let name = El::text(shown, FS_SMALL, color).size(Size::Grow(1.0), Size::Fixed(16.0));
     crate::view::widgets::press::Pressable::new(key, format!("{label} {count}"))
         .rest(if selected {
-            t().accent
+            t().selected
         } else if hovered {
             fg_u8(ALPHA_HOVER)
         } else {

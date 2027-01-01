@@ -180,18 +180,14 @@ impl Aligner {
 /// Selection highlight colour: the link hue mixed into the chat canvas (17 % light, so that
 /// selected code keeps 4.5:1, / 40 % dark).
 pub(in crate::view) fn selection_fill() -> Color {
-    mix(
-        t().callout_note,
-        t().chat_canvas,
-        if t().dark { 40.0 } else { 17.0 },
-    )
+    mix(t().info, t().surface, if t().dark { 40.0 } else { 17.0 })
 }
 
 /// [`selection_fill`] as a wash, for painting over an item: on the canvas it composes to the same
 /// colour, and on a code block, a user bubble or an inline chip it still shows.
 pub(in crate::view) fn selection_wash() -> Color {
     let alpha = if t().dark { 0x66 } else { 0x2b };
-    crate::view::theme::wash(t().callout_note, alpha)
+    crate::view::theme::wash(t().info, alpha)
 }
 
 /// A selected span inside an item: `(dy, h, x, w)`.
