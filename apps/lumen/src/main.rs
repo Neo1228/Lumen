@@ -158,8 +158,7 @@ fn main() {
         eprintln!("lumen: could not raise the open-file limit: {err}");
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // Started to decode one document, as an agent's launcher, or by `ssh` to ask for a passphrase
-    // or a confirmation.
+    // Started to decode one document, to launch an agent, or by `ssh` to ask a person.
     let helper = state::document_helper_main()
         .or_else(|| lumen_core::proc::launcher_main(state::i18n::agent_prompt_refusal));
     if let Some(code) = helper.or_else(|| state::askpass_helper(&args)) {
