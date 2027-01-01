@@ -81,10 +81,12 @@ class Model(BaseHTTPRequestHandler):
         else:
             pieces = [paragraph(i) for i in range(6)]
         try:
-            for piece in pieces:
-                self.event({"choices": [{"index": 0, "delta": {"content": piece}}]})
+            start = time.monotonic()
+            for index, piece in enumerate(pieces):
                 if paced:
-                    time.sleep(STREAM_PAUSE_S)
+                    # A fixed timetable: a late chunk does not push back the ones after it.
+                    time.sleep(max(0.0, start + index * STREAM_PAUSE_S - time.monotonic()))
+                self.event({"choices": [{"index": 0, "delta": {"content": piece}}]})
             self.event({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
@@ -147,6 +149,17 @@ def write_workspace(folder):
     (folder / "large.rs").write_text("\n".join(lines))
 
 
+def choose_model(data):
+    """Make this script's server the picked model. Left to itself the app picks an agent CLI
+    it finds on the machine, which answers (or fails to) in its own time."""
+    gateway = {"opengateway": {"models": [{"id": MODEL, "label": MODEL}]}}
+    (data / "provider.json").write_text(json.dumps(gateway))
+    # A store with no session is ignored, so it holds one empty chat.
+    chat = {"id": "s1", "title": "New session", "badge": "A", "messages": []}
+    store = {"version": 4, "sessions": [chat], "provider": "opengateway", "model": MODEL}
+    (data / "sessions.json").write_text(json.dumps(store))
+
+
 def load():
     """The one-minute load average; 0 where the system has none."""
     return os.getloadavg()[0] if hasattr(os, "getloadavg") else 0.0
@@ -167,6 +180,7 @@ def run_once(binary, url, out, index, extra_env):
         data.mkdir()
         write_workspace(workspace)
         (data / "onboarding.json").write_text('{"seen":true}')
+        choose_model(data)
         script = base / "script.json"
         script.write_text(json.dumps(scenario()))
         stats = out / f"run-{index}"

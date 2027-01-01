@@ -79,6 +79,7 @@ mod page;
 mod pages;
 mod panes;
 mod pickers;
+pub(crate) mod pinch;
 mod plugin_page;
 mod prelude;
 mod queue_panel;

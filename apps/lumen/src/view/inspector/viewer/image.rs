@@ -207,8 +207,7 @@ pub(super) fn viewer_image_body(
     let (w, h) = ((iw * scale).max(1.0), (ih * scale).max(1.0));
     let max_pan_x = ((w - avail_w) * 0.5).max(0.0);
     let max_pan_y = ((h - avail_h) * 0.5).max(0.0);
-    let pan_x = view.pan.0.clamp(-max_pan_x, max_pan_x);
-    let pan_y = view.pan.1.clamp(-max_pan_y, max_pan_y);
+    let (pan_x, pan_y) = state.image_painted_pan((max_pan_x, max_pan_y));
     let x = (avail_w - w) * 0.5 + pan_x;
     let y = (avail_h - h) * 0.5 + pan_y;
 

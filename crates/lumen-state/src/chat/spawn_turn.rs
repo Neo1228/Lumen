@@ -127,8 +127,10 @@ pub(super) fn spawn_chat_turn_with(
     extras: TurnExtras,
 ) -> mpsc::Receiver<ChatEvent> {
     let language = lumen_i18n::current();
+    let spill_folder = lumen_provider::spill::carrying(|| ());
     stream_events(move |emit| {
         lumen_i18n::set_current(language);
+        spill_folder();
         if let Some(save) = &extras.after_save {
             save.wait(&request.cancel);
         }

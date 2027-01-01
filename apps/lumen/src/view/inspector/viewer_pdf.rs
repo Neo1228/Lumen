@@ -268,6 +268,7 @@ fn pdf_canvas(
         PdfZoom::FitPage => (avail_w / pw.max(1.0)).min(avail_h / ph.max(1.0)),
         PdfZoom::Percent(percent) => natural * f32::from(percent) / 100.0,
     };
+    state.pdf_note_percent(scale / natural * 100.0);
     let (w, h) = ((pw * scale).max(1.0), (ph * scale).max(1.0));
     let max_scroll = (h + 24.0 - height).max(0.0);
     state.report_viewer_extent(path, h + 24.0, height);

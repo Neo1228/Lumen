@@ -14,6 +14,8 @@ use crate::State;
 
 /// Zoom steps in percent.
 const ZOOM_STEPS: [u16; 9] = [25, 50, 75, 100, 125, 150, 200, 300, 400];
+/// Pinch spread that moves one rung of [`ZOOM_STEPS`].
+const PDF_STEP: f32 = 1.25;
 /// Rendered full-size pages kept.
 const MAX_PAGES: usize = 12;
 /// Rendered thumbnails kept.
@@ -50,6 +52,10 @@ pub(crate) struct PdfUi {
     thumb_visible: Cell<usize>,
     /// After paging up from the top edge, land at the bottom of the previous page.
     bottom_pending: Cell<bool>,
+    /// Size of the page on screen in percent of its natural size, as the view painted it.
+    shown_percent: Cell<u16>,
+    /// Pinch spread not yet worth a zoom step.
+    spread: Option<f32>,
     /// Page and zoom left behind by documents shown earlier (oldest first), restored on return.
     remembered: Vec<(String, (usize, PdfZoom))>,
 }
@@ -478,6 +484,45 @@ impl State {
             .find(|step| *step < current)
             .unwrap_or(25);
         self.set_pdf_zoom(PdfZoom::Percent(next));
+    }
+
+    /// The view reports how large it painted the page; a pinch steps from there.
+    pub fn pdf_note_percent(&self, percent: f32) {
+        self.code
+            .tools
+            .ext
+            .pdf
+            .shown_percent
+            .set(percent.round() as u16);
+    }
+
+    /// Spread a pinch at height `y` over the page box that starts at `top`. A full step moves
+    /// one rung up or down the ladder of the zoom keys and keeps that height of the page put.
+    pub(crate) fn pdf_pinch(&mut self, y: f32, factor: f32, top: f32) {
+        let spread = self.code.tools.ext.pdf.spread.unwrap_or(1.0) * factor;
+        let larger = spread >= PDF_STEP;
+        if !larger && spread > PDF_STEP.recip() {
+            self.code.tools.ext.pdf.spread = Some(spread);
+            return;
+        }
+        self.code.tools.ext.pdf.spread = None;
+        let shown = match self.code.tools.ext.pdf.zoom {
+            PdfZoom::Percent(percent) => percent,
+            _ => self.code.tools.ext.pdf.shown_percent.get().max(1),
+        };
+        let mut rungs = ZOOM_STEPS.into_iter();
+        let next = if larger {
+            rungs.find(|step| *step > shown)
+        } else {
+            rungs.rev().find(|step| *step < shown)
+        };
+        let Some(next) = next else {
+            return;
+        };
+        let scroll = self.preview.viewer_scroll;
+        self.set_pdf_zoom(PdfZoom::Percent(next));
+        let grow = f32::from(next) / f32::from(shown) - 1.0;
+        self.preview.viewer_scroll = (scroll + (y - top) * grow).max(0.0);
     }
 
     pub fn pdf_toggle_thumbs(&mut self) {

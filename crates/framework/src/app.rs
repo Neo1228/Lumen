@@ -117,8 +117,8 @@ pub struct AppSpec<S: 'static> {
     /// Called for a middle-button press with the hit key under the pointer (tab close, etc.).
     pub on_pointer_middle: Option<fn(&mut S, f32, f32, Option<String>)>,
     pub on_pointer_up: Option<fn(&mut S, f32, f32, Option<String>)>,
-    /// Two-finger pinch/trackpad magnification: pointer position and magnification delta.
-    pub on_pinch: Option<fn(&mut S, f32, f32, f32)>,
+    /// Two-finger trackpad magnification: pointer position, delta and what is under it.
+    pub on_pinch: Option<crate::PinchHandler<S>>,
     pub on_context: Option<fn(&mut S, f32, f32, Option<String>)>,
     /// The Menu key or Shift+F10: position and key of the focused element, and whether it takes
     /// typed text. Without it the request goes to [`AppSpec::on_context`].
@@ -499,8 +499,9 @@ impl<S: 'static> AppSpec<S> {
         self
     }
 
-    /// Callback for a trackpad pinch magnification gesture: pointer position and delta.
-    pub const fn on_pinch(mut self, callback: fn(&mut S, f32, f32, f32)) -> Self {
+    /// Callback for a trackpad pinch magnification gesture: pointer position, delta and the
+    /// element under the pointer. The window library reports pinch on macOS only.
+    pub const fn on_pinch(mut self, callback: crate::PinchHandler<S>) -> Self {
         self.on_pinch = Some(callback);
         self
     }

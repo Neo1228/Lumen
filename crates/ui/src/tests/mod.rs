@@ -6,6 +6,7 @@ mod effects;
 mod enter;
 mod focus;
 mod hit_order;
+mod idle_wakes;
 mod layout;
 mod motion;
 mod pointer;
