@@ -26,7 +26,7 @@ Settings that an [administrator policy](administrator-policy.md) limits are labe
 | Git & source control | Workspace | Branch prefix, commit style and message prompt, comparison base, pull request defaults, forge API budgets |
 | Task sources | Workspace | Default task source, type, state and merge method |
 | Editor | Editor & terminal | Vim bindings, fonts, indentation, wrap, format on save, minimap, inline blame, diff view defaults, Markdown view |
-| Terminal | Editor & terminal | Shell, font, scrollback, palette and theme import, bell, saved quick commands |
+| Terminal | Editor & terminal | Shell, font, scrollback, palette and theme import, saved quick commands |
 | Integrations | Connections | GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Linear and Jira accounts ([Forge](forge.md)) |
 | MCP servers | Connections | User and workspace MCP servers |
 | Plugins | Connections | Installed plugins, trust, catalogs |
@@ -43,7 +43,7 @@ Every pane is a stack of titled cards. A row has a 14px title over a wrapping de
 | Control | Used for | Keyboard |
 | --- | --- | --- |
 | Switch | On/off settings | `Tab` to focus, `Space` or `Enter` toggles |
-| Segmented control | Two to four short choices (Theme, Density, Reduce motion, Mode) | `Tab` to focus an option, `Enter` selects |
+| Segmented control | Two to four short choices (Theme, Reduce motion, Mode) | `Tab` to focus an option, `Enter` selects |
 | Select | Longer lists (Language, Colour theme, Reasoning effort, terminal font and palette) | `Enter` or click opens a floating list under the trigger; `Up`/`Down` move, `Home`/`End` jump, typing jumps to a label, `Enter` or `Space` applies, `Esc` or `Tab` closes |
 | Outline button | Actions (Reload, Reset all, Send test, Apply) | `Tab`, `Enter` |
 | Text field | Paths, names, URLs | click or `Tab`; `Enter` applies |
@@ -103,7 +103,7 @@ The Settings search filters the catalogue of every setting row across panes, up 
 
 **Colour theme** in Appearance selects the built-in palette or a custom JSON theme from `<data dir>/themes/`. The theme folder reloads live: edit, add or remove a file and the picker updates on the next poll. The file format and colour keys are documented in the [themes guide](themes.md) and the [settings reference](../reference/settings.md#custom-colour-themes). Terminal colour schemes in iTerm2, Alacritty, Ghostty and Kitty formats import from **Terminal → Import colour scheme** into the same theme format.
 
-**Density** (`Comfortable` or `Compact`) changes spacing in Settings and across the app: sidebar session, agent and activity rows, file-tree rows, context-menu rows and Settings rows. **Reduce motion** has `System`, `Reduced` and `Full`: `System` reads the host setting off the UI thread — macOS Reduce Motion, Linux GNOME `enable-animations` (off means reduced), or Windows `MinAnimate` (`0` means reduced). When motion is reduced, carets stop blinking, pet animation holds still, hover, press and focus fades land at once, loading placeholders stop pulsing, and spring transitions snap to their targets. On macOS, scrollbars fade out after about a second without scrolling and return when you scroll or point at them.
+**Reduce motion** has `System`, `Reduced` and `Full`: `System` reads the host setting off the UI thread — macOS Reduce Motion, Linux GNOME `enable-animations` (off means reduced), or Windows `MinAnimate` (`0` means reduced). When motion is reduced, carets stop blinking, pet animation holds still, hover, press and focus fades land at once, loading placeholders stop pulsing, and spring transitions snap to their targets. On macOS, scrollbars fade out after about a second without scrolling and return when you scroll or point at them.
 
 Notification sounds play through the same worker path that raises the desktop banner. **Settings → Notifications** has two sound pickers: **Agent task sound** for finished agent tasks and **Notification sound** for every other event (Glass, Ping, Pop, Submarine, Tink, Basso, Blow, Bottle, Frog, Funk, Hero, Morse, Purr, Sosumi or None). Muted workspaces stay silent. See [Notifications and inbox](notifications.md) for delivery rules, quiet hours and the inbox.
 
@@ -112,7 +112,7 @@ Notification sounds play through the same worker path that raises the desktop ba
 | Store | Settings |
 | --- | --- |
 | `sessions.json` | Built-in theme dark/light flag, approval policy, keep-awake, notifications master flag, Vim mode, format on save, zoom, sidebar/inspector geometry, workspace checkpoint metadata, muted workspaces |
-| `preferences.json` | Language, notification per-event toggles, sound switch and per-event sound choices, do not disturb, quiet hours, density, reduce motion, custom theme id, editor and terminal font sizes, terminal palette, indentation, word wrap, terminal shell, terminal scrollback, copy on select, menu bar visibility |
+| `preferences.json` | Language, notification per-event toggles, sound switch and per-event sound choices, do not disturb, quiet hours, reduce motion, custom theme id, editor and terminal font sizes, terminal palette, indentation, word wrap, terminal shell, terminal scrollback, copy on select, menu bar visibility |
 | `workflow.json` | Tasks defaults, merge method, browser search engine and home page, artifact preview size and list length, Git defaults (fetch interval, base branch, branch prefix, worktree location, commit style), feature flag overrides, saved SSH hosts |
 | `quick-commands.json` | Saved terminal commands |
 | `themes/<id>.json` | Custom colour themes (UI tokens and terminal colours) |

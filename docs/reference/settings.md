@@ -64,14 +64,13 @@ These preferences have no slot in the session store and live in `preferences.jso
 | `notify_approval` | bool | true | Notifications -> Agent needs input |
 | `notify_error` | bool | true | Notifications -> Errors |
 | `notify_job` | bool | true | Notifications -> Background jobs |
-| `notify_terminal_bell` | bool | false | Terminal -> Terminal bell notifications |
+| `notify_terminal_bell` | bool | false | Notifications -> Terminal bell |
 | `dnd` | bool | false | Notifications -> Do not disturb |
 | `quiet_hours` | bool | false | Notifications -> Quiet hours |
 | `quiet_start` | integer | 1320 | Notifications -> Quiet hours start (minutes since midnight) |
 | `quiet_end` | integer | 420 | Notifications -> Quiet hours end (minutes since midnight) |
 | `indent_width` | integer | 0 | Editor -> Default indentation; 0 keeps the language default |
 | `terminal_shell` | string | empty | Terminal -> Shell; empty uses the account shell |
-| `density` | string | `comfortable` | Appearance -> Density |
 | `editor_font_size` | number | 13.0 | Editor -> Editor font size (9-24 px) |
 | `terminal_font_size` | number | 13.0 | Terminal -> Terminal font size (9-24 px) |
 | `terminal_font_family` | string | `default` | Terminal -> Terminal font family |

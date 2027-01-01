@@ -4,7 +4,7 @@ Telemetry in Lumen is opt-in, off by default and local-first. This page is the c
 
 ## Rules
 
-- Nothing is recorded until you answer the first-run dialog with **Turn on**, or flip **Settings > Privacy > Telemetry**. The default and the answer to a stray key press is off.
+- Nothing is recorded until you answer the first-run dialog with **Turn on**, or flip **Settings > Privacy > Keep a usage log on this computer**. The default and the answer to a stray key press is off.
 - `DO_NOT_TRACK=1`, `LUMEN_TELEMETRY_DISABLED=1` and any CI environment (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `TF_BUILD`, `JENKINS_URL`) switch everything off, whatever you chose.
 - Recorded events go to a local log (`<data dir>/telemetry/events.jsonl`, newest 500 kept). Nothing leaves the computer unless you also configure an endpoint with `lumen telemetry endpoint <url>`. Lumen ships no endpoint.
 - The endpoint must be `https://` (plain `http://` only for `localhost`) and must not embed credentials.

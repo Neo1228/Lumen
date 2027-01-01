@@ -5,7 +5,7 @@ Both are opt-in, local-first and visible. Lumen ships no collection endpoint: no
 ## Telemetry
 
 * The first start asks once. **No thanks** is the default answer (Enter and Escape choose it); **Turn on** needs a click. **See what is recorded** opens the log viewer first.
-* Settings > Privacy > Telemetry turns it on or off at any time. `DO_NOT_TRACK=1`, `LUMEN_TELEMETRY_DISABLED=1` and CI environments override your choice.
+* Settings > Privacy > Keep a usage log on this computer turns it on or off at any time. `DO_NOT_TRACK=1`, `LUMEN_TELEMETRY_DISABLED=1` and CI environments override your choice.
 * Recorded events are a closed list of counts of feature use (see the [telemetry reference](../reference/telemetry.md)): never file names, prompts, terminal output, paths or anything free-form. They are kept in `<data dir>/telemetry/events.jsonl`.
 * **View log** shows each event and, when an endpoint is configured, the exact body of the next upload. **Delete data** removes the log and the outbox. Opting out also deletes the random install id.
 * To send events somewhere, enter an `https://` URL in **Settings → Privacy → Telemetry endpoint** and press Apply (or run `lumen telemetry endpoint https://collector.invalid/in`, then restart Lumen). Clear the field to stop uploads and drop queued events. Plain `http://` is accepted only for `localhost`.
