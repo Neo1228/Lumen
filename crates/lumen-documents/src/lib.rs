@@ -26,7 +26,7 @@ mod work;
 pub use fonts::set_font_source;
 pub use helper::{Cancel, MEMORY_LIMIT_MIB, TIME_LIMIT_SECONDS, helper_main};
 #[cfg(any(test, feature = "test-support"))]
-pub use helper::{helper_id, use_helper_for_tests};
+pub use helper::{font_questions, helper_id, use_helper_for_tests};
 pub use pdf::{MAX_PDF_BYTES, PdfDocument, PdfPage, load_pdf};
 pub use svg::{MAX_SVG_BYTES, SvgDocument, load_svg};
 #[cfg(any(test, feature = "test-support"))]

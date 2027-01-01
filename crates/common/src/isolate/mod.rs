@@ -70,6 +70,7 @@ const EXIT_MEMORY: i32 = 71;
 const EXIT_TIME: i32 = 72;
 const EXIT_FAILED: i32 = 73;
 /// Instead of the signal of an abort; what was written before says which kind.
+#[cfg(any(unix, test))]
 const EXIT_ABORT: i32 = 74;
 
 /// A running helper. Dropping it ends it.

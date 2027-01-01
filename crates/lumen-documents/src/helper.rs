@@ -187,6 +187,8 @@ fn converse(
             Message::Font(ask) => ask,
             Message::Ready => return Err(io::ErrorKind::InvalidData.into()),
         };
+        #[cfg(any(test, feature = "test-support"))]
+        QUESTIONS.fetch_add(1, Ordering::Relaxed);
         let Ask::Load { face } = ask else {
             wire::put_face(&mut input, fonts::find(&ask))?;
             continue;
@@ -216,6 +218,16 @@ fn program() -> Option<PathBuf> {
 static STAND_IN: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 #[cfg(any(test, feature = "test-support"))]
 static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg(any(test, feature = "test-support"))]
+static QUESTIONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// How often helpers of this process asked about fonts.
+#[cfg(any(test, feature = "test-support"))]
+#[must_use]
+pub fn font_questions() -> u32 {
+    QUESTIONS.load(Ordering::Relaxed)
+}
 
 /// Start this program as the helper. Without one, tests decode in their own process.
 #[cfg(any(test, feature = "test-support"))]

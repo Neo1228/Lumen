@@ -3,7 +3,9 @@
 
 #![allow(clippy::expect_used, reason = "test assertions and fixtures")]
 
-use lumen_documents::{Bitmap, Cancel, Error, load_pdf, load_svg, use_helper_for_tests};
+use lumen_documents::{
+    Bitmap, Cancel, Error, font_questions, load_pdf, load_svg, use_helper_for_tests,
+};
 
 mod files;
 mod packed;
@@ -137,4 +139,6 @@ fn labels_in_a_script_without_a_font_do_not_stop_the_drawing() {
     let (_, bitmap) = load_svg(data, [0; 3], 1000, &Cancel::default()).expect("drawn");
     let painted = bitmap.rgba.chunks(4).filter(|p| p[3] > 0).count();
     assert!(painted > 5000, "{painted}");
+    // 40 letters in 5000 labels: each is asked about a few times, not once for each label.
+    assert!(font_questions() < 1000, "{} questions", font_questions());
 }

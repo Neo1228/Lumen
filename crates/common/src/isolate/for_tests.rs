@@ -53,6 +53,7 @@ pub(super) fn arguments() -> Vec<OsString> {
 }
 
 /// In the helper: whether it was started without its limits.
+#[cfg(unix)]
 pub(super) fn without_limits() -> bool {
     std::env::args_os().any(|arg| arg == NO_LIMITS)
 }

@@ -6,7 +6,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use lumen_common::isolate::for_tests::{Layer, linger_for, take_away, token};
+#[cfg(unix)]
+use lumen_common::isolate::for_tests::{Layer, take_away};
+use lumen_common::isolate::for_tests::{linger_for, token};
 use lumen_documents::{
     Bitmap, Cancel, Error, Fault, TIME_LIMIT_SECONDS, fail_for_tests, helper_id, load_pdf,
     load_svg, use_helper_for_tests,
@@ -71,9 +73,14 @@ fn helpers() -> Vec<String> {
         .collect()
 }
 
-/// Wait for the helpers to be gone: another thread collects them.
+/// Wait for the helpers to be gone: another thread collects them. One that was not ended would
+/// end by itself some time after its deadline, so this does not wait that long.
 fn gone() {
-    lumen_common::testutil::wait_for("the helpers to be gone", || helpers().is_empty());
+    let end = Instant::now() + Duration::from_secs(8);
+    while !helpers().is_empty() {
+        assert!(Instant::now() < end, "still there: {:?}", helpers());
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 fn first_page(data: Vec<u8>, cancel: &Cancel) -> Result<Bitmap, Error> {
