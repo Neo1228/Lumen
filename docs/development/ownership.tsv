@@ -278,6 +278,7 @@ Workspace	apps/lumen/src/view/inbox.rs
 Workspace	apps/lumen/src/view/inbox/*
 Workspace	apps/lumen/src/view/menu_icons.rs
 Workspace	apps/lumen/src/view/onboarding.rs
+Workspace	apps/lumen/src/view/onboarding/*
 Workspace	apps/lumen/src/view/overlays.rs
 Workspace	apps/lumen/src/view/panes.rs
 Workspace	apps/lumen/src/view/stats.rs
