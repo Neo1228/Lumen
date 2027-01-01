@@ -19,14 +19,16 @@ pub(crate) type Loaded = (SvgDocument, Bitmap);
 const MAX_BYTES: u64 = lumen_documents::MAX_SVG_BYTES as u64;
 
 /// A drawing and the pixel size it was asked for.
-type Drawn = ((u32, u32), Result<Arc<Bitmap>, Error>);
+type Drawn = ((u32, u32), Arc<Bitmap>);
 
 #[derive(Default)]
 pub(crate) struct SvgUi {
     /// Path, file stamp and foreground colour of what is held.
     key: String,
     document: Option<Result<SvgDocument, Error>>,
+    /// The last drawing that went well. Another size that fails does not replace it.
     raster: Option<Drawn>,
+    failed: Option<((u32, u32), Error)>,
     /// The document and the size the view asked for last.
     asked: RefCell<Asked>,
     asked_size: Cell<(u32, u32)>,
@@ -47,30 +49,35 @@ impl SvgUi {
         self.asked_size.get() == size
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn fail_asked(&mut self, error: Error) {
+        self.failed = Some((self.asked_size.get(), error));
+    }
+
     /// The file the view asked for last.
-    pub(super) fn path(&self) -> PathBuf {
+    pub(crate) fn path(&self) -> PathBuf {
         self.asked.borrow().path.clone()
     }
 
-    pub(super) fn forget_passing_failures(&mut self) {
-        if matches!(&self.document, Some(Err(error)) if error.is_passing()) {
+    pub(super) fn forget_failures(&mut self, which: impl Fn(Error) -> bool) {
+        if matches!(&self.document, Some(Err(error)) if which(*error)) {
             self.document = None;
         }
-        if matches!(&self.raster, Some((_, Err(error))) if error.is_passing()) {
-            self.raster = None;
-        }
+        self.failed.take_if(|(_, error)| which(*error));
     }
 
     fn load_wanted(&self, key: &str) -> bool {
         self.key != key || self.document.is_none()
     }
 
-    pub(super) fn has_document(&self, key: &str) -> bool {
+    pub(crate) fn has_document(&self, key: &str) -> bool {
         !self.load_wanted(key)
     }
 
     pub(super) fn has_raster(&self, key: &str, size: (u32, u32)) -> bool {
-        self.key == key && self.raster.as_ref().is_some_and(|(held, _)| *held == size)
+        let drawn = self.raster.as_ref().map(|(size, _)| *size);
+        let failed = self.failed.map(|(size, _)| size);
+        self.key == key && [drawn, failed].contains(&Some(size))
     }
 
     pub(super) fn document(&self, key: &str) -> Option<SvgDocument> {
@@ -82,13 +89,14 @@ impl SvgUi {
         let (document, raster) = match loaded {
             Ok((document, drawn)) => {
                 let size = (drawn.width, drawn.height);
-                (Ok(document), Some((size, Ok(Arc::new(drawn)))))
+                (Ok(document), Some((size, Arc::new(drawn))))
             }
             Err(error) => (Err(error), None),
         };
         self.key = key;
         self.document = Some(document);
         self.raster = raster;
+        self.failed = None;
     }
 
     pub(super) fn set_raster(
@@ -98,7 +106,13 @@ impl SvgUi {
         raster: Result<Bitmap, Error>,
     ) {
         if self.key == key {
-            self.raster = Some((size, raster.map(Arc::new)));
+            match raster {
+                Ok(drawn) => {
+                    self.raster = Some((size, Arc::new(drawn)));
+                    self.failed = None;
+                }
+                Err(error) => self.failed = Some((size, error)),
+            }
         }
     }
 }
@@ -121,10 +135,25 @@ pub struct SvgSnapshot {
     pub key: String,
     /// The document's own size; `None` while it is read or when it failed.
     pub size: Option<(u32, u32)>,
+    /// Why there is no picture, or none of the size asked for last.
     pub error: Option<Error>,
 }
 
 impl State {
+    /// Keep nothing of a drawing that is no longer in the viewer.
+    pub(super) fn drop_svg_off_screen(&mut self) {
+        let shown = self
+            .preview
+            .viewer
+            .as_ref()
+            .map(|v| self.ws.cwd.join(&v.path));
+        let svg = &mut self.code.tools.ext.svg;
+        let asked = svg.path();
+        if !asked.as_os_str().is_empty() && shown.is_none_or(|shown| shown != asked) {
+            *svg = SvgUi::default();
+        }
+    }
+
     /// The state of the SVG file `path` (relative to the workspace), asking for it to be read
     /// when new. `None` when there is no such file.
     pub fn viewer_svg(&self, path: &str, foreground: [u8; 3]) -> Option<SvgSnapshot> {
@@ -157,12 +186,11 @@ impl State {
             });
         }
         let (size, error) = match ui.document.as_ref()? {
-            Ok(document) => (
-                Some(document.size()),
-                ui.raster
-                    .as_ref()
-                    .and_then(|(_, drawn)| drawn.as_ref().err().copied()),
-            ),
+            Ok(document) => {
+                let asked = ui.asked_size.get();
+                let failed = ui.failed.filter(|(size, _)| *size == asked);
+                (Some(document.size()), failed.map(|(_, error)| error))
+            }
             Err(error) => (None, Some(*error)),
         };
         Some(SvgSnapshot { key, size, error })
@@ -181,10 +209,7 @@ impl State {
             });
         }
         let (_, drawn) = ui.raster.as_ref().filter(|_| ui.key == key)?;
-        let drawn = drawn.as_ref().ok().cloned();
-        if drawn.is_some() {
-            self.code.tools.ext.note_taken();
-        }
-        drawn
+        self.code.tools.ext.note_taken();
+        Some(Arc::clone(drawn))
     }
 }

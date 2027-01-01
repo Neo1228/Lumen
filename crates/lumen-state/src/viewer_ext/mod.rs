@@ -28,8 +28,7 @@ pub use media::MediaSnapshot;
 pub use mermaid::MermaidBlockView;
 pub use notebook::notebook_image_bytes;
 pub(crate) use pdf::PDF_THUMB_STRIP_W;
-pub(crate) use pdf::THUMB_DPI;
-pub use pdf::{PdfSnapshot, PdfZoom};
+pub use pdf::{PdfSize, PdfSnapshot, PdfZoom};
 pub use svg::SvgSnapshot;
 
 /// One unit of background work.
@@ -42,7 +41,7 @@ pub(crate) enum Request {
     PdfPage {
         key: String,
         page: usize,
-        dpi: u32,
+        size: PdfSize,
     },
     Media {
         path: PathBuf,
@@ -72,7 +71,7 @@ pub(crate) enum Outcome {
     PdfPage {
         key: String,
         page: usize,
-        dpi: u32,
+        size: PdfSize,
         result: Result<lumen_documents::PdfPage, lumen_documents::Error>,
     },
     Media {
@@ -136,13 +135,13 @@ struct Decode {
 /// could end the app, so the mark of its document stays until then.
 struct Settling {
     mark: Arc<opening::Mark>,
-    since: Instant,
-    /// The view took the picture, so the next tick comes after a frame with it.
+    /// The view that was built last has the picture.
     taken: Cell<bool>,
 }
 
-/// A picture that nobody looks at, in a hidden window, is not waited for longer.
-const SETTLE_FOR: Duration = Duration::from_secs(10);
+/// Bytes of decoded pictures of documents that the app holds: all pages, thumbnails and drawings
+/// of this process together. The view shows these pixels and keeps none of its own.
+pub(crate) const MAX_PICTURE_BYTES: usize = 192 * 1024 * 1024;
 
 impl Drop for Decode {
     fn drop(&mut self) {
@@ -244,10 +243,11 @@ impl ViewerExt {
         }
     }
 
-    /// Drop the mark of a picture that was on screen for a frame.
-    fn settle(&mut self) {
-        self.settling
-            .take_if(|settling| settling.taken.get() || settling.since.elapsed() > SETTLE_FOR);
+    /// What a failed try left behind is forgotten when a file is opened again.
+    pub(crate) fn forget_failures(&mut self) {
+        self.retry_at = None;
+        self.pdf.forget_failures(|_| true);
+        self.svg.forget_failures(|_| true);
     }
 
     /// Let documents be asked for again whose helper could not be started a while ago.
@@ -256,8 +256,8 @@ impl ViewerExt {
             return false;
         }
         self.retry_at = None;
-        self.pdf.forget_passing_failures();
-        self.svg.forget_passing_failures();
+        self.pdf.forget_failures(lumen_documents::Error::is_passing);
+        self.svg.forget_failures(lumen_documents::Error::is_passing);
         true
     }
 }
@@ -274,7 +274,22 @@ impl State {
             || !self.code.tools.ext.queue.borrow().is_empty()
             || self.code.tools.ext.kernel.pending()
             || self.code.tools.ext.retry_at.is_some()
-            || self.code.tools.ext.settling.is_some()
+    }
+
+    /// A view is about to be built.
+    pub fn frame_begins(&self) {
+        if let Some(settling) = &self.code.tools.ext.settling {
+            settling.taken.set(false);
+        }
+    }
+
+    /// The view that was built last is on the screen: what it painted did not end the app.
+    pub fn frame_presented(&mut self) {
+        self.code
+            .tools
+            .ext
+            .settling
+            .take_if(|settling| settling.taken.get());
     }
 
     /// End the decode that runs, before the app does.
@@ -289,7 +304,6 @@ impl State {
         let mut changed = self.sync_viewer_ext();
         changed |= self.poll_notebook_kernel();
         changed |= self.code.tools.ext.forget_passing_failures();
-        self.code.tools.ext.settle();
         if let Some(running) = self.code.tools.ext.job.take() {
             match running.job.poll() {
                 JobPoll::Pending => {
@@ -306,7 +320,6 @@ impl State {
                     {
                         self.code.tools.ext.settling = Some(Settling {
                             mark: Arc::clone(mark),
-                            since: Instant::now(),
                             taken: Cell::new(false),
                         });
                     }
@@ -330,8 +343,8 @@ impl State {
     fn ext_request_satisfied(&self, request: &Request) -> bool {
         match request {
             Request::PdfInfo { key, .. } => self.code.tools.ext.pdf.has_info(key),
-            Request::PdfPage { key, page, dpi, .. } => {
-                self.code.tools.ext.pdf.has_page(key, *page, *dpi)
+            Request::PdfPage { key, page, size } => {
+                self.code.tools.ext.pdf.has_page(key, *page, *size)
             }
             Request::Media { key, .. } => self.code.tools.ext.media.has(key),
             Request::Mermaid { source } => self.code.tools.ext.mermaid.known(source),
@@ -348,12 +361,11 @@ impl State {
         let ext = &self.code.tools.ext;
         match request {
             Request::PdfInfo { key, .. } => ext.pdf.is_shown(key),
-            Request::PdfPage { key, page, dpi } => {
+            Request::PdfPage { key, page, size } => {
                 ext.pdf.is_shown(key)
-                    && if *dpi == THUMB_DPI {
-                        ext.pdf.shows_thumb(*page)
-                    } else {
-                        ext.pdf.shows_page(*page) && *dpi == self.pdf_dpi()
+                    && match size {
+                        PdfSize::Thumb => ext.pdf.shows_thumb(*page),
+                        PdfSize::Page(_) => ext.pdf.shows_page(*page) && *size == self.pdf_size(),
                     }
             }
             Request::Svg { key, .. } => ext.svg.is_asked(key),
@@ -405,13 +417,13 @@ impl State {
                     key,
                 }))
             }
-            Request::PdfPage { key, page, dpi } => {
+            Request::PdfPage { key, page, size } => {
                 let document = ext.pdf.document_of(&key)?;
                 Job::spawn(lumen_i18n::inherit(move || Outcome::PdfPage {
-                    result: document.render(page, dpi, &cancel),
+                    result: document.render(page, size.pixels(), &cancel),
                     key,
                     page,
-                    dpi,
+                    size,
                 }))
             }
             Request::Media { path, key } => {
@@ -464,10 +476,10 @@ impl State {
             Outcome::PdfPage {
                 key,
                 page,
-                dpi,
+                size,
                 result,
             } => {
-                self.code.tools.ext.pdf.set_page(&key, page, dpi, result);
+                self.code.tools.ext.pdf.set_page(&key, page, size, result);
             }
             Outcome::Media { key, info } => self.code.tools.ext.media.set(&key, info),
             Outcome::Mermaid { source, result } => self.code.tools.ext.mermaid.set(&source, result),
@@ -496,6 +508,7 @@ impl State {
             .ext
             .media
             .sync(media_key.as_ref().map(|(key, _)| key.as_str()));
+        self.drop_svg_off_screen();
         if let Some((key, path)) = pdf_key
             && !self.document_is_held(&key)
         {

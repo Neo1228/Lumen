@@ -4,12 +4,14 @@
 
 use std::sync::Arc;
 
+use lumen_documents::PageSize;
 use lumen_editor::image_decode::encode_png;
 use lumen_editor::media_info::{MediaInfo, MediaKind};
 use lumen_workspace::worktree_scan::Blame;
 
 use crate::State;
 use crate::types::{FocusArea, ViewerState};
+use crate::viewer_ext::PdfSize;
 
 type Rgba = [u8; 4];
 
@@ -233,11 +235,18 @@ impl State {
         };
         let mut pages = Vec::new();
         if let Ok(document) = &document {
-            let shown = std::iter::once((3, 144));
-            let thumbnails = (1..=12).map(|page| (page, crate::viewer_ext::THUMB_DPI));
-            for (page, dpi) in shown.chain(thumbnails) {
-                if let Ok(drawn) = document.render(page, dpi, &lumen_documents::Cancel::default()) {
-                    pages.push(((page, dpi), Arc::new(drawn)));
+            let full = PdfSize::Page(PageSize {
+                dpi: 144,
+                width: 2048,
+                height: lumen_documents::MAX_SIDE,
+            });
+            let shown = std::iter::once((3, full));
+            let thumbnails = (1..=12).map(|page| (page, PdfSize::Thumb));
+            for (page, size) in shown.chain(thumbnails) {
+                if let Ok(drawn) =
+                    document.render(page, size.pixels(), &lumen_documents::Cancel::default())
+                {
+                    pages.push(((page, size), Arc::new(drawn)));
                 }
             }
         }

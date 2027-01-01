@@ -74,6 +74,34 @@ fn pinch_magnifies_the_picture_around_the_pointer() {
     );
 }
 
+/// A failure stands beside the picture that is still good, and the controls stay.
+#[test]
+fn a_size_that_could_not_be_drawn_is_named_beside_the_picture() {
+    for (name, picture, control) in [
+        ("viewer-svg", "viewer.svg.bitmap", "viewer.svg.zoom_out"),
+        ("viewer-pdf", "viewer.pdf.page", "viewer.pdf.zoom_out"),
+    ] {
+        let mut rt = scene(name);
+        // The drawing comes from the worker.
+        for _ in 0..2 {
+            rt.state_mut()
+                .settle_for_snapshot(std::time::Duration::from_secs(20));
+            rt.frame(1.0);
+        }
+        assert!(
+            !rt.tree_text().contains("viewer.document.failure"),
+            "{name}"
+        );
+        rt.state_mut().fail_shown_document();
+        rt.frame(1.0);
+        let tree = rt.tree_text();
+        for key in ["viewer.document.failure", picture, control] {
+            assert!(tree.contains(key), "{name}: no {key}");
+        }
+        assert!(tree.contains("longer than 15 seconds"), "{name}: no reason");
+    }
+}
+
 #[test]
 fn a_held_document_says_why_and_opens_when_asked() {
     let mut rt = scene("viewer-document-held");

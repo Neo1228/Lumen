@@ -27,7 +27,7 @@ pub use fonts::set_font_source;
 pub use helper::{Cancel, MEMORY_LIMIT_MIB, TIME_LIMIT_SECONDS, helper_main};
 #[cfg(any(test, feature = "test-support"))]
 pub use helper::{font_questions, helper_id, use_helper_for_tests};
-pub use pdf::{MAX_PDF_BYTES, PdfDocument, PdfPage, load_pdf};
+pub use pdf::{MAX_PDF_BYTES, PageSize, PdfDocument, PdfPage, load_pdf};
 pub use svg::{MAX_SVG_BYTES, SvgDocument, load_svg};
 #[cfg(any(test, feature = "test-support"))]
 pub use work::{Fault, fail_for_tests};
@@ -81,6 +81,12 @@ pub struct Bitmap {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+impl AsRef<[u8]> for Bitmap {
+    fn as_ref(&self) -> &[u8] {
+        &self.rgba
+    }
 }
 
 /// Longest side of a bitmap, in pixels.

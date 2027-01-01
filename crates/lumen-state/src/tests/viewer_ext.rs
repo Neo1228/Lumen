@@ -7,7 +7,12 @@ use super::support::*;
 use crate::State;
 
 /// A PDF of `pages` empty pages with a correct cross reference table.
-fn make_pdf(pages: usize) -> Vec<u8> {
+pub(super) fn make_pdf(pages: usize) -> Vec<u8> {
+    make_pdf_of(pages, 100)
+}
+
+/// [`make_pdf`] with square pages of `side` points.
+pub(super) fn make_pdf_of(pages: usize, side: u32) -> Vec<u8> {
     let kids: Vec<String> = (0..pages).map(|at| format!("{} 0 R", at + 3)).collect();
     let mut objects = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
@@ -17,7 +22,8 @@ fn make_pdf(pages: usize) -> Vec<u8> {
         ),
     ];
     objects.extend(
-        (0..pages).map(|_| "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".to_owned()),
+        (0..pages)
+            .map(|_| format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {side} {side}] >>")),
     );
     let mut out = "%PDF-1.7\n".to_owned();
     let mut offsets = Vec::new();
@@ -40,7 +46,7 @@ fn make_pdf(pages: usize) -> Vec<u8> {
     out.into_bytes()
 }
 
-fn open_pdf(tag: &str, data: &[u8]) -> (State, TestDir) {
+pub(super) fn open_pdf(tag: &str, data: &[u8]) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(tag);
     fs::write(dir.join("workspace").join("doc.pdf"), data).expect("pdf");
     state.open_file("doc.pdf");
@@ -53,6 +59,14 @@ fn open_pdf(tag: &str, data: &[u8]) -> (State, TestDir) {
     (state, dir)
 }
 
+/// The dots per inch the page on screen is asked at.
+fn dpi(state: &State) -> u32 {
+    match state.pdf_size() {
+        crate::PdfSize::Page(size) => size.dpi,
+        crate::PdfSize::Thumb => 0,
+    }
+}
+
 #[test]
 fn pdf_pages_render_navigate_zoom_and_toggle_thumbnails() {
     let (mut state, _dir) = open_pdf("pdf-render", &make_pdf(3));
@@ -61,9 +75,9 @@ fn pdf_pages_render_navigate_zoom_and_toggle_thumbnails() {
     });
 
     // The first request queues the drawing; the page arrives on a later tick.
-    assert!(state.pdf_page(1, 144).is_none());
-    wait_for(&mut state, |s| s.pdf_page(1, 144).is_some());
-    let page = state.pdf_page(1, 144).expect("drawn");
+    assert!(state.pdf_page(1, state.pdf_size()).is_none());
+    wait_for(&mut state, |s| s.pdf_page(1, s.pdf_size()).is_some());
+    let page = state.pdf_page(1, state.pdf_size()).expect("drawn");
     assert_eq!((page.bitmap.width, page.bitmap.height), (200, 200));
 
     state.pdf_next();
@@ -99,13 +113,9 @@ fn pdf_pages_render_navigate_zoom_and_toggle_thumbnails() {
         crate::PdfZoom::FitPage
     );
     state.pdf_zoom_fit_width();
-    assert_eq!(state.pdf_dpi(), 144);
+    assert_eq!(dpi(&state), 144);
     state.pdf_zoom_actual();
-    assert_eq!(
-        state.pdf_dpi(),
-        144,
-        "100% renders at twice the natural size"
-    );
+    assert_eq!(dpi(&state), 144, "100% renders at twice the natural size");
 
     assert!(!state.viewer_pdf().expect("pdf").thumbs);
     state.pdf_toggle_thumbs();
@@ -121,7 +131,7 @@ fn a_damaged_pdf_reports_why_and_asks_for_no_page() {
     let shown = state.viewer_pdf().expect("pdf");
     assert_eq!(shown.error, Some(crate::DocumentError::Broken));
     assert_eq!(shown.pages, None);
-    assert!(state.pdf_page(1, 144).is_none());
+    assert!(state.pdf_page(1, state.pdf_size()).is_none());
     assert!(!state.viewer_ext_pending(), "nothing is asked for again");
 }
 
@@ -169,25 +179,33 @@ fn a_document_is_marked_from_its_decode_until_a_frame_has_shown_it() {
     wait_for(&mut state, |s| !s.viewer_ext_pending());
     assert!(!mark.exists(), "reading it went well");
 
-    assert!(state.pdf_page(1, 144).is_none(), "asked for");
+    assert!(state.pdf_page(1, state.pdf_size()).is_none(), "asked for");
     wait_for(&mut state, |s| {
-        s.code.tools.ext.pdf.has_page("doc.pdf", 1, 144)
+        s.code.tools.ext.pdf.has_page("doc.pdf", 1, s.pdf_size())
     });
     for _ in 0..3 {
         state.poll_viewer_ext();
         assert!(mark.exists(), "the page has arrived and is not painted");
     }
-    // The frame that paints it, and the tick after that frame.
-    assert!(state.pdf_page(1, 144).is_some());
+    // A frame without it, and a view with it that never got to the screen.
+    state.frame_begins();
+    state.frame_presented();
     assert!(mark.exists());
+    state.frame_begins();
+    assert!(state.pdf_page(1, state.pdf_size()).is_some());
     state.poll_viewer_ext();
+    assert!(mark.exists(), "a hidden window paints nothing");
+    // The frame that shows it.
+    state.frame_begins();
+    assert!(state.pdf_page(1, state.pdf_size()).is_some());
+    state.frame_presented();
     assert!(!mark.exists());
 
     // A quit in the middle is no crash.
     state.pdf_zoom_actual();
     state.pdf_zoom_in();
-    let dpi = state.pdf_dpi();
-    assert!(state.pdf_page(1, dpi).is_none());
+    let size = state.pdf_size();
+    assert!(state.pdf_page(1, size).is_none());
     wait_for(&mut state, |s| s.code.tools.ext.job.is_some());
     assert!(mark.exists());
     state.end_documents();
@@ -203,19 +221,19 @@ fn only_the_last_of_several_zoom_steps_is_drawn() {
     state.pdf_zoom_actual();
     let mut sizes = Vec::new();
     for _ in 0..4 {
-        let dpi = state.pdf_dpi();
-        assert!(state.pdf_page(1, dpi).is_none(), "asked for");
-        sizes.push(dpi);
+        let size = state.pdf_size();
+        assert!(state.pdf_page(1, size).is_none(), "asked for");
+        sizes.push(size);
         state.pdf_zoom_in();
     }
-    let last = state.pdf_dpi();
-    sizes.retain(|dpi| *dpi != last);
+    let last = state.pdf_size();
+    sizes.retain(|size| *size != last);
     assert!(!sizes.is_empty());
     wait_for(&mut state, |s| s.pdf_page(1, last).is_some());
     wait_for(&mut state, |s| !s.viewer_ext_pending());
-    for dpi in sizes {
-        let drawn = state.code.tools.ext.pdf.has_page("doc.pdf", 1, dpi);
-        assert!(!drawn, "{dpi} dpi was no longer on screen");
+    for size in sizes {
+        let drawn = state.code.tools.ext.pdf.has_page("doc.pdf", 1, size);
+        assert!(!drawn, "{size:?} was no longer on screen");
     }
 }
 
@@ -226,11 +244,12 @@ fn a_helper_that_did_not_start_is_tried_again() {
     wait_for(&mut state, |s| {
         s.viewer_pdf().is_some_and(|p| p.pages == Some(1))
     });
+    let size = state.pdf_size();
     let fail = |state: &mut State, error| {
         state.apply_ext_outcome(crate::viewer_ext::Outcome::PdfPage {
             key: "doc.pdf".to_owned(),
             page: 1,
-            dpi: 144,
+            size,
             result: Err(error),
         });
     };
@@ -242,7 +261,7 @@ fn a_helper_that_did_not_start_is_tried_again() {
     assert_eq!(shown.page_error, Some(crate::DocumentError::Unavailable));
     assert!(state.viewer_ext_pending(), "it is to be tried again");
     state.code.tools.ext.retry_at = Some(std::time::Instant::now());
-    wait_for(&mut state, |s| s.pdf_page(1, 144).is_some());
+    wait_for(&mut state, |s| s.pdf_page(1, s.pdf_size()).is_some());
 }
 
 fn open_csv(tag: &str, text: &str) -> (State, TestDir) {

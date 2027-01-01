@@ -31,7 +31,7 @@ pub(super) fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32
         .key("viewer.svg")
         .size(Size::Grow(1.0), Size::Fixed(body_h));
     Some(match (document.size, document.error) {
-        (_, Some(error)) => column.child(note(
+        (None, Some(error)) => column.child(note(
             "viewer.svg.error",
             document_error_text(error),
             image_h,
@@ -41,7 +41,7 @@ pub(super) fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32
             tr("viewer.document.drawing"),
             image_h,
         )),
-        (Some(size), None) => picture(state, path, &document, size, width, image_h, column),
+        (Some(size), _) => picture(state, path, &document, size, width, image_h, column),
     })
 }
 
@@ -65,6 +65,10 @@ fn picture(
     image_h: f32,
     column: El,
 ) -> El {
+    let failure = document
+        .error
+        .map(|error| failure_line(&document_error_text(error), width));
+    let image_h = image_h - if failure.is_some() { FAILURE_H } else { 0.0 };
     let view = state.image_view();
     let avail_w = width.max(40.0);
     let avail_h = (image_h - 16.0).max(24.0);
@@ -194,5 +198,5 @@ fn picture(
                 s.image_toggle_checker();
             }),
         );
-    column.child(canvas).child(tools)
+    column.child(canvas).children(failure).child(tools)
 }

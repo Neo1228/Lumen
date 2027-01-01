@@ -5,13 +5,16 @@ use std::sync::Arc;
 /// Largest side accepted (px); bigger images would not fit a GPU texture.
 pub const MAX_IMAGE_SIDE: u32 = 8192;
 
+/// Pixels that someone else may hold too.
+type Pixels = Arc<dyn AsRef<[u8]> + Send + Sync>;
+
 /// A decoded image: straight-alpha RGBA8, identified by its content so equal
 /// images share one GPU texture.
 #[derive(Clone)]
 pub struct Image {
     width: u32,
     height: u32,
-    rgba: Vec<u8>,
+    rgba: Pixels,
     id: u64,
 }
 
@@ -36,6 +39,13 @@ impl Image {
     /// above [`MAX_IMAGE_SIDE`], or `rgba` is not `width * height * 4` bytes.
     #[must_use]
     pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Option<Arc<Self>> {
+        Self::shared(width, height, Arc::new(rgba))
+    }
+
+    /// [`Image::new`] of pixels that stay where they are.
+    #[must_use]
+    pub fn shared(width: u32, height: u32, pixels: Pixels) -> Option<Arc<Self>> {
+        let rgba = (*pixels).as_ref();
         let expected = u64::from(width) * u64::from(height) * 4;
         if width == 0
             || height == 0
@@ -54,7 +64,7 @@ impl Image {
         Some(Arc::new(Self {
             width,
             height,
-            rgba,
+            rgba: pixels,
             id,
         }))
     }
@@ -74,7 +84,7 @@ impl Image {
     /// Straight-alpha RGBA8 pixels, row by row.
     #[must_use]
     pub fn rgba(&self) -> &[u8] {
-        &self.rgba
+        (*self.rgba).as_ref()
     }
 
     /// Content hash: equal pixels, equal id.

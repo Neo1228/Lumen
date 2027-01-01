@@ -51,6 +51,7 @@ mod detached_turns;
 #[cfg(unix)]
 mod dictation;
 mod dock_layout;
+mod document_pictures;
 mod editor;
 mod editor_history;
 mod editor_image;

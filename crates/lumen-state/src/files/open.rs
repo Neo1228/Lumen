@@ -309,6 +309,7 @@ impl State {
     }
 
     pub fn open_file(&mut self, raw_path: &str) {
+        self.code.tools.ext.forget_failures();
         let preview_intent = std::mem::take(&mut self.code.tools.tabs.open_preview)
             && self.app.settings_ui.prefs.preview_tabs;
         let base = raw_path

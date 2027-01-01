@@ -13,7 +13,12 @@ fn opened(data: Vec<u8>) -> Result<PdfDocument, Error> {
 }
 
 fn rendered(document: &PdfDocument, page: usize, dpi: u32) -> Result<PdfPage, Error> {
-    document.render(page, dpi, &Cancel::default())
+    let size = PageSize {
+        dpi,
+        width: MAX_SIDE,
+        height: MAX_SIDE,
+    };
+    document.render(page, size, &Cancel::default())
 }
 
 fn dark(bitmap: &Bitmap) -> usize {

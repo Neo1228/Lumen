@@ -7,21 +7,38 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lumen_documents::{Cancel, Error, MAX_PDF_BYTES, PdfDocument, PdfPage};
+use lumen_documents::{Cancel, Error, MAX_PDF_BYTES, MAX_SIDE, PageSize, PdfDocument, PdfPage};
 
-use super::Request;
+use super::{MAX_PICTURE_BYTES, Request};
 use crate::State;
 
 /// Zoom steps in percent.
 const ZOOM_STEPS: [u16; 9] = [25, 50, 75, 100, 125, 150, 200, 300, 400];
 /// Pinch spread that moves one rung of [`ZOOM_STEPS`].
 const PDF_STEP: f32 = 1.25;
-/// Rendered full-size pages kept.
-const MAX_PAGES: usize = 12;
-/// Rendered thumbnails kept.
-const MAX_THUMBS: usize = 120;
-/// DPI of a thumbnail.
-pub(crate) const THUMB_DPI: u32 = 24;
+/// Longest side of a thumbnail in pixels: twice its box in the strip, and a little more.
+const THUMB_SIDE: u32 = 200;
+/// Pixels drawn for each logical pixel of the canvas.
+const DENSITY: f32 = 2.0;
+/// A canvas counts as this much larger at a time, so that dragging its edge draws rarely.
+const CANVAS_STEP: u32 = 512;
+
+/// What a page is drawn for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PdfSize {
+    Thumb,
+    Page(PageSize),
+}
+
+impl PdfSize {
+    pub(crate) fn pixels(self) -> PageSize {
+        match self {
+            Self::Thumb => PageSize::longest(THUMB_SIDE),
+            Self::Page(size) => size,
+        }
+    }
+}
+
 /// Width of the thumbnail strip beside the page (viewer layout).
 pub(crate) const PDF_THUMB_STRIP_W: f32 = 92.0;
 
@@ -42,14 +59,16 @@ pub(crate) struct PdfUi {
     page: usize,
     zoom: PdfZoom,
     thumbs: bool,
-    pages: HashMap<(usize, u32), Arc<PdfPage>>,
-    order: Vec<(usize, u32)>,
+    pages: HashMap<Slot, Arc<PdfPage>>,
+    order: Vec<Slot>,
     /// Pages that could not be drawn; they are not asked for again.
-    failed: HashMap<(usize, u32), Error>,
+    failed: HashMap<Slot, Error>,
     /// First page shown at the top of the thumbnail strip (0-based).
     thumb_top: usize,
     /// Thumbnails the view reports fitting in the strip; wheel scrolling uses it.
     thumb_visible: Cell<usize>,
+    /// The logical size of the page area, as the view painted it; 0 before.
+    canvas: Cell<(f32, f32)>,
     /// After paging up from the top edge, land at the bottom of the previous page.
     bottom_pending: Cell<bool>,
     /// Size of the page on screen in percent of its natural size, as the view painted it.
@@ -63,8 +82,10 @@ pub(crate) struct PdfUi {
 /// Documents whose page and zoom are remembered.
 const REMEMBERED_DOCS: usize = 24;
 
-/// One seeded page: `(page, dpi)` and its drawing.
-type SeedPage = ((usize, u32), Arc<PdfPage>);
+/// A page and what it was drawn for.
+type Slot = (usize, PdfSize);
+/// One seeded page and its drawing.
+type SeedPage = (Slot, Arc<PdfPage>);
 
 impl PdfUi {
     /// Keep the shown document's page and zoom for when it comes back.
@@ -149,15 +170,43 @@ impl PdfUi {
         self.page == page
     }
 
-    /// Whether the thumbnail of `page` is on screen, or next to one that is.
-    pub(super) fn shows_thumb(&self, page: usize) -> bool {
-        let first = self.thumb_top.saturating_sub(1);
-        (first..=self.thumb_top + self.thumb_visible.get() + 1).contains(&page)
+    fn last_page(&self) -> usize {
+        self.document().map_or(1, |document| document.pages.max(1))
     }
 
-    pub(super) fn forget_passing_failures(&mut self) {
-        self.failed.retain(|_, error| !error.is_passing());
-        if matches!(&self.info, Some(Err(error)) if error.is_passing()) {
+    /// The first page in the thumbnail strip (0-based). At the end of a document the strip stays
+    /// full, whatever page it was opened on.
+    fn first_thumb(&self) -> usize {
+        let visible = self.thumb_visible.get().max(1);
+        self.thumb_top.min(self.last_page().saturating_sub(visible))
+    }
+
+    /// Whether the thumbnail of `page` (1-based) is on screen.
+    pub(super) fn shows_thumb(&self, page: usize) -> bool {
+        let first = self.first_thumb();
+        self.thumbs && (first + 1..=first + self.thumb_visible.get().max(1)).contains(&page)
+    }
+
+    /// The drawing of `page` that answers `size`: made for it, or for another canvas and as
+    /// large as this one would be.
+    fn find(&self, page: usize, size: PdfSize) -> Option<&Arc<PdfPage>> {
+        self.pages.get(&(page, size)).or_else(|| {
+            let PdfSize::Page(asked) = size else {
+                return None;
+            };
+            self.pages.iter().find_map(|((of, _), drawn)| {
+                let same = *of == page
+                    && drawn.dpi == asked.dpi
+                    && drawn.bitmap.width <= asked.width
+                    && drawn.bitmap.height <= asked.height;
+                same.then_some(drawn)
+            })
+        })
+    }
+
+    pub(super) fn forget_failures(&mut self, which: impl Fn(Error) -> bool) {
+        self.failed.retain(|_, error| !which(*error));
+        if matches!(&self.info, Some(Err(error)) if which(*error)) {
             self.info = None;
         }
     }
@@ -166,9 +215,9 @@ impl PdfUi {
         self.key == key && self.info.is_some()
     }
 
-    pub(crate) fn has_page(&self, key: &str, page: usize, dpi: u32) -> bool {
+    pub(crate) fn has_page(&self, key: &str, page: usize, size: PdfSize) -> bool {
         self.key == key
-            && (self.pages.contains_key(&(page, dpi)) || self.failed.contains_key(&(page, dpi)))
+            && (self.find(page, size).is_some() || self.failed.contains_key(&(page, size)))
     }
 
     pub(crate) fn set_info(&mut self, key: &str, info: Result<PdfDocument, Error>) {
@@ -183,13 +232,13 @@ impl PdfUi {
         &mut self,
         key: &str,
         page: usize,
-        dpi: u32,
+        size: PdfSize,
         result: Result<PdfPage, Error>,
     ) {
         if self.key != key {
             return;
         }
-        let slot = (page, dpi);
+        let slot = (page, size);
         match result {
             Ok(drawn) => {
                 if self.pages.insert(slot, Arc::new(drawn)).is_none() {
@@ -203,40 +252,58 @@ impl PdfUi {
         }
     }
 
-    /// Forget the oldest pages beyond the bounds (thumbnails and full pages counted apart).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn fail_shown(&mut self, size: PdfSize, error: Error) {
+        let page = self.page;
+        self.pages
+            .retain(|(of, held), _| *of != page || *held == PdfSize::Thumb);
+        self.order
+            .retain(|(of, held)| *of != page || *held == PdfSize::Thumb);
+        self.failed.insert((page, size), error);
+        // Of another size, as after a zoom.
+        if let Some(thumb) = self.pages.get(&(page, PdfSize::Thumb)).cloned() {
+            self.pages
+                .insert((page, PdfSize::Page(PageSize::longest(1))), thumb);
+        }
+    }
+
+    /// Bytes of the drawings held.
+    pub(crate) fn picture_bytes(&self) -> usize {
+        self.pages.values().map(|page| page.bitmap.rgba.len()).sum()
+    }
+
+    /// Forget drawings beyond [`MAX_PICTURE_BYTES`], the oldest first: those off screen, then
+    /// other sizes of what is on it. The newest stays, which alone is a third of that at most.
     fn trim(&mut self) {
-        let thumbs = self
-            .order
-            .iter()
-            .filter(|(_, dpi)| *dpi == THUMB_DPI)
-            .count();
-        let fulls = self.order.len() - thumbs;
-        let (mut over_thumbs, mut over_fulls) = (
-            thumbs.saturating_sub(MAX_THUMBS),
-            fulls.saturating_sub(MAX_PAGES),
-        );
-        let mut keep = Vec::with_capacity(self.order.len());
-        for slot in std::mem::take(&mut self.order) {
-            let over = if slot.1 == THUMB_DPI {
-                &mut over_thumbs
-            } else {
-                &mut over_fulls
-            };
-            if *over > 0 {
-                *over -= 1;
-                self.pages.remove(&slot);
-            } else {
-                keep.push(slot);
+        let mut bytes = self.picture_bytes();
+        for on_screen in [false, true] {
+            let mut at = 0;
+            while bytes > MAX_PICTURE_BYTES && at + 1 < self.order.len() {
+                let (page, size) = self.order[at];
+                let shown = match size {
+                    PdfSize::Thumb => self.shows_thumb(page),
+                    PdfSize::Page(_) => self.shows_page(page),
+                };
+                if shown && !on_screen {
+                    at += 1;
+                    continue;
+                }
+                self.order.remove(at);
+                if let Some(gone) = self.pages.remove(&(page, size)) {
+                    bytes -= gone.bitmap.rgba.len();
+                }
             }
         }
-        self.order = keep;
     }
 }
 
 pub(crate) fn open(path: &Path, cancel: &Cancel) -> Result<PdfDocument, Error> {
-    let mut data = Vec::new();
+    let most = MAX_PDF_BYTES as u64 + 1;
+    let size = std::fs::metadata(path).map_or(0, |meta| meta.len().min(most));
+    // Of the right size from the start: growing would take twice as much for a moment.
+    let mut data = Vec::with_capacity(size as usize + 1);
     std::fs::File::open(path)
-        .and_then(|file| file.take(MAX_PDF_BYTES as u64 + 1).read_to_end(&mut data))
+        .and_then(|file| file.take(most).read_to_end(&mut data))
         .map_err(|_unreadable| Error::Broken)?;
     lumen_documents::load_pdf(data, cancel)
 }
@@ -291,7 +358,7 @@ impl State {
             page,
             zoom: ui.zoom,
             thumbs: ui.thumbs,
-            thumb_top: if ready { ui.thumb_top } else { 0 },
+            thumb_top: if ready { ui.first_thumb() } else { 0 },
             title: document.and_then(|document| document.title.clone()),
             version: document.map(|document| document.version.to_owned()),
             encrypted: document.is_some_and(|document| document.encrypted),
@@ -302,58 +369,78 @@ impl State {
                 .and_then(|info| info.as_ref().err().copied()),
             page_error: ui
                 .failed
-                .get(&(page, self.pdf_dpi()))
+                .get(&(page, self.pdf_size()))
                 .copied()
                 .filter(|_| ready),
         })
     }
 
-    /// `page` at `dpi` when drawn; otherwise queues the drawing and returns `None`.
-    pub fn pdf_page(&self, page: usize, dpi: u32) -> Option<Arc<PdfPage>> {
+    /// `page` at `size` when drawn; otherwise queues the drawing and returns `None`.
+    pub fn pdf_page(&self, page: usize, size: PdfSize) -> Option<Arc<PdfPage>> {
         let (key, _) = self.viewer_pdf_key()?;
         let ui = &self.code.tools.ext.pdf;
         if ui.key == key
-            && let Some(drawn) = ui.pages.get(&(page, dpi))
+            && let Some(drawn) = ui.find(page, size)
         {
             self.code.tools.ext.note_taken();
             return Some(Arc::clone(drawn));
         }
-        if ui.document().is_some() && !ui.failed.contains_key(&(page, dpi)) {
+        if ui.document().is_some() && !ui.failed.contains_key(&(page, size)) {
             self.code
                 .tools
                 .ext
-                .want(Request::PdfPage { key, page, dpi });
+                .want(Request::PdfPage { key, page, size });
         }
         None
     }
 
-    /// Any rendered size of `page` with its dpi (the placeholder while the right size renders).
+    /// Any rendered size of `page` (the placeholder while the right size renders).
     pub fn pdf_page_any(&self, page: usize) -> Option<Arc<PdfPage>> {
         let ui = &self.code.tools.ext.pdf;
         ui.pages
             .iter()
-            .filter(|((p, dpi), _)| *p == page && *dpi != THUMB_DPI)
-            .max_by_key(|((_, dpi), _)| *dpi)
+            .filter(|((of, size), _)| *of == page && *size != PdfSize::Thumb)
+            .max_by_key(|(_, drawn)| drawn.bitmap.rgba.len())
             .map(|(_, drawn)| Arc::clone(drawn))
     }
 
     /// Thumbnail of `page`; queues the render when it is missing.
     pub fn pdf_thumb(&self, page: usize) -> Option<Arc<PdfPage>> {
-        self.pdf_page(page, THUMB_DPI)
+        self.pdf_page(page, PdfSize::Thumb)
     }
 
-    /// Dots per inch to render at for the current zoom (2x of the shown size for sharpness).
-    pub fn pdf_dpi(&self) -> u32 {
-        match self.code.tools.ext.pdf.zoom {
-            PdfZoom::FitWidth | PdfZoom::FitPage => 144,
+    /// What the page on screen is to be drawn at: twice the shown size for sharpness, and for a
+    /// page that is fitted never more than the canvas shows.
+    pub fn pdf_size(&self) -> PdfSize {
+        let ui = &self.code.tools.ext.pdf;
+        let (width, height) = ui.canvas.get();
+        let side = |logical: f32| match (logical * DENSITY) as u32 {
+            0 => MAX_SIDE,
+            pixels => pixels.next_multiple_of(CANVAS_STEP).min(MAX_SIDE),
+        };
+        let (dpi, width, height) = match ui.zoom {
+            PdfZoom::FitWidth => (144, side(width), MAX_SIDE),
+            PdfZoom::FitPage => (144, side(width), side(height)),
             PdfZoom::Percent(percent) => {
                 let wanted = u32::from(percent) * 72 / 100 * 2;
-                [48u32, 72, 96, 144, 192, 288, 400]
+                let dpi = [48u32, 72, 96, 144, 192, 288, 400]
                     .into_iter()
                     .find(|dpi| *dpi >= wanted)
-                    .unwrap_or(400)
+                    .unwrap_or(400);
+                (dpi, MAX_SIDE, MAX_SIDE)
             }
-        }
+        };
+        PdfSize::Page(PageSize { dpi, width, height })
+    }
+
+    /// The first page in the thumbnail strip (0-based).
+    pub fn pdf_first_thumb(&self) -> usize {
+        self.code.tools.ext.pdf.first_thumb()
+    }
+
+    /// The view reports the logical size of the page area.
+    pub fn pdf_note_canvas(&self, width: f32, height: f32) {
+        self.code.tools.ext.pdf.canvas.set((width, height));
     }
 
     fn pdf_pages(&self) -> usize {
@@ -376,6 +463,7 @@ impl State {
             ui.page = page;
             self.preview.viewer_scroll = 0.0;
             let visible = ui.thumb_visible.get().max(1);
+            ui.thumb_top = ui.first_thumb();
             if page - 1 < ui.thumb_top {
                 ui.thumb_top = page - 1;
             } else if page > ui.thumb_top + visible {
@@ -399,11 +487,11 @@ impl State {
         let max_top = last.saturating_sub(visible);
         let step = 1;
         let next = if delta > 0.0 {
-            ui.thumb_top.saturating_sub(step)
+            ui.first_thumb().saturating_sub(step)
         } else {
-            (ui.thumb_top + step).min(max_top)
+            (ui.first_thumb() + step).min(max_top)
         };
-        if next != ui.thumb_top {
+        if next != ui.first_thumb() {
             ui.thumb_top = next;
             self.mark_dirty();
             true
@@ -578,5 +666,34 @@ mod tests {
         assert_eq!((ui.page, ui.zoom), (7, PdfZoom::Percent(150)));
         ui.sync(Some("b.pdf"));
         assert_eq!(ui.page, 1);
+    }
+
+    /// Bytes decide what is kept, not how many pages there are.
+    #[test]
+    fn drawings_off_screen_go_before_the_limit_is_passed() {
+        let mut ui = PdfUi::default();
+        ui.sync(Some("a.pdf"));
+        ui.page = 2;
+        let full = PdfSize::Page(PageSize {
+            dpi: 400,
+            width: MAX_SIDE,
+            height: MAX_SIDE,
+        });
+        let drawing = |side: u32| PdfPage {
+            bitmap: Arc::new(lumen_documents::Bitmap {
+                width: side,
+                height: side,
+                rgba: vec![0; (side * side * 4) as usize],
+            }),
+            dpi: 400,
+        };
+        // 64 MB each: three fit.
+        for page in [2, 1, 3, 4, 5, 6] {
+            ui.set_page("a.pdf", page, full, Ok(drawing(4000)));
+            assert!(ui.picture_bytes() <= MAX_PICTURE_BYTES);
+            assert!(ui.has_page("a.pdf", page, full), "the newest stays");
+            assert!(ui.has_page("a.pdf", 2, full), "what is on screen stays");
+        }
+        assert!(!ui.has_page("a.pdf", 1, full));
     }
 }

@@ -65,14 +65,35 @@ pub fn load_pdf(data: Vec<u8>, cancel: &Cancel) -> Result<PdfDocument, Error> {
     })
 }
 
+/// How large a page is to be drawn: at these dots per inch, and smaller where it would not fit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PageSize {
+    pub dpi: u32,
+    /// Most pixels, at most [`MAX_SIDE`] each.
+    pub width: u32,
+    pub height: u32,
+}
+
+impl PageSize {
+    /// Whatever the page, its longest side takes `side` pixels.
+    #[must_use]
+    pub const fn longest(side: u32) -> Self {
+        Self {
+            dpi: u32::MAX,
+            width: side,
+            height: side,
+        }
+    }
+}
+
 impl PdfDocument {
-    /// Draw page `page` (from 1) on white paper at `dpi`.
+    /// Draw page `page` (from 1) on white paper.
     ///
     /// # Errors
     /// Why it cannot be shown.
-    pub fn render(&self, page: usize, dpi: u32, cancel: &Cancel) -> Result<PdfPage, Error> {
+    pub fn render(&self, page: usize, size: PageSize, cancel: &Cancel) -> Result<PdfPage, Error> {
         let page = u32::try_from(page).map_err(|_beyond| Error::Broken)?;
-        let reply = helper::run(Task::PdfPage { page, dpi }, &self.data, cancel)?;
+        let reply = helper::run(Task::PdfPage { page, size }, &self.data, cancel)?;
         Ok(PdfPage {
             bitmap: Arc::new(reply.bitmap.ok_or(Error::Broken)?),
             dpi: reply.numbers[0].max(1),
@@ -115,14 +136,14 @@ fn open(data: &Arc<Document>) -> Result<Pdf, Error> {
 }
 
 /// [`PdfDocument::render`] in the helper: the dots per inch, and the picture.
-pub(crate) fn draw(data: &Arc<Document>, page: u32, dpi: u32) -> Result<Reply, Error> {
+pub(crate) fn draw(data: &Arc<Document>, page: u32, size: PageSize) -> Result<Reply, Error> {
     let pdf = open(data)?;
     let page = pdf
         .pages()
         .get((page as usize).saturating_sub(1))
         .ok_or(Error::Broken)?;
     let (width, height) = page.render_dimensions();
-    let (scale, width_px, height_px) = fit(width, height, dpi)?;
+    let (scale, width_px, height_px) = fit(width, height, size)?;
     let settings = hayro::PixmapSettings {
         x_scale: scale,
         y_scale: scale,
@@ -156,13 +177,14 @@ pub(crate) fn draw(data: &Arc<Document>, page: u32, dpi: u32) -> Result<Reply, E
 }
 
 /// The scale a `width` by `height` point page is drawn at, and the pixel size it comes to.
-fn fit(width: f32, height: f32, dpi: u32) -> Result<(f32, u32, u32), Error> {
+fn fit(width: f32, height: f32, size: PageSize) -> Result<(f32, u32, u32), Error> {
     let usable = |side: f32| side.is_finite() && (1.0..=MAX_PAGE_POINTS).contains(&side);
     if !usable(width) || !usable(height) {
         return Err(Error::TooLarge);
     }
-    let wanted = dpi as f32 / 72.0;
-    let side = MAX_SIDE as f32 / width.max(height);
+    let wanted = size.dpi as f32 / 72.0;
+    let most = |pixels: u32| pixels.clamp(1, MAX_SIDE) as f32;
+    let side = (most(size.width) / width).min(most(size.height) / height);
     let area = (MAX_PAGE_PIXELS / (width * height)).sqrt();
     let scale = wanted.min(side).min(area);
     let pixels = |points: f32| (points * scale).ceil().max(1.0) as u32;

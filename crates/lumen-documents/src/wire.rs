@@ -3,7 +3,7 @@
 
 use std::io::{self, Read, Write};
 
-use crate::{Bitmap, Error, MAX_SIDE};
+use crate::{Bitmap, Error, MAX_SIDE, PageSize};
 
 /// Largest document handed to a helper.
 pub(crate) const MAX_INPUT: usize = crate::MAX_PDF_BYTES;
@@ -26,7 +26,7 @@ pub(crate) enum Task {
     PdfOpen,
     PdfPage {
         page: u32,
-        dpi: u32,
+        size: PageSize,
     },
     #[cfg(any(test, feature = "test-support"))]
     Fail(crate::Fault, u32),
@@ -43,10 +43,31 @@ impl Task {
                 height,
             } => [2, packed(foreground), width, height],
             Self::PdfOpen => [3, 0, 0, 0],
-            Self::PdfPage { page, dpi } => [4, page, dpi, 0],
+            Self::PdfPage { page, size } => {
+                let side = |pixels: u32| pixels.min(MAX_SIDE);
+                [
+                    4,
+                    page,
+                    size.dpi,
+                    side(size.width) << 16 | side(size.height),
+                ]
+            }
             #[cfg(any(test, feature = "test-support"))]
             Self::Fail(fault, with) => [5, fault as u32, with, 0],
         }
+    }
+
+    /// The largest picture that answers this.
+    pub(crate) fn most(self) -> (u32, u32) {
+        let (width, height) = match self {
+            Self::SvgOpen { side, .. } => (side, side),
+            Self::SvgDraw { width, height, .. } => (width, height),
+            Self::PdfPage { size, .. } => (size.width, size.height),
+            Self::PdfOpen => (0, 0),
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Fail(..) => (0, 0),
+        };
+        (width.min(MAX_SIDE), height.min(MAX_SIDE))
     }
 
     fn from_numbers([kind, a, b, c]: [u32; 4]) -> Option<Self> {
@@ -63,7 +84,14 @@ impl Task {
                 height: c,
             },
             3 => Self::PdfOpen,
-            4 => Self::PdfPage { page: a, dpi: b },
+            4 => Self::PdfPage {
+                page: a,
+                size: PageSize {
+                    dpi: b,
+                    width: c >> 16,
+                    height: c & 0xffff,
+                },
+            },
             #[cfg(any(test, feature = "test-support"))]
             5 => Self::Fail(crate::Fault::ALL.into_iter().find(|f| *f as u32 == a)?, b),
             _ => return None,
@@ -214,10 +242,12 @@ pub(crate) fn put_message(out: &mut impl Write, message: &Message) -> io::Result
     out.flush()
 }
 
-pub(crate) fn take_message(from: &mut impl Read) -> io::Result<Message> {
+/// The next message. An answer with a picture over `most` pixels wide and high is refused before
+/// any of it is read.
+pub(crate) fn take_message(from: &mut impl Read, most: (u32, u32)) -> io::Result<Message> {
     let [kind] = take(from)?;
     Ok(match kind {
-        0 => Message::Done(Ok(take_reply(from)?)),
+        0 => Message::Done(Ok(take_reply(from, most)?)),
         1 => {
             let [code] = take(from)?;
             let error = ERRORS.get(code as usize).copied();
@@ -253,12 +283,12 @@ pub(crate) fn take_message(from: &mut impl Read) -> io::Result<Message> {
     })
 }
 
-fn take_reply(from: &mut impl Read) -> io::Result<Reply> {
+fn take_reply(from: &mut impl Read, most: (u32, u32)) -> io::Result<Reply> {
     let numbers = take(from)?;
     let text = take_text(from)?;
     let [width, height] = take(from)?;
-    if width > MAX_SIDE || height > MAX_SIDE {
-        return Err(bad("the picture is too large"));
+    if width > most.0 || height > most.1 {
+        return Err(bad("the picture is larger than asked for"));
     }
     let bitmap = if width == 0 || height == 0 {
         None
@@ -306,6 +336,8 @@ pub(crate) fn take_font(from: &mut impl Read) -> io::Result<Option<(Vec<u8>, u32
 mod tests {
     use super::*;
 
+    const MOST: (u32, u32) = (MAX_SIDE, MAX_SIDE);
+
     #[test]
     fn a_helper_that_lies_about_sizes_is_an_error() {
         // A picture of 4 billion by 4 billion pixels, and one shorter than it says.
@@ -313,12 +345,45 @@ mod tests {
             let mut said = Vec::new();
             put(&mut said, &[0, 0, 0, 0, 0]).expect("written");
             put(&mut said, &size).expect("written");
-            assert!(take_message(&mut said.as_slice()).is_err(), "{size:?}");
+            assert!(
+                take_message(&mut said.as_slice(), MOST).is_err(),
+                "{size:?}"
+            );
         }
         let mut long = Vec::new();
         put(&mut long, &[0, 0, 0, 0, u32::MAX]).expect("written");
-        assert!(take_message(&mut long.as_slice()).is_err());
-        assert!(take_message(&mut [9, 0, 0, 0].as_slice()).is_err());
+        assert!(take_message(&mut long.as_slice(), MOST).is_err());
+        assert!(take_message(&mut [9, 0, 0, 0].as_slice(), MOST).is_err());
+    }
+
+    #[test]
+    fn a_picture_larger_than_asked_for_is_refused() {
+        let picture = |width: u32, height: u32| {
+            let bitmap = Bitmap {
+                width,
+                height,
+                rgba: vec![0; (width * height * 4) as usize],
+            };
+            let reply = Reply {
+                bitmap: Some(bitmap),
+                ..Reply::default()
+            };
+            let mut said = Vec::new();
+            put_message(&mut said, &Message::Done(Ok(reply))).expect("written");
+            said
+        };
+        let task = Task::PdfPage {
+            page: 1,
+            size: PageSize::longest(200),
+        };
+        assert_eq!(task.most(), (200, 200));
+        for (width, height, taken) in [(200, 141, true), (201, 1, false), (1, 201, false)] {
+            let said = picture(width, height);
+            let message = take_message(&mut said.as_slice(), task.most());
+            assert_eq!(message.is_ok(), taken, "{width} by {height}");
+        }
+        let said = picture(1, 1);
+        assert!(take_message(&mut said.as_slice(), Task::PdfOpen.most()).is_err());
     }
 
     #[test]
@@ -338,6 +403,8 @@ mod tests {
         };
         let mut sent = Vec::new();
         put_message(&mut sent, &Message::Font(ask.clone())).expect("written");
-        assert!(matches!(take_message(&mut sent.as_slice()), Ok(Message::Font(got)) if got == ask));
+        assert!(
+            matches!(take_message(&mut sent.as_slice(), MOST), Ok(Message::Font(got)) if got == ask)
+        );
     }
 }

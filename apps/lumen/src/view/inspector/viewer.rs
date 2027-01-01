@@ -57,7 +57,9 @@ use access::EditorText;
 pub(in crate::view) use banners::viewer_prompt_and_body;
 use code::debug_height;
 pub(super) use code::viewer_code_body;
-pub(in crate::view) use document::{document_error_text, document_image};
+pub(in crate::view) use document::{
+    FAILURE_H, document_error_text, document_image, failure_line, forget_document_images,
+};
 use image::viewer_image_body;
 pub(super) use image::{
     IMAGE_BAR_H, IMAGE_TOOL_H, checker_image, image_tool, image_tool_icon, image_tool_row,

@@ -391,6 +391,7 @@ fn app_spec() -> AppSpec<State> {
         .dock_badge(State::dock_badge_count)
         .on_close_request(State::close_requested)
         // On macOS a system quit ends the process after this, without returning to `main`.
+        .on_presented(State::frame_presented)
         .on_exit(|state| {
             state.end_documents();
             state::safe_mode::end_start();

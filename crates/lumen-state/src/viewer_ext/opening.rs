@@ -67,6 +67,16 @@ impl State {
         self.code.tools.ext.held.extend(path);
     }
 
+    /// Scenes and tests: the size that the view asks for now could not be drawn in time.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fail_shown_document(&mut self) {
+        let error = lumen_documents::Error::Timeout;
+        let size = self.pdf_size();
+        self.code.tools.ext.pdf.fail_shown(size, error);
+        self.code.tools.ext.svg.fail_asked(error);
+        self.mark_dirty();
+    }
+
     /// Whether the document `path` waits for [`Self::open_held_document`], because Lumen closed
     /// while it was opening it.
     #[must_use]

@@ -16,7 +16,7 @@ pub(crate) fn perform(task: Task, document: &Arc<Document>) -> Result<Reply, Err
             height,
         } => svg::draw(&document.0, foreground, width, height),
         Task::PdfOpen => pdf::read(document),
-        Task::PdfPage { page, dpi } => pdf::draw(document, page, dpi),
+        Task::PdfPage { page, size } => pdf::draw(document, page, size),
         #[cfg(any(test, feature = "test-support"))]
         Task::Fail(fault, with) => tests_only::fail(fault, with),
     }))

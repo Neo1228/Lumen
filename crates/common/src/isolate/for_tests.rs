@@ -12,11 +12,25 @@ pub enum Layer {
     Sandbox = 1,
     /// The limits on open files and processes that the helper puts on itself.
     Limits = 2,
+    /// Ending with an exit instead of a signal. Without it the system writes a crash report.
+    QuietAbort = 4,
 }
 
 static OFF: AtomicU8 = AtomicU8::new(0);
 static LINGER_MS: AtomicU64 = AtomicU64::new(0);
+static LOOKS: AtomicU64 = AtomicU64::new(0);
 const NO_LIMITS: &str = "__lumen-no-limits";
+const LOUD_ABORT: &str = "__lumen-loud-abort";
+
+/// How often this process has looked at its helpers.
+#[must_use]
+pub fn looks() -> u64 {
+    LOOKS.load(Ordering::Relaxed)
+}
+
+pub(super) fn count_look() {
+    LOOKS.fetch_add(1, Ordering::Relaxed);
+}
 
 /// Start the next helpers of this process without `layer`.
 pub fn take_away(layer: Layer) {
@@ -49,6 +63,9 @@ pub(super) fn arguments() -> Vec<OsString> {
     if is_off(Layer::Limits) {
         args.push(NO_LIMITS.into());
     }
+    if is_off(Layer::QuietAbort) {
+        args.push(LOUD_ABORT.into());
+    }
     args
 }
 
@@ -56,6 +73,12 @@ pub(super) fn arguments() -> Vec<OsString> {
 #[cfg(unix)]
 pub(super) fn without_limits() -> bool {
     std::env::args_os().any(|arg| arg == NO_LIMITS)
+}
+
+/// In the helper: whether it ends with the signal of an abort.
+#[cfg(unix)]
+pub(super) fn with_loud_abort() -> bool {
+    std::env::args_os().any(|arg| arg == LOUD_ABORT)
 }
 
 /// In the helper: whether the system may write what is in its memory into a dump.

@@ -88,10 +88,14 @@ fn apply(limits: Limits, mapped: u64) -> std::io::Result<()> {
     // An allocation that fails and a stack that runs out both abort. As a signal that would leave
     // a crash report of the system for each such document; as an exit it does not. What the
     // runtime wrote before still says which it was.
+    #[cfg(any(test, feature = "test-support"))]
+    let quiet = !super::for_tests::with_loud_abort();
+    #[cfg(not(any(test, feature = "test-support")))]
+    let quiet = true;
     signal_hook::flag::register_conditional_shutdown(
         signal_hook::consts::SIGABRT,
         EXIT_ABORT,
-        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(quiet)),
     )?;
     set(Resource::Core, 0)?;
     set(Resource::Fsize, 0)?;

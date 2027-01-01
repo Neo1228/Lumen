@@ -4,10 +4,20 @@
 #![allow(clippy::expect_used, reason = "test assertions and fixtures")]
 
 use lumen_documents::{
-    Bitmap, Cancel, Error, font_questions, load_pdf, load_svg, use_helper_for_tests,
+    Bitmap, Cancel, Error, MAX_SIDE, PageSize, font_questions, load_pdf, load_svg,
+    use_helper_for_tests,
 };
 
 mod files;
+
+fn dpi(dpi: u32) -> PageSize {
+    PageSize {
+        dpi,
+        width: MAX_SIDE,
+        height: MAX_SIDE,
+    }
+}
+
 mod packed;
 
 use packed::{deflate, pictures};
@@ -42,7 +52,7 @@ fn every_page_draws(dictionary: &str, packed: &[u8], count: usize, pages: &[usiz
     let document = load_pdf(pictures(&all), &cancel).expect("opens");
     assert_eq!(document.pages, count);
     for page in pages {
-        let drawn = document.render(*page, 144, &cancel).expect("drawn");
+        let drawn = document.render(*page, dpi(144), &cancel).expect("drawn");
         let dark = dark(&drawn.bitmap);
         let all = drawn.bitmap.rgba.len() / 4;
         assert!((all / 3..all * 2 / 3).contains(&dark), "{dark} of {all}");
@@ -100,7 +110,7 @@ fn a_page_that_cannot_be_drawn_fails_alone() {
     ]);
     let cancel = Cancel::default();
     let document = load_pdf(document, &cancel).expect("opens");
-    let draw = |page| document.render(page, 72, &cancel).map(|_| ());
+    let draw = |page| document.render(page, dpi(72), &cancel).map(|_| ());
     assert_eq!(
         [draw(1), draw(2), draw(3)],
         [Ok(()), Err(Error::Memory), Ok(())]

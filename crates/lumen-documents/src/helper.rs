@@ -138,7 +138,7 @@ fn attend(
     cancel: &Cancel,
 ) -> Option<Result<Reply, Error>> {
     loop {
-        match said.recv_timeout(WATCH_EVERY) {
+        match next(said) {
             Ok(Ok(answer)) => return Some(answer),
             // The pipe broke or the helper talks nonsense.
             Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => {
@@ -165,6 +165,19 @@ fn attend(
     }
 }
 
+/// Wait for what comes until the helper is to be looked at again.
+///
+/// On Windows a wait with a time limit ends with the system's clock, about every 15 ms. A sleep
+/// of the standard library has a timer of high resolution there and lasts about 1 ms.
+fn next<T>(said: &Receiver<T>) -> Result<T, RecvTimeoutError> {
+    if cfg!(windows) {
+        std::thread::sleep(WATCH_EVERY);
+        said.recv_timeout(Duration::ZERO)
+    } else {
+        said.recv_timeout(WATCH_EVERY)
+    }
+}
+
 /// The app's side of the pipes: hand over the task, answer questions about fonts, take the
 /// answer.
 fn converse(
@@ -175,14 +188,17 @@ fn converse(
     document: &[u8],
 ) -> io::Result<Result<Reply, Error>> {
     let (mut input, mut output) = (BufWriter::new(input), BufReader::new(output));
-    if !matches!(wire::take_message(&mut output)?, Message::Ready) {
+    if !matches!(
+        wire::take_message(&mut output, task.most())?,
+        Message::Ready
+    ) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     ready.store(true, Ordering::Relaxed);
     wire::put_task(&mut input, task, document)?;
     let mut font_bytes = 0;
     loop {
-        let ask = match wire::take_message(&mut output)? {
+        let ask = match wire::take_message(&mut output, task.most())? {
             Message::Done(answer) => return Ok(answer),
             Message::Font(ask) => ask,
             Message::Ready => return Err(io::ErrorKind::InvalidData.into()),

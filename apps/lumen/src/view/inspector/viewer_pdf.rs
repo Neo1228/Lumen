@@ -8,8 +8,8 @@ use crate::view::theme::{
 };
 
 use super::viewer::{
-    IMAGE_BAR_H, IMAGE_TOOL_H, document_error_text, document_image, image_tool, image_tool_icon,
-    image_tool_row,
+    FAILURE_H, IMAGE_BAR_H, IMAGE_TOOL_H, document_error_text, document_image, failure_line,
+    image_tool, image_tool_icon, image_tool_row,
 };
 use crate::icons::{self, AppIcon};
 use crate::state::{DocumentError, PdfZoom};
@@ -163,7 +163,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
         .gap(0.0);
     if thumbs_w > 0.0 {
         middle = middle
-            .child(thumb_strip(state, page, pages, content_h, pdf.thumb_top))
+            .child(thumb_strip(state, page, pages, content_h))
             .child(
                 col()
                     .size(Size::Fixed(1.0), Size::Fixed(content_h))
@@ -218,7 +218,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
     )
 }
 
-/// The page picture, scaled by the zoom mode, over a neutral paper backdrop.
+/// The page area: the page, and under it why it could not be drawn at the size asked for.
 fn pdf_canvas(
     state: &State,
     pdf: &crate::state::PdfSnapshot,
@@ -227,9 +227,42 @@ fn pdf_canvas(
     width: f32,
     height: f32,
 ) -> El {
-    let dpi = state.pdf_dpi();
+    let failure = pdf
+        .page_error
+        .filter(|_| state.pdf_page_any(page).is_some())
+        .map(|error| failure_line(&page_error_text(page, error), width));
+    let Some(failure) = failure else {
+        return pdf_page_box(state, pdf, path, page, width, height);
+    };
+    let page_h = (height - FAILURE_H).max(40.0);
+    col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .child(pdf_page_box(state, pdf, path, page, width, page_h))
+        .child(failure)
+}
+
+fn page_error_text(page: usize, error: DocumentError) -> String {
+    tr_args(
+        "viewer.document.page",
+        &[
+            ("page", Arg::Usize(page)),
+            ("reason", Arg::Str(&document_error_text(error))),
+        ],
+    )
+}
+
+/// The page picture, scaled by the zoom mode, over a neutral paper backdrop.
+fn pdf_page_box(
+    state: &State,
+    pdf: &crate::state::PdfSnapshot,
+    path: &str,
+    page: usize,
+    width: f32,
+    height: f32,
+) -> El {
+    state.pdf_note_canvas(width - 24.0, height - 24.0);
     let shown = state
-        .pdf_page(page, dpi)
+        .pdf_page(page, state.pdf_size())
         .or_else(|| state.pdf_page_any(page));
     let mut canvas = col()
         .key("viewer.pdf.canvas")
@@ -245,13 +278,7 @@ fn pdf_canvas(
         shown.and_then(|drawn| document_image(&drawn.bitmap).map(|image| (image, drawn.dpi)));
     let Some((image, used)) = image else {
         let message = match pdf.page_error {
-            Some(error) => tr_args(
-                "viewer.document.page",
-                &[
-                    ("page", Arg::Usize(page)),
-                    ("reason", Arg::Str(&document_error_text(error))),
-                ],
-            ),
+            Some(error) => page_error_text(page, error),
             None if pdf.pages.is_none() => tr("inspector.pdf.reading"),
             None => tr_args("inspector.pdf.rendering", &[("page", Arg::Usize(page))]),
         };
@@ -300,10 +327,10 @@ fn pdf_canvas(
 }
 
 /// Thumbnails around the current page; clicking one goes to it.
-fn thumb_strip(state: &State, page: usize, pages: usize, height: f32, thumb_top: usize) -> El {
+fn thumb_strip(state: &State, page: usize, pages: usize, height: f32) -> El {
     let per = (((height - 8.0) / THUMB_TILE_H).floor() as usize).max(1);
     state.report_pdf_thumbs_visible(per);
-    let first = thumb_top.min(pages.saturating_sub(per));
+    let first = state.pdf_first_thumb();
     let mut strip = col()
         .key("viewer.pdf.strip")
         .role("list")

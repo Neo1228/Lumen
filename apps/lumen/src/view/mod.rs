@@ -110,6 +110,8 @@ fn apply_text_globals(state: &State) {
 }
 
 pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
+    state.frame_begins();
+    inspector::viewer::forget_document_images();
     crate::theme_tokens::set_dark(state.theme_is_dark());
     crate::theme_tokens::set_high_contrast(state.system_high_contrast());
     crate::theme_tokens::motion::set_reduced(state.reduce_motion_effective());

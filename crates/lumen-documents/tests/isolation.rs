@@ -1,20 +1,33 @@
 //! Small hostile files against a real helper process: each ends in a message within the time
 //! limit, this process stays alive and small, and the helper is gone afterwards.
 
-#![allow(clippy::expect_used, reason = "test assertions and fixtures")]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test assertions and fixtures"
+)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 use lumen_common::isolate::for_tests::{Layer, take_away};
-use lumen_common::isolate::for_tests::{linger_for, token};
+use lumen_common::isolate::for_tests::{linger_for, looks, token};
 use lumen_documents::{
-    Bitmap, Cancel, Error, Fault, TIME_LIMIT_SECONDS, fail_for_tests, helper_id, load_pdf,
-    load_svg, use_helper_for_tests,
+    Bitmap, Cancel, Error, Fault, MAX_SIDE, PageSize, TIME_LIMIT_SECONDS, fail_for_tests,
+    helper_id, load_pdf, load_svg, use_helper_for_tests,
 };
 
 mod files;
+
+fn dpi(dpi: u32) -> PageSize {
+    PageSize {
+        dpi,
+        width: MAX_SIDE,
+        height: MAX_SIDE,
+    }
+}
+
 mod packed;
 mod page;
 
@@ -84,7 +97,7 @@ fn gone() {
 }
 
 fn first_page(data: Vec<u8>, cancel: &Cancel) -> Result<Bitmap, Error> {
-    let page = load_pdf(data, cancel)?.render(1, 72, cancel)?;
+    let page = load_pdf(data, cancel)?.render(1, dpi(72), cancel)?;
     Ok((*page.bitmap).clone())
 }
 
@@ -357,25 +370,68 @@ fn a_helper_that_does_not_go_holds_nobody_up() {
     assert!(started.elapsed() < Duration::from_secs(u64::from(TIME_LIMIT_SECONDS) + 5));
 }
 
+/// What the watch of a helper's memory is worth: how often it is looked at.
+#[test]
+fn a_helper_is_looked_at_every_few_milliseconds() {
+    start();
+    let cancel = Cancel::default();
+    let decode = std::thread::spawn({
+        let cancel = cancel.clone();
+        move || fail_for_tests(Fault::Endless, 0, &cancel)
+    });
+    lumen_common::testutil::wait_for("the first look", || looks() > 0);
+    let (before, started) = (looks(), Instant::now());
+    std::thread::sleep(Duration::from_secs(2));
+    let (count, took) = (looks() - before, started.elapsed());
+    cancel.cancel();
+    assert_eq!(decode.join().expect("joined"), Err(Error::Cancelled));
+    let each = took / u32::try_from(count.max(1)).expect("few");
+    eprintln!("one look every {each:?}");
+    // The system's clock on Windows, which a wait with a time limit follows, is at 15.6 ms.
+    assert!(each < Duration::from_millis(10), "one look every {each:?}");
+}
+
+/// The crash reports of helpers in the home folder of the account. `HOME` may name another
+/// one: the system does not ask it.
+#[cfg(target_os = "macos")]
+fn crash_reports() -> usize {
+    let user = lumen_common::proc::command("/usr/bin/id")
+        .arg("-un")
+        .output();
+    let user = String::from_utf8(user.expect("id").stdout).expect("a name");
+    let record = lumen_common::proc::command("/usr/bin/dscl")
+        .args([
+            ".",
+            "-read",
+            &format!("/Users/{}", user.trim()),
+            "NFSHomeDirectory",
+        ])
+        .output()
+        .expect("dscl");
+    let record = String::from_utf8(record.stdout).expect("a path");
+    let home = record
+        .trim()
+        .strip_prefix("NFSHomeDirectory: ")
+        .expect("a home folder");
+    let folder = std::path::Path::new(home).join("Library/Logs/DiagnosticReports");
+    std::fs::read_dir(&folder)
+        .unwrap_or_else(|err| panic!("{}: {err}", folder.display()))
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            name.to_string_lossy().starts_with("lumen-document-helper")
+        })
+        .count()
+}
+
 /// The system writes its crash reports some time after the crash.
+#[cfg(target_os = "macos")]
+const REPORT_TAKES: Duration = Duration::from_secs(8);
+
 #[cfg(target_os = "macos")]
 #[test]
 fn a_helper_that_aborts_leaves_no_crash_report() {
-    let reports = || {
-        let home = std::env::home_dir().expect("home");
-        std::fs::read_dir(home.join("Library/Logs/DiagnosticReports"))
-            .map(|entries| {
-                entries
-                    .flatten()
-                    .filter(|entry| {
-                        let name = entry.file_name();
-                        name.to_string_lossy().starts_with("lumen-document-helper")
-                    })
-                    .count()
-            })
-            .unwrap_or(0)
-    };
-    let before = reports();
+    let before = crash_reports();
     for (fault, expected) in [
         (Fault::LargeMemory, Error::Memory),
         (Fault::Recursion, Error::TooDeep),
@@ -383,8 +439,28 @@ fn a_helper_that_aborts_leaves_no_crash_report() {
         let result = ends(|cancel| fail_for_tests(fault, 0, cancel));
         assert_eq!(result, Err(expected));
     }
-    std::thread::sleep(Duration::from_secs(8));
-    assert_eq!(reports(), before);
+    std::thread::sleep(REPORT_TAKES);
+    assert_eq!(crash_reports(), before);
+}
+
+/// The control of the test above. It adds a file to the person's own folder, so it does nothing
+/// unless `LUMEN_LEAVE_CRASH_REPORT=1` asks for it.
+#[cfg(target_os = "macos")]
+#[test]
+fn when_asked_a_helper_that_aborts_with_a_signal_leaves_one_crash_report() {
+    let asked = lumen_common::proc::login_env::var_os("LUMEN_LEAVE_CRASH_REPORT");
+    if asked.is_none_or(|value| value != "1") {
+        return;
+    }
+    take_away(Layer::QuietAbort);
+    let before = crash_reports();
+    let result = ends(|cancel| fail_for_tests(Fault::LargeMemory, 0, cancel));
+    assert_eq!(result, Err(Error::Memory));
+    let end = Instant::now() + 4 * REPORT_TAKES;
+    while crash_reports() == before && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(crash_reports(), before + 1);
 }
 
 #[test]
@@ -413,7 +489,9 @@ fn ordinary_documents_are_drawn_with_fonts_from_the_app() {
     let words = b"BT /F1 24 Tf 10 40 Td (Lumen reads PDF) Tj ET";
     let document = load_pdf(page("0 0 200 100", words), &Cancel::default()).expect("opens");
     assert_eq!((document.pages, document.version), (1, "1.7"));
-    let drawn = document.render(1, 144, &Cancel::default()).expect("drawn");
+    let drawn = document
+        .render(1, dpi(144), &Cancel::default())
+        .expect("drawn");
     assert_eq!((drawn.bitmap.width, drawn.dpi), (400, 144));
     let dark = drawn.bitmap.rgba.chunks(4).filter(|p| p[0] < 128).count();
     assert!(dark > 200, "{dark}");

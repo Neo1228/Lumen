@@ -177,6 +177,8 @@ impl Isolated {
     /// Look at it. Call this every [`WATCH_EVERY`]: on Windows it is what holds the helper to
     /// its memory.
     pub fn watch(&mut self) -> Watched {
+        #[cfg(any(test, feature = "test-support"))]
+        for_tests::count_look();
         if self.has_ended() {
             return Watched::Ended;
         }
