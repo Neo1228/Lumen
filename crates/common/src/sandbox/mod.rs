@@ -31,7 +31,9 @@ pub use linux::{APPARMOR_BLOCKS_BWRAP, bwrap, bwrap_args};
 pub use macos::{profile, sbpl_quote};
 pub use policy::Policy;
 pub use proxy::Proxy;
-pub use settings::{Options, load_level, load_options, parse_hosts, save_level, save_options};
+pub use settings::{
+    Options, has_choice, load_level, load_options, parse_hosts, save_level, save_options,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use settings::{ScopedLevel, scoped_level, scoped_options};
 pub use worker::confine_worker;

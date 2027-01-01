@@ -8,7 +8,7 @@ On first launch Lumen prepares its data directory and opens a three-step onboard
 | --- | --- |
 | Provider | Claude Code, Codex CLI and providers found on this machine, to pick from |
 | Folder | Project folder selection |
-| Approval | Tool approval policy: `ask`, `auto`, or `deny` |
+| Permission | What agents may do without asking: **Ask first**, **Plan only** or **Edit freely** |
 
 The optional choices (language and theme, chat or terminal, GitHub and Linear, notifications and integrations) are steps of the **Getting started** checklist in the sidebar. These are the only two onboarding surfaces: there is no product tour.
 
@@ -50,23 +50,21 @@ export LUMEN_PROVIDER_CONFIG="$HOME/.config/lumen/provider.json"
 
 With nothing connected, the step says so. You can still finish onboarding and change providers later in Settings or with `/provider` and `/model`. The two built-in fallback models stay available when `models.yml` and the provider configuration define no models. For discovery order and variables, see [Environment variables](../reference/environment.md) and [File formats](../reference/file-formats.md).
 
-## Approval policy
+## Permission
 
-| Policy | Behavior |
+One setting says what agents may do without asking.
+
+| Value | What happens |
 | --- | --- |
-| `ask` (default) | Build-mode mutating tools (`write_file`, `replace_in_file`, `run_command`) wait for a decision in an approval card |
-| `auto` | Mutating tools run without asking |
-| `deny` | Mutating tool calls are refused |
+| **Plan only** (`plan`) | Reads and makes a plan. Nothing changes unless you allow it. An ACP agent without a plan mode is not held to this: it runs what it does not ask about |
+| **Ask first** (`ask`, default) | Asks before edits and commands |
+| **Edit freely** (`edit`) | Edits project files without asking. Commands, deletions and secret files still ask |
+| **Run without asking** (`auto`) | Edits and commands run without asking. Rules, secrets and leaving the sandbox still ask |
+| **Full access** (`full`) | Edits and commands run without asking, also outside the project. Rules, secrets and leaving the sandbox still ask, and so does an ACP agent without such a mode |
 
-Harness mode and approval policy are separate settings.
+Change it with the control beside the message box, `/permission <plan|ask|edit|auto|full>` or **Settings -> Agents -> Permission**. 
 
-| Mode | Scope |
-| --- | --- |
-| Plan | Read and search tools only |
-| Build | Workspace tools; mutating tools follow the approval policy |
-| Full | Unrestricted tools |
-
-Switch modes with `Tab` or `/mode <plan|build|full>`. Switch approval policy with `/approvals <auto|ask|deny>`.
+Behind the control are two settings, a mode and an approval policy, and each value is one pair of them: Plan, Build, Accept edits, Build with `auto`, and Full. `/mode <plan|build|full>` and `/approvals <auto|ask|deny>` change one and keep the other, and `Tab` steps through the modes. A pair without a name, such as Plan with `deny`, is shown as **Custom** with its two parts and stays until you choose another value.
 
 ## Select a workspace
 

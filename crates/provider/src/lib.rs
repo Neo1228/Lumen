@@ -51,6 +51,8 @@ mod native;
 mod ollama;
 mod openai;
 mod openai_compat;
+#[cfg(any(test, feature = "test-support"))]
+mod permission_probe;
 mod prefix;
 mod process;
 pub mod record;
@@ -113,6 +115,8 @@ pub use model_table::{
 pub use native::routing::{self, Purpose, Routing};
 pub use native::{head_tail, line_counts, run_shell_bounded, serve_agent_tools, text_diff_preview};
 pub use openai_compat::{EndpointError, endpoint_error};
+#[cfg(any(test, feature = "test-support"))]
+pub use permission_probe::{ProbeAgent, ProbeCall, probe};
 pub use prefix::{CacheBreakCause, in_conversation};
 pub use registry::ProviderRegistry;
 pub use registry::table::{
@@ -128,9 +132,9 @@ pub use types::{
     ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine, ChatEvent, ChatMessage,
     ChatRequest, DiagnosticsHook, Effort, Failure, FailureCause, FileChange, FileContent,
     HarnessMode, ImageAttachment, ModelSpec, PostEditError, PreviewFile, PreviewHunk, PreviewLine,
-    ProviderError, QuestionAnswer, QuestionOption, ResponseHeaders, Role, SecretAsk, SecretSlot,
-    SubagentRef, TokenBudget, ToolActivity, ToolKind, Unseen, UnseenSide, UnseenWhy, Withdrawal,
-    auto_approve_hook, deny_all_hook,
+    ProviderError, QuestionAnswer, QuestionOption, Reach, ResponseHeaders, Role, SecretAsk,
+    SecretSlot, SubagentRef, TokenBudget, ToolActivity, ToolKind, Unseen, UnseenSide, UnseenWhy,
+    Withdrawal, auto_approve_hook, deny_all_hook,
 };
 
 #[cfg(test)]

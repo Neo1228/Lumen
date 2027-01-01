@@ -9,7 +9,7 @@ use crate::view::chat::blocks::{InChat, Lines, build_markdown_items_in, plain_le
 use crate::view::chat::inline::{rich_line, rich_line_boundaries, wrap_inline_to_width};
 use crate::view::chat::select;
 use crate::view::chat::subagents;
-use crate::view::chat::tools::{ToolPhase, tool_phase, tool_run_sentence};
+use crate::view::chat::tools::{ToolPhase, tool_phase, tool_run_names, tool_run_sentence};
 use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, WHOLE_ROWS, memo};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -320,17 +320,11 @@ fn tool_run(
                     || lower.contains("stop"))
         })
         .count();
-    let latest = if !live && top.len() > 1 {
-        top.last().and_then(|last| {
-            let target = crate::view::chat::tools::tool_row_target(
-                icons::tool_category(&last.name),
-                &last.name,
-                &last.detail,
-            );
-            (!target.is_empty()).then_some(target)
-        })
+    // A closed run names what it touched; a count alone does not say what is inside.
+    let names = if live {
+        String::new()
     } else {
-        None
+        tool_run_names(&top)
     };
     let (header_h, header) = tool_run_header(
         state,
@@ -343,7 +337,7 @@ fn tool_run(
             succeeded,
             failed,
             interrupted,
-            latest: latest.as_deref(),
+            latest: (!names.is_empty()).then_some(names.as_str()),
         },
         chat_w,
     );
@@ -401,8 +395,8 @@ fn decision_lines(state: &State, items: &mut Column, msg: &Msg, (key, chat_w): (
                     continue;
                 };
                 let reason = tr(match by.as_str() {
-                    "accept_edits" => "ui_polish.audit.accept_edits",
-                    "auto_mode" => "ui_polish.audit.auto_mode",
+                    "accept_edits" => "permission.value.edit",
+                    "auto_mode" => "permission.value.auto",
                     "full_access" => "ui_polish.audit.full_access",
                     "computer_setting" => "ui_polish.audit.computer_setting",
                     "sandbox" => "ui_polish.audit.sandbox",

@@ -219,7 +219,10 @@ fn streams_items_approvals_file_changes_and_usage() {
     let seen = seen.lock().unwrap();
     assert_eq!(seen[0].tool, "run_command");
     assert_eq!(seen[0].detail, "cargo test");
-    assert!(seen[0].always_label.is_some());
+    assert_eq!(
+        seen[0].always_label.as_deref(),
+        Some("Always allow this exact command in this session")
+    );
     assert_eq!(seen[1].tool, "edit");
     let _ = std::fs::remove_dir_all(&dir);
 }

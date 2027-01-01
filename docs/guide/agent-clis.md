@@ -27,7 +27,7 @@ A prompt that is too large for the command line (about 100 KB, 24 KB on Windows)
 
 ## Permissions
 
-Settings → Agents → **Permissions** chooses what agents may do without asking: **Ask before acting** (the CLI's own prompts), **Approve edits** and **Full access**, with a per-agent override. Lumen adds each agent's own flag (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--yolo`, `--auto high`, `--approval-mode yolo`, and so on; 33 agents have a Full access preset, 8 an Approve edits one). A flag you already put in the agent's arguments is never added twice. Claude refuses its bypass flag when it runs as root, so Lumen starts it without the flag and says so, unless `IS_SANDBOX` or `CLAUDE_CODE_BUBBLEWRAP` is set. The default is Ask; Full access is a deliberate choice.
+Settings → Agents → **Terminal agents** chooses how agents start in a terminal: **Ask before acting** (the CLI's own prompts), **The agent's own automatic mode** and **Full access**, with a per-agent override. Lumen adds each agent's own flag (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--yolo`, `--auto high`, `--approval-mode yolo`, and so on; 33 agents have a Full access preset, 8 one for their own automatic mode). A flag you already put in the agent's arguments is never added twice. Claude refuses its bypass flag when it runs as root, so Lumen starts it without the flag and says so, unless `IS_SANDBOX` or `CLAUDE_CODE_BUBBLEWRAP` is set. The default is Ask; Full access is a deliberate choice.
 
 ## Folder trust
 

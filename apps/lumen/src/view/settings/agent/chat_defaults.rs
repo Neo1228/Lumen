@@ -1,7 +1,7 @@
 //! Default model, permission and reasoning of new chats.
 
 use super::*;
-use crate::view::pickers::mode_desc_id;
+use crate::state::PermissionRow;
 use crate::view::settings::rows::settings_switch_row_ex;
 
 /// The sandbox choices; running unasked inside it is offered only where it can be enforced.
@@ -73,7 +73,61 @@ fn sandbox_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     rows
 }
 
-/// Model, reasoning effort, mode and approval policy for new chats.
+/// Element key of a permission in the settings row.
+fn permission_key(row: PermissionRow) -> &'static str {
+    match row {
+        PermissionRow::PLAN => "settings.permission.plan",
+        PermissionRow::ASK => "settings.permission.ask",
+        PermissionRow::EDIT => "settings.permission.edit",
+        PermissionRow::AUTO => "settings.permission.auto",
+        PermissionRow::FULL => "settings.permission.full",
+        _ => "settings.permission.custom",
+    }
+}
+
+/// What agents may do: the permission the composer shows too, and the sandbox around the
+/// commands it lets run.
+pub(in super::super) fn permission_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let values = state.permission_rows();
+    let current = state.permission();
+    let options: Vec<_> = values
+        .iter()
+        .map(|&value| {
+            (
+                value.short_label_id(),
+                permission_key(value),
+                value == current,
+                value,
+            )
+        })
+        .collect();
+    let locked: Vec<bool> = values
+        .iter()
+        .map(|&value| state.permission_lock(value).is_some())
+        .collect();
+    let mut rows = vec![
+        settings_group_marker_desc("permission.group", "permission.group_desc"),
+        anchored(
+            state,
+            kp,
+            "permission",
+            settings_toggle_row_locked(
+                state,
+                cols,
+                "permission.title",
+                &current.explained(),
+                &options,
+                kp,
+                State::choose_permission,
+                &locked,
+            ),
+        ),
+    ];
+    rows.extend(sandbox_rows(state, cols, kp));
+    rows
+}
+
+/// Model and reasoning effort for new chats, and how they run.
 pub(in super::super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let settings = state.settings();
     let model = if state.has_connection() {
@@ -92,10 +146,7 @@ pub(in super::super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp
         },
     );
     let mut rows = vec![
-        settings_group_marker_desc(
-            "settings.defaults",
-            "settings.model_reasoning_effort_mode_and_approval_for_new_chats",
-        ),
+        settings_group_marker_desc("settings.defaults", "settings.chat_defaults_desc"),
         anchored(
             state,
             kp,
@@ -133,76 +184,6 @@ pub(in super::super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp
                 State::select_effort,
             ),
         ),
-        anchored(
-            state,
-            kp,
-            "mode",
-            settings_toggle_row_locked(
-                state,
-                cols,
-                "settings.mode",
-                mode_desc_id(settings.mode, settings.approval_mode),
-                &choice_options(
-                    settings.mode,
-                    &[
-                        ("picker.mode.plan", "settings.mode.plan", HarnessMode::Plan),
-                        (
-                            "picker.mode.build",
-                            "settings.mode.build",
-                            HarnessMode::Build,
-                        ),
-                        (
-                            "picker.mode.accept_edits",
-                            "settings.mode.accept_edits",
-                            HarnessMode::AcceptEdits,
-                        ),
-                        ("picker.mode.full", "settings.mode.full", HarnessMode::Full),
-                    ],
-                ),
-                kp,
-                State::select_mode,
-                &[
-                    HarnessMode::Plan,
-                    HarnessMode::Build,
-                    HarnessMode::AcceptEdits,
-                    HarnessMode::Full,
-                ]
-                .map(|mode| state.mode_lock(mode).is_some()),
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "approval",
-            settings_toggle_row(
-                state,
-                cols,
-                "settings.approval_policy",
-                mode_desc_id(settings.mode, settings.approval_mode),
-                &choice_options(
-                    settings.approval_mode,
-                    &[
-                        (
-                            "permission.approval.auto",
-                            "settings.approval.auto",
-                            ApprovalMode::Auto,
-                        ),
-                        (
-                            "permission.approval.ask",
-                            "settings.approval.ask",
-                            ApprovalMode::Ask,
-                        ),
-                        (
-                            "permission.approval.deny",
-                            "settings.approval.deny",
-                            ApprovalMode::Deny,
-                        ),
-                    ],
-                ),
-                kp,
-                State::set_approval_mode,
-            ),
-        ),
     ];
     rows.push(anchored(
         state,
@@ -232,7 +213,6 @@ pub(in super::super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp
             State::set_keepawake_mode,
         ),
     ));
-    rows.extend(sandbox_rows(state, cols, kp));
     rows.push(anchored(
         state,
         kp,

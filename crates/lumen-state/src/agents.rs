@@ -284,7 +284,7 @@ impl State {
     )]
     pub(super) fn spawn_agent(&mut self, role: AgentRole, prompt: &str) -> Option<u32> {
         let prompt = prompt.trim();
-        if prompt.is_empty() {
+        if prompt.is_empty() || !self.chat.starts_agents {
             self.status = StatusMessage::info(lumen_i18n::tr("state.msg.usage_spawn_role_prompt"));
             return None;
         }

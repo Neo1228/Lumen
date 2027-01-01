@@ -8,6 +8,8 @@ pub(super) struct Command {
     pub(super) piped: bool,
     /// Scripts of its `$(...)`, backtick and `<(...)` substitutions.
     pub(super) substitutions: Vec<String>,
+    /// Files its output is sent to, which are also among the words.
+    pub(super) writes: Vec<String>,
 }
 
 #[derive(Default)]
@@ -18,6 +20,8 @@ struct Lexer {
     in_word: bool,
     /// The word has an unquoted `{`, so the shell may spell it out as several.
     braced: bool,
+    /// The next word is where a `>` sends the output.
+    redirected: bool,
 }
 
 impl Lexer {
@@ -30,6 +34,9 @@ impl Lexer {
         let braced = std::mem::take(&mut self.braced);
         if std::mem::take(&mut self.in_word) {
             let word = std::mem::take(&mut self.word);
+            if std::mem::take(&mut self.redirected) {
+                self.current.writes.push(word.clone());
+            }
             if braced {
                 expand_braces(word, &mut self.current.words, &mut MAX_BRACE_STEPS.clone());
             } else {
@@ -40,6 +47,7 @@ impl Lexer {
 
     fn end_command(&mut self, next_is_piped: bool) {
         self.end_word();
+        self.redirected = false;
         let next = Command {
             piped: next_is_piped,
             ..Command::default()
@@ -250,6 +258,7 @@ pub(super) fn lex(script: &str) -> Vec<Command> {
                         .next_if(|c| matches!(c, '>' | '<' | '&' | '|'))
                         .is_some()
                     {}
+                    lexer.redirected = ch == '>';
                 }
             }
             ch if ch.is_whitespace() => lexer.end_word(),

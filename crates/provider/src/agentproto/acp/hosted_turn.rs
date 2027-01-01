@@ -281,7 +281,10 @@ impl Turn<'_> {
                 }
                 // Only the lasting choice carries over; a single approval is asked again.
                 if allowed(&["allow_always"]) {
-                    self.allowed_kinds.insert(kind);
+                    let subject = self.subject_of(&kind, &params["toolCall"]);
+                    if subject.is_some() {
+                        self.grant_always(kind, subject);
+                    }
                 }
             }
             _ => {}

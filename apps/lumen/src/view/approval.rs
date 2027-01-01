@@ -9,7 +9,7 @@ pub(in crate::view) use reading::{Excerpt, excerpt, show_all};
 use crate::icons::{self, AppIcon};
 use crate::state::approval_reading::{
     APPROVAL_PREVIEW_FILES, APPROVAL_PREVIEW_LINES, DiffPart, approval_file_name, approval_rows,
-    approval_shown_text, approval_unseen_rows,
+    approval_shown_text, approval_text_is_long, approval_unseen_rows,
 };
 use crate::theme_tokens::mix_alpha;
 use crate::view::agent_cards::{
@@ -52,7 +52,9 @@ mod footer;
 mod kind;
 mod metrics;
 mod preview;
-use compact::{approval_card_compact, approval_card_full, names_tool};
+use compact::{
+    REQUEST_PAD_X, REQUEST_PAD_Y, approval_card_compact, approval_card_full, names_tool,
+};
 use footer::{FOREIGN_ROW_H, FOREIGN_ROWS_MAX, always_text, unseen_answer};
 pub(super) use footer::{approval_cancel, approval_row, stop_run_width};
 pub(super) use kind::{ApprovalKind, shield_icon};

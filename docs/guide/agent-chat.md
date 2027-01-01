@@ -1,12 +1,12 @@
 # Agent chat
 
-The chat tab combines provider requests, tool timelines, approvals, and subagent status in one view. Use the status bar and composer to switch sessions, models, modes, and approval policy.
+The chat tab combines provider requests, tool timelines, approvals, and subagent status in one view. Use the status bar and composer to switch sessions, models and the permission.
 
 ## Basic flow
 
 1. Type a request in the composer and send it with `Enter` or `Cmd/Ctrl+Enter`.
 2. The reply streams in with a `Thought for Ns` and `Used N tools` timeline.
-3. When a tool call hits the approval policy, review the diff in the approval card and choose **Approve**, **Deny**, or decide per file and per hunk.
+3. When a tool call needs your answer, read the card and choose **Allow** or **Deny**.
 4. Stop the main turn and active subagents with `Esc`, `/stop`, or `Cmd/Ctrl+.`.
 5. Scroll more than 48 px above the bottom to reveal the **jump to latest** button.
 
@@ -16,21 +16,19 @@ The chat tab combines provider requests, tool timelines, approvals, and subagent
 
 Drop an image file (PNG, JPEG, GIF or WebP) on the chat, paste its path into the composer, or press Cmd/Ctrl+V with an image on the system clipboard to stage it as a vision attachment. Clipboard image paste runs an optional platform exporter on a worker thread (macOS `osascript`, Linux `wl-paste` or `xclip`, Windows PowerShell) and reports when no tool is installed. Staged images appear as chips above the text field with a remove button; each image is limited to 4 MiB and 4 images per message. The next user turn sends them as base64 vision content blocks to direct Anthropic, Gemini and OpenAI-compatible providers, and the image bytes are stored content-addressed under `<data dir>/attachments/` with references in `sessions.json` so later turns replay them (the store is bounded to 64 MiB / 512 files; missing or corrupt files are skipped). An image-only turn can be sent without text.
 
-## Modes and approvals
+## Permission
 
-| Mode | Tool scope |
+| Value | What happens |
 | --- | --- |
-| Plan | Read and search tools only |
-| Build | Workspace tools; mutating tools follow the approval policy |
-| Full | Unrestricted tool scope |
+| **Plan only** (`plan`) | Reads and makes a plan. Nothing changes unless you allow it. An ACP agent without a plan mode is not held to this: it runs what it does not ask about |
+| **Ask first** (`ask`, default) | Asks before edits and commands |
+| **Edit freely** (`edit`) | Edits project files without asking. Commands, deletions and secret files still ask |
+| **Run without asking** (`auto`) | Edits and commands run without asking. Rules, secrets and leaving the sandbox still ask |
+| **Full access** (`full`) | Edits and commands run without asking, also outside the project. Rules, secrets and leaving the sandbox still ask, and so does an ACP agent without such a mode |
 
-| Policy | Behavior |
-| --- | --- |
-| `ask` | Show an approval card with the real diff for every mutating tool call |
-| `auto` | Approve mutating tool calls automatically |
-| `deny` | Refuse mutating tool calls |
+Change it with the control beside the message box, `/permission <plan|ask|edit|auto|full>` or **Settings -> Agents -> Permission**. While the desktop window is open, a pending approval waits for you. In headless, SSH and bot runs it is denied after 300 seconds, and a card for such a request shows the minutes left. **Stop**, closing the chat and quitting end waiting requests.
 
-Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. While the desktop window is open, a pending approval waits for you. In headless, SSH and bot runs it is denied after 300 seconds, and a card for such a request shows the minutes left. **Stop**, closing the chat and quitting end waiting requests.
+Behind the control are two settings, a mode and an approval policy, and each value is one pair of them: Plan, Build, Accept edits, Build with `auto`, and Full. `/mode <plan|build|full>` and `/approvals <auto|ask|deny>` change one and keep the other, and `Tab` steps through the modes. A pair without a name, such as Plan with `deny`, is shown as **Custom** with its two parts and stays until you choose another value.
 
 ## Providers and models
 
@@ -71,10 +69,10 @@ Claude Code, Codex and every ACP agent run behind their own machine protocols, s
 - **What ACP agents may report**: notices show as status lines; context compaction and plans get their own rows; a subagent session is listed with its work under its own row, and the turn stays open while one says it is still working (up to ten minutes without a message).
 - **Tokens of ACP turns** come from the agent's answer to the prompt. An agent that states none records no tokens; a cost it states is still recorded.
 - **Slash commands** that are not Lumen's go to the agent as typed (`/review`, your `~/.claude/commands`, plugin commands), and the suggestion list includes the commands the agent reports.
-- **Approvals** use the normal approval card. An agent that can remember a choice adds an **Always allow …** button; typing a reason in the composer and pressing **Deny** sends it to the agent (Claude Code and Codex). In `auto` approvals the agent's tool calls are approved but questions and plan reviews still ask you. In **Build** and **Accept edits**, Codex asks before each command and patch; Codex older than 0.149 still runs commands it considers safe without asking.
+- **Approvals** use the normal approval card. Where a choice can be remembered, **Always allow** covers what its label names and no more: the exact command, the domain of a web page, or one MCP tool; typing a reason in the composer and pressing **Deny** sends it to the agent (Claude Code and Codex). Under **Run without asking** the agent's tool calls are approved but questions and plan reviews still ask you. Under **Ask first** and **Edit freely**, Codex asks before each command and patch; Codex older than 0.149 still runs commands it considers safe without asking.
 - **Question card**: tabs per question, numbered options (press `1`–`9` while the composer is empty), multi-select, and a typed answer from the composer (Enter). A single choice moves to the next unanswered question; **Submit answers** (or Enter) sends them. Answered cards leave an `ask_user` row in the transcript.
 - **Plan review card**: the plan the agent proposes (Claude `ExitPlanMode`, ACP plan approval). **Approve plan** (Enter with an empty composer) lets it start; **Keep planning** sends the composer text back as feedback.
-- **Files and commands**: `fs/*` is confined to the workspace (no `..`, no symlink escapes, no writes inside `.git`); writes show a diff approval first unless you already approved an edit this turn, and are refused in Plan mode. `terminal/*` runs the requested program with its arguments directly (never through a shell string), with bounded output, after an approval.
+- **Files and commands**: `fs/*` is confined to the workspace (no `..`, no symlink escapes, no writes inside `.git`); writes show a diff approval first unless you already approved an edit this turn, and are refused under **Plan only**. `terminal/*` runs the requested program with its arguments directly (never through a shell string), with bounded output, after an approval.
 - **Sessions resume** across turns and restarts while the chat transcript still matches the agent's memory (`agent_sessions.json`); rewinding, retrying, compaction or switching the provider starts a fresh agent session and replays the visible history.
 - **Cancel** (`Esc`/Stop) interrupts the turn (`session/cancel`, a Claude `interrupt` request, Codex `turn/interrupt`), answers every open prompt as cancelled and kills the process tree if the agent does not stop within eight seconds.
 - Add your own ACP agent in `<data dir>/acp_agents.json`: `[{"id": "my-agent", "label": "My agent", "command": "my-agent", "args": ["--acp"], "env": {"KEY": "value"}}]` (ids are lower-case letters, digits, `-` and `_`; an entry with a built-in id replaces it).
@@ -106,7 +104,7 @@ On macOS and Linux the [terminal daemon](terminal.md) that keeps shells also kee
 
 ## Always-allowed commands
 
-In `ask` approvals the built-in agent's card can save a command for this project (**Always allow this exact command here**). The saved entry is bound to the exact command and arguments, the content of the workspace scripts it runs (including `Makefile`, `package.json` and `justfile` for their runners, and where a symlink points), the variables Lumen adds for the folder, and its network destinations (URLs in the command and, for git network commands, the repository's remotes). Any difference asks again and the card says what changed. Scripts that a bound script calls in turn are not followed.
+Under **Ask first** and **Edit freely** the built-in agent's card can save a command for this project (**Always allow this exact command in this project**). The saved entry is bound to the exact command and arguments, the content of the workspace scripts it runs (including `Makefile`, `package.json` and `justfile` for their runners, and where a symlink points), the variables Lumen adds for the folder, and its network destinations (URLs in the command and, for git network commands, the repository's remotes). Any difference asks again and the card says what changed. Scripts that a bound script calls in turn are not followed.
 
 The dashboard card offers one-click approval only for a shell command made of literal words, joined by `;`, `&&`, `||` or `|`, with nothing high-risk in it. Quotes, escapes, variables, substitutions, patterns, redirections, several lines and every other kind of tool call are approved on the chat card, where the whole request is shown.
 
@@ -114,7 +112,7 @@ Risky commands, commands with variables or substitutions, and commands whose scr
 
 ## Command sandbox
 
-**Settings → Agents → Command sandbox** confines the shell commands Lumen runs for agents. It applies from the next command, in every mode, `full` included. It is off by default, so existing setups keep working.
+**Settings → Agents → Command sandbox** confines the shell commands Lumen runs for agents. It applies from the next command, under every permission, **Full access** included. On macOS a new installation starts with **Workspace**; an existing one keeps what it has, and other systems start with **Off**. The card of a command says whether it runs inside the sandbox.
 
 | Level | Files | Network |
 | --- | --- | --- |
@@ -152,7 +150,7 @@ Lumen Native and the direct providers have two tools that only you can answer. T
 **`request_secret`** asks for a named value (an API key, a token, a password) and says why. Type or paste it into the masked field, on the computer or on a paired phone, and press **Send**; **Decline** tells the agent you did not give it.
 
 - The value goes to the agent's next `run_command` only, as the environment variable it named. With `as_file` the variable holds the path of a file only you can read (mode 0600 on macOS and Linux), which is overwritten and deleted when the command ends.
-- That command is shown for approval first, whatever the approval policy, mode or saved commands say, and the card names the secret it receives.
+- That command is shown for approval first, whatever the permission or saved commands say, and the card names the secret it receives.
 - The model never sees the value. For the rest of the turn it is masked in what commands print (also in hex, base64 and percent encoding, and when only part of it is shown) and in what later tools return. A file that contains it is recorded without content, so no checkpoint keeps it.
 - Lumen keeps it only in memory and overwrites its copy when the turn ends. The operating system's copy in the command's environment is outside that.
 - Words typed in the composer are never taken as the secret and are not sent while the card is up.
@@ -167,8 +165,9 @@ Runs nobody watches (headless, automations without an approval channel, bots) ge
 
 File-editing calls open an approval card with the real diff before anything is written:
 
-- Switch between inline and split diff rows with the **Inline** / **Split** button; colours, gutters and syntax highlighting match the Source Control diff viewer.
-- Use **Deny file** / **Allow file** on a file header and **Skip** / **Allow** on each hunk header. The primary button approves the current selection. To say no to everything, press **Skip this step**, which tells the agent to go on without it (the Deny key only denies); **Try another way** says no and asks for a different approach, and **Stop run** ends the turn.
+- One **Allow** and one **Deny** answer for the whole change, and both show their key. Write why, or what to do instead, in the field beside them to send it with the denial. **Stop run** ends the turn.
+- **Choose parts** shows **Deny file** / **Allow file** on each file, **Skip** / **Allow** on each hunk and the **Inline** / **Split** switch for a change with more than one part. Skipped parts stay skipped when the choices are hidden again, and the primary button says how many parts it approves. Colours, gutters and syntax highlighting match the Source Control diff viewer.
+- A card says **Can't be undone** only when Lumen knows it: a deletion of files, data or history, a force push, or a change outside what checkpoints cover, also behind `sudo` and the like. For a command that Lumen does not know, that no sandbox holds and no checkpoint keeps, the card says so and does not highlight **Allow**.
 - When the selection is partial, only the approved preview hunks are applied. A file that changed after the preview is rejected so the model can re-read it.
 - A truncated preview (very large patch) is decided as a whole.
 
@@ -346,7 +345,7 @@ The built-in agent, on any of its providers (direct Anthropic and Gemini include
 
 - **How many at once.** Four by default. Change it with **Settings → Agent → Subagents at once** (1, 2, 4 or 8). The others wait their turn, and the results reach the model in the order it asked.
 - **Progress.** Each running subagent has its own line with its latest step, what it has spent so far (tokens and cost) and a **Stop this subagent** button, also while the run is folded. Open the line to see everything it did.
-- **Permissions.** A subagent has the same permission mode as the turn that started it, and `scout` and `reviewer` stay in Plan scope. Approvals arrive one at a time, and each card names the subagent that asks, also on the phone.
+- **Permissions.** A subagent has the same permission as the turn that started it, and `scout` and `reviewer` stay in Plan scope. Approvals arrive one at a time, and each card names the subagent that asks, also on the phone.
 - **Changing files.** Edits and commands of sibling subagents take turns. If one subagent changed a file after another last read it, the second one's edit is refused and it has to read the file again, so no edit is silently overwritten. A shell command is not checked before it runs.
 - **Failures and stops.** A subagent that fails or is stopped reports that to the model; the others carry on. A rate-limited request is retried after a pause that all of them respect. **Stop** ends every subagent of the turn.
 - **Cost.** Each subagent's usage counts toward the reply and the chat totals. **Subagent token budget** caps each one.
@@ -386,7 +385,7 @@ The context indicator, Context panel and `/usage` all read the same summary.
 | Symptom | Check |
 | --- | --- |
 | Provider not ready | `OPENGATEWAY_API_KEY` or `LUMEN_PROVIDER_CONFIG`; Settings General and Agent panes |
-| Tool call waiting | Pending approval card and status-bar approval policy; return with `/approvals ask` |
+| Tool call waiting | Pending approval card and the permission beside the message box; return with `/permission ask` |
 | Reply stops at the tool budget | Send "continue" or raise `LUMEN_NATIVE_MAX_TURNS` (1–200) |
 | Quota error | The provider error appears in the thread. Check key and billing state |
 | Every HTTPS connection times out or is reset during the handshake, while a browser on the same network works | An old firewall or middlebox may drop the larger first message of the post-quantum key exchange. Quit Lumen, set `"tls_disable_post_quantum": true` in `pane_prefs.json` in the data directory, and start it again. TLS 1.3 stays on |

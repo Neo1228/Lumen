@@ -91,9 +91,9 @@ fn managed_controls_look_locked() {
             .is_none_or(|hit| hit.access.as_deref().is_some_and(|access| access.disabled))
     };
     let (_dir, runtime) = pane("depth-lock-agent", SettingsPane::Agent);
-    assert!(disabled(&runtime, "settings.mode.full"));
-    assert!(disabled(&runtime, "settings.mode.accept_edits"));
-    assert!(!disabled(&runtime, "settings.mode.plan"));
+    assert!(disabled(&runtime, "settings.permission.full"));
+    assert!(disabled(&runtime, "settings.permission.edit"));
+    assert!(!disabled(&runtime, "settings.permission.plan"));
     let (_dir, runtime) = pane("depth-lock-about", SettingsPane::About);
     assert!(disabled(&runtime, "update-channel-beta"));
     let (_dir, runtime) = pane("depth-lock-mobile", SettingsPane::Mobile);

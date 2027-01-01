@@ -2,7 +2,7 @@
 //! pill (search, provider groups, effort slider) and the permission-mode menu over the mode chip.
 
 use crate::icons::{self, AppIcon};
-use crate::state::ApprovalMode;
+use crate::state::PermissionRow;
 use crate::state::{PickerKind, ProviderFix};
 use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::composer;
@@ -23,7 +23,7 @@ use crate::view::widgets::{
 };
 use lumen_framework::{AccessInfo, Live};
 use lumen_i18n::Arg;
-use lumen_provider::{HarnessMode, ModelSpec};
+use lumen_provider::ModelSpec;
 
 /// Model popover: wide enough for a model name beside its badge.
 const MODEL_W: f32 = 440.0;
@@ -686,46 +686,46 @@ fn model_item(
 
 /// The permission menu: glyph, name over a faint description, check on the current one.
 fn mode_panel(state: &State) -> (El, f32) {
-    let modes = HarnessMode::ALL;
+    let values = state.permission_rows();
     let inner = MODE_W - 2.0 - 8.0;
     // Glyph, check, gaps and padding leave this much for the words.
     let text_w = inner - 20.0 - 16.0 - 20.0 - 16.0;
-    let lines = |mode| {
+    let lines = |value: PermissionRow| {
         let words = state
-            .mode_lock(mode)
-            .unwrap_or_else(|| mode_text(state, mode).1);
+            .permission_lock(value)
+            .unwrap_or_else(|| value.explained());
         crate::view::text::wrap_to_width(&words, FS_SMALL, text_w, false)
     };
-    let row_h = |mode| MODE_ROW_H + 16.0 * lines(mode).len().saturating_sub(1) as f32;
-    let h = 2.0 + 8.0 + modes.into_iter().map(row_h).sum::<f32>();
-    let mut panel = surface("picker.panel", tr("picker.title.modes"), MODE_W, h)
+    let row_h = |value| MODE_ROW_H + 18.0 * lines(value).len().saturating_sub(1) as f32;
+    let h = 2.0 + 8.0 + values.iter().copied().map(row_h).sum::<f32>();
+    let mut panel = surface("picker.panel", tr("permission.title"), MODE_W, h)
         .padding(Edges::all(SPACE_XS))
         .role("menu");
-    for (index, mode) in modes.into_iter().enumerate() {
-        let key = format!("mode.{mode:?}");
-        let current = state.settings().mode == mode;
+    for (index, value) in values.into_iter().enumerate() {
+        let key = format!("mode.{}", value.key());
+        let current = state.permission() == value;
         let hovered = is_hovered(state, &key) || state.picker().index == index;
-        let (name, _) = mode_text(state, mode);
-        let desc = lines(mode);
-        // A mode the administrator does not allow is dimmed and takes no press.
-        let lock = state.mode_lock(mode);
+        let name = tr(value.short_label_id());
+        let desc = lines(value);
+        // A value the administrator does not allow is dimmed and takes no press.
+        let lock = state.permission_lock(value);
         let mut item = row()
             .key(key)
             .role("menuitemradio")
             .label(name.clone())
             .checked(current)
             .focusable(state.picker().index == index)
-            .size(Size::Fixed(inner), Size::Fixed(row_h(mode)))
+            .size(Size::Fixed(inner), Size::Fixed(row_h(value)))
             .radius(RADIUS_MD)
             .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
             .gap(SPACE_LG)
             .align(Align::Center)
             .child(El::icon(
-                composer_chrome::mode_glyph(mode),
+                composer_chrome::permission_glyph(value),
                 ICON_LG,
                 if lock.is_some() {
                     dim()
-                } else if mode == HarnessMode::Full {
+                } else if composer_chrome::runs_unasked(value) {
                     yellow()
                 } else {
                     muted()
@@ -734,7 +734,7 @@ fn mode_panel(state: &State) -> (El, f32) {
             .child(
                 desc.iter().fold(
                     col()
-                        .size(Size::Grow(1.0), Size::Fixed(row_h(mode) - 12.0))
+                        .size(Size::Grow(1.0), Size::Fixed(row_h(value) - 12.0))
                         .gap(SPACE_2XS)
                         .child(fixed_label_medium(
                             &name,
@@ -760,67 +760,11 @@ fn mode_panel(state: &State) -> (El, f32) {
             if hovered {
                 item = item.fill(t().selected);
             }
-            item = item.on_press(move |s: &mut State| s.select_mode(mode));
+            item = item.on_press(move |s: &mut State| s.choose_permission(value));
         }
         panel = panel.child(item);
     }
     (panel, h)
-}
-
-/// What a mode does under an approval policy. Neither setting alone says it: the sentence must be
-/// true for the pair.
-pub(in crate::view) fn mode_desc_id(mode: HarnessMode, approval: ApprovalMode) -> &'static str {
-    match (mode, approval) {
-        (HarnessMode::Plan, _) => "picker.mode.plan_desc",
-        (HarnessMode::Build, ApprovalMode::Ask) => "picker.mode.build_desc",
-        (HarnessMode::AcceptEdits, ApprovalMode::Ask) => "picker.mode.accept_edits_desc",
-        (HarnessMode::Build | HarnessMode::AcceptEdits, ApprovalMode::Auto) => {
-            "picker.mode.build_desc_auto"
-        }
-        (HarnessMode::Build | HarnessMode::AcceptEdits, ApprovalMode::Deny) => {
-            "picker.mode.build_desc_deny"
-        }
-        // External agents take full access as leave to skip the policy.
-        (HarnessMode::Full, ApprovalMode::Auto) => "picker.mode.full_desc",
-        (HarnessMode::Full, ApprovalMode::Ask) => "picker.mode.full_desc_ask",
-        (HarnessMode::Full, ApprovalMode::Deny) => "picker.mode.full_desc_deny",
-    }
-}
-
-fn mode_text(state: &State, mode: HarnessMode) -> (String, String) {
-    let name = match mode {
-        HarnessMode::Plan => "picker.mode.plan",
-        HarnessMode::Build => "picker.mode.build",
-        HarnessMode::AcceptEdits => "picker.mode.accept_edits",
-        HarnessMode::Full => "picker.mode.full",
-    };
-    let desc = mode_desc_id(mode, state.approval_policy());
-    (tr(name), tr(desc))
-}
-
-#[cfg(test)]
-mod mode_tests {
-    use super::*;
-
-    #[test]
-    fn a_mode_sentence_never_claims_more_than_the_pair_does() {
-        use ApprovalMode::{Ask, Auto, Deny};
-        let id = mode_desc_id;
-        for approval in [Ask, Auto, Deny] {
-            assert_eq!(id(HarnessMode::Plan, approval), "picker.mode.plan_desc");
-        }
-        // "Commands still ask" only where they do.
-        assert_eq!(
-            id(HarnessMode::AcceptEdits, Ask),
-            "picker.mode.accept_edits_desc"
-        );
-        for mode in [HarnessMode::Build, HarnessMode::AcceptEdits] {
-            assert_eq!(id(mode, Auto), "picker.mode.build_desc_auto");
-            assert_eq!(id(mode, Deny), "picker.mode.build_desc_deny");
-        }
-        assert_eq!(id(HarnessMode::Full, Ask), "picker.mode.full_desc_ask");
-        assert_eq!(id(HarnessMode::Full, Deny), "picker.mode.full_desc_deny");
-    }
 }
 
 #[cfg(test)]

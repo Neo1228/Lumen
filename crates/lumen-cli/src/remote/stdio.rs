@@ -135,10 +135,11 @@ fn serve(
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."));
     let workspace = lumen_core::paths::canonicalize(&workspace).unwrap_or(workspace);
-    let mut state = State::headless_with_data_dir(data_dir.to_path_buf());
+    let mut state = State::headless(data_dir.to_path_buf(), lumen_state::HeadlessRun::Agents);
     state.set_external_polling(false);
     state.set_session_only_writer(true);
     state.set_approval_mode(ApprovalMode::Deny);
+    state.set_unattended(true);
     state.set_headless_workspace(workspace);
     // A value would have to cross the link and the turn's control file.
     state.refuse_secrets(
@@ -495,6 +496,7 @@ impl Server<'_> {
             self.state.handle_command(&format!("/mode {mode}"));
         }
         // Tools are refused unless the client can show the question and send the answer.
+        self.state.set_unattended(!flag("approvals"));
         self.state.set_approval_mode(if flag("approvals") {
             ApprovalMode::Ask
         } else {

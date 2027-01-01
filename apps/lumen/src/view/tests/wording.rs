@@ -70,7 +70,7 @@ fn artifact_rows_name_tools_in_words() {
 }
 
 #[test]
-fn an_approval_card_says_what_happens_and_offers_ways_to_steer() {
+fn an_approval_card_says_what_happens_and_has_one_answer_each_way() {
     // Wide enough for the badge, and narrow enough that it moves into the context line.
     for size in [WINDOW, (700.0, 640.0)] {
         let (_dir, runtime) = scene_sized("approval-delete", size);
@@ -80,21 +80,14 @@ fn an_approval_card_says_what_happens_and_offers_ways_to_steer() {
             "{size:?}: {text}"
         );
         assert!(text.contains("Can't be undone"), "{size:?}");
-        assert!(text.contains("Skip this step"), "{size:?}");
-        assert!(text.contains("\"Deny: skip this step\""), "{size:?}");
-        let card = text
-            .lines()
-            .find(|line| line.contains("key=approval.card."))
-            .expect("card");
-        let key = runtime.state().shortcut_label("approval.deny");
-        assert!(card.contains(&format!("Deny: {key}")), "{size:?}: {card}");
-        for key in [
-            "approval.deny.",
-            "approval.other.",
-            "approval.approve.",
-            "approval.cancel ",
-        ] {
+        for key in ["approval.deny.", "approval.approve.", "approval.cancel "] {
             assert!(text.contains(&format!("key={key}")), "{size:?}: {key}");
+        }
+        assert_eq!(answers(text), 2, "{size:?}: {text}");
+        // Both answers wear the key that gives them.
+        for action in ["approval.deny", "approval.approve"] {
+            let key = runtime.state().shortcut_label(action);
+            assert!(!key.is_empty() && text.contains(&key), "{size:?}: {key}");
         }
     }
     let (_dir, mut runtime) = scene_sized("approval-diff", WINDOW);
@@ -104,6 +97,7 @@ fn an_approval_card_says_what_happens_and_offers_ways_to_steer() {
         "{text}"
     );
     assert!(text.contains("Can be undone"));
+    assert_eq!(answers(text), 2, "files and hunks wait behind Choose parts");
     // In the default mode every card would say why it asks; only another mode makes it news.
     let why = "Asks because you chose to approve changes first.";
     assert!(!text.contains(why), "{text}");
@@ -111,6 +105,73 @@ fn an_approval_card_says_what_happens_and_offers_ways_to_steer() {
     runtime.frame(0.0);
     let text = runtime.tree_text();
     assert!(text.contains(why), "{text}");
+}
+
+/// How many controls of the card answer it.
+fn answers(text: &str) -> usize {
+    ["deny", "approve", "always", "file", "hunk", "unseen"]
+        .iter()
+        .map(|kind| text.matches(&format!("key=approval.{kind}.")).count())
+        .sum()
+}
+
+/// Folding the choices away changes nothing of them, and the button says what it will do.
+#[test]
+fn skipped_parts_stay_skipped_when_the_choices_are_folded_away() {
+    let (_dir, mut runtime) = scene_sized("approval-diff", WINDOW);
+    let item = runtime.state().pending_approvals().remove(0);
+    let (id, hunks) = (item.id, {
+        let diff = item.diff().expect("a diff");
+        diff.files
+            .iter()
+            .flat_map(|file| &file.hunks)
+            .map(|hunk| hunk.id.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(hunks.len(), 2);
+    runtime.state_mut().toggle_approval_parts(id);
+    runtime
+        .state_mut()
+        .set_approval_hunk_denied(id, &hunks[0], true);
+    runtime.state_mut().toggle_approval_parts(id);
+    runtime.frame(0.0);
+    let text = runtime.tree_text().to_owned();
+    assert!(text.contains("Allow 1 of 2 parts"), "{text}");
+    assert!(text.contains("Skipped"), "{text}");
+    assert!(!text.contains(".skip"), "the choices are folded away");
+    assert!(runtime.state().approval_hunk_denied(id, &hunks[0]));
+    assert_eq!(runtime.state().approval_parts_kept(id), (1, 2));
+}
+
+/// Only what Lumen knows is said, and only a known risk warns.
+#[test]
+fn a_routine_command_looks_routine_and_a_risky_one_does_not() {
+    let (_dir, runtime) = scene_sized("approval-routine", WINDOW);
+    let text = runtime.tree_text();
+    assert!(text.contains("inside the sandbox"), "{text}");
+    assert!(text.contains("Always allow this exact command in this project"));
+    assert_eq!(answers(text), 3);
+    // An agent whose commands Lumen neither confines nor checkpoints: it says where, no more.
+    let (_dir, runtime) = scene_sized("approval", WINDOW);
+    let text = runtime.tree_text();
+    assert!(text.contains("Runs in"), "{text}");
+    for claim in ["undone", "sandbox"] {
+        assert!(!text.contains(claim), "{claim}: {text}");
+    }
+    // A script nothing confines or snapshots: no warning, but it does not look routine either.
+    for (scene, unknown) in [("approval-unknown", true), ("approval", false)] {
+        let (_dir, runtime) = scene_sized(scene, WINDOW);
+        let text = runtime.tree_text();
+        let says = text.contains("Lumen does not know what this command changes");
+        assert_eq!(says, unknown, "{scene}: {text}");
+        let id = runtime.state().pending_approvals()[0].id;
+        assert_eq!(runtime.state().approval_is_unknown(id), unknown, "{scene}");
+        assert!(!text.contains("undone"), "{scene}: nothing is claimed");
+    }
+    let (_dir, runtime) = scene_sized("approval-outside", WINDOW);
+    let text = runtime.tree_text();
+    assert!(text.contains("Runs outside the sandbox"), "{text}");
+    assert!(!text.contains("key=approval.always."), "never remembered");
 }
 
 /// The keys of the controls on screen that stop the turn; each is reachable by Tab.
@@ -213,7 +274,7 @@ fn actions_approved_without_asking_are_listed_with_their_reason() {
         text.contains("Saved rule · run_command cargo test"),
         "{text}"
     );
-    assert!(text.contains("Accept edits · replace_in_file"), "{text}");
+    assert!(text.contains("Edit freely · replace_in_file"), "{text}");
 }
 
 #[test]
@@ -239,10 +300,17 @@ fn the_running_step_says_what_the_turn_cost_only_with_a_price() {
 fn every_permission_surface_uses_the_same_words() {
     let onboarding = tree("onboarding-approval", Language::En);
     let settings = tree("settings-agent", Language::En);
-    for word in ["Ask first", "Run without asking", "Block"] {
+    let menu = tree("chat-mode-popover", Language::En);
+    for word in ["Plan only", "Ask first", "Edit freely"] {
         assert!(onboarding.contains(word), "onboarding lacks {word}");
-        assert!(settings.contains(word), "settings lack {word}");
+        assert!(menu.contains(word), "the menu lacks {word}");
     }
+    // The first start does not offer to run things unasked.
+    for word in ["Run without asking", "Full access"] {
+        assert!(!onboarding.contains(word), "onboarding offers {word}");
+        assert!(menu.contains(word), "the menu lacks {word}");
+    }
+    assert!(settings.contains("Ask first"), "{settings}");
     for old in [
         "Ask before tools run",
         "Run tools automatically",
@@ -254,6 +322,7 @@ fn every_permission_surface_uses_the_same_words() {
         );
     }
     assert!(onboarding.contains("Asks before edits and commands"));
+    assert!(settings.contains("Command sandbox"));
     assert!(settings.contains("Terminal agent permissions"));
 }
 

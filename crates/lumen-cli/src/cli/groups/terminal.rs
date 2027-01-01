@@ -3,7 +3,7 @@
 use super::*;
 
 pub(crate) fn bots(dir: &Path, out: Out) -> Result<i32, CliError> {
-    let state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
+    let state = lumen_state::State::headless(dir.to_path_buf(), lumen_state::HeadlessRun::NoAgent);
     let rows: Vec<Value> = state
         .bots_list()
         .iter()

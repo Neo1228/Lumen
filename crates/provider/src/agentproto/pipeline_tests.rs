@@ -731,6 +731,33 @@ fn codex_in_full_access_is_screened_and_sent_back_by_the_stop_check() {
     assert!(matches!(events.last(), Some(ChatEvent::Done { .. })));
 }
 
+/// A chat that screens each call grants Codex one command at a time, so its card offers no more.
+#[cfg(unix)]
+#[test]
+fn a_screened_codex_command_is_not_offered_for_the_session() {
+    let fixture = Fixture::new("lumen-codex-always");
+    fixture.hooks(r#"{"on_pre_tool_use":["true"]}"#);
+    let wire = connect(move |mut agent| {
+        codex_start(&mut agent);
+        let command = call(
+            &mut agent,
+            2,
+            "item/commandExecution/requestApproval",
+            json!({"threadId": "thr", "itemId": "c1", "command": "ls",
+                "proposedExecpolicyAmendment": ["ls"]}),
+        );
+        assert_eq!(command["result"]["decision"], "accept");
+        codex_completed(&mut agent);
+    });
+    let (hook, asked) = recording_hook(|_| ApprovalDecision::ApproveAlways);
+    let mut req = fixture.request("codex-cli", HarnessMode::Build);
+    req.approval = Some(hook);
+    codex::run(wire, &req, &mut |_| {}).expect("turn");
+    let asked = asked.lock().expect("lock");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].always_label, None);
+}
+
 #[cfg(unix)]
 #[test]
 fn an_acp_agent_in_full_access_asks_and_fails_when_the_check_stays_red() {
@@ -1046,7 +1073,7 @@ fn an_always_allow_the_cli_saves_is_not_asked_about_again() {
             control_answer(&mut agent, "p1");
             std::fs::write(
                 &file,
-                format!(r#"{{"permissions":{{"allow":["Bash(make:*)"]}}{extra}}}"#),
+                format!(r#"{{"permissions":{{"allow":["Bash(make)"]}}{extra}}}"#),
             )
             .expect("write");
             claude_result(&mut agent);

@@ -43,6 +43,17 @@ impl State {
         });
     }
 
+    /// Confine agent commands on a new install, where the sandbox can enforce all it promises.
+    /// A choice that is already stored stays, and so does every install from before.
+    pub(crate) fn sandbox_new_install(&mut self) {
+        if sandbox::enforces_ask_to_leave() && !sandbox::has_choice(&self.host.data_dir) {
+            self.save_sandbox(&Options {
+                level: Level::Workspace,
+                ..Options::default()
+            });
+        }
+    }
+
     fn save_sandbox(&mut self, options: &Options) {
         if let Err(err) = sandbox::save_options(&self.host.data_dir, options) {
             self.status = crate::StatusMessage::error(err);
@@ -99,5 +110,28 @@ impl State {
             }
             Level::Offline => "chat_agents.sandbox.offline_desc",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::support::fresh_state;
+
+    #[test]
+    fn a_new_install_is_confined_where_that_is_complete_and_a_stored_choice_stays() {
+        let (mut state, _dir) = fresh_state("sandbox-new-install");
+        assert_eq!(state.command_sandbox_choice(), (Level::Off, false));
+        state.sandbox_new_install();
+        let expected = if sandbox::enforces_ask_to_leave() {
+            Level::Workspace
+        } else {
+            Level::Off
+        };
+        // Confining a command is never a reason not to ask about it.
+        assert_eq!(state.command_sandbox_choice(), (expected, false));
+        state.set_command_sandbox_choice((Level::Off, false));
+        state.sandbox_new_install();
+        assert_eq!(state.command_sandbox_level(), Level::Off);
     }
 }

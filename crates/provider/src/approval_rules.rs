@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use lumen_workspace::command_binding::{Binding, Change, bind};
 use serde::{Deserialize, Serialize};
 
-use crate::approval_risk::classify_request;
+use crate::approval_risk::classify_request_in;
 use crate::types::{ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalRequest};
 
 const RULES_FILE: &str = "approval-rules.json";
@@ -165,7 +165,7 @@ pub fn stale_reason(changes: &[Change]) -> String {
 /// The command of `request` when it may be remembered. The detail shows control characters as
 /// backslash escapes, so any backslash is refused: two commands must never read as one. A
 /// substitution or variable can change what the same text does.
-fn rememberable(request: &ApprovalRequest) -> Option<String> {
+fn rememberable(request: &ApprovalRequest, folder: &Path) -> Option<String> {
     if request.tool != "run_command" || request.kind != ApprovalKind::Tool {
         return None;
     }
@@ -174,11 +174,12 @@ fn rememberable(request: &ApprovalRequest) -> Option<String> {
         && command.chars().count() <= MAX_COMMAND_CHARS
         && !command.contains(['\\', '$', '`'])
         && !command.ends_with("not shown]");
-    let safe = classify_request(
+    let safe = classify_request_in(
         &request.tool,
         &request.detail,
         request.preview.as_ref(),
         &request.context,
+        Some(folder),
     )
     .is_none();
     (plain && safe).then(|| command.to_owned())
@@ -205,7 +206,7 @@ pub fn wrap_noting(
     Arc::new(move |mut request| {
         // Bound before asking: what the user reads is what gets saved.
         let rule = (!request.context.explicit)
-            .then(|| rememberable(&request))
+            .then(|| rememberable(&request, &folder))
             .flatten()
             .and_then(|command| {
                 let binding = bind(&folder, &command)?;

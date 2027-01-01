@@ -56,6 +56,7 @@ impl State {
         if self.store.unsaved() {
             return;
         }
+        self.mark_new_install();
         if self.store.save_debounce.is_zero() {
             self.save_now();
         } else if self.store.save_requested.is_none() {
@@ -672,6 +673,12 @@ impl State {
                         }
                         if let Some(risk) = self.approval_risk(item.id) {
                             card["risk"] = lumen_i18n::tr(risk.message_key()).into();
+                        }
+                        if let Some(reach) = self.approval_reach(item.id) {
+                            card["reach"] = reach.into();
+                        }
+                        if self.approval_is_unknown(item.id) {
+                            card["unknown"] = lumen_i18n::tr("permission.card.unknown").into();
                         }
                         if let Some(reason) = extra.context.reason {
                             card["reason"] = reason.into();

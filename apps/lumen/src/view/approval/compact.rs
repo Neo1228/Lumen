@@ -3,7 +3,11 @@
 use super::*;
 use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::{SPACE_2XL, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
-use crate::view::theme::{ICON_LG, ICON_MD};
+use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM, code_bg, code_border, over};
+
+/// Space between the code surface's edge and the request on it.
+pub(super) const REQUEST_PAD_X: f32 = SPACE_MD;
+pub(super) const REQUEST_PAD_Y: f32 = SPACE_SM;
 
 /// Whether the full card names the tool: not for plans and questions, whose title says it and
 /// whose tool id is an internal name.
@@ -97,8 +101,8 @@ pub(super) fn approval_card_full(
         .child(footer)
 }
 
-/// Compact approval (a tool call's prompt): one-line title, context rows, the monospace request and
-/// the reply footer. 10px sides, 6px above and between parts; the footer runs edge to edge.
+/// Compact approval (a tool call's prompt): one-line title, the request in mono on a code surface,
+/// what is known about it and the reply footer. 10px sides, 6px above and between parts; the footer runs edge to edge.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn approval_card_compact(
     card: El,
@@ -126,7 +130,7 @@ pub(super) fn approval_card_compact(
         .child(badge.unwrap_or_else(|| row().size(Size::Fixed(0.0), Size::Fixed(1.0))))
         .child(cancel);
     let ctx_h = ctx.height();
-    let request_h = metrics.request.as_ref().map_or(0.0, Excerpt::height);
+    let request_h = metrics.request.as_ref().map_or(0.0, Excerpt::height) + 2.0 * REQUEST_PAD_Y;
     let mut top = col()
         .size(
             Size::Grow(1.0),
@@ -137,20 +141,28 @@ pub(super) fn approval_card_compact(
         .padding(edges(SPACE_LG, SPACE_SM, SPACE_LG, 0.0))
         .gap(0.0)
         .child(header);
-    for el in ctx.rows(20.0) {
-        top = top.child(el);
-    }
     let mut request = col()
-        .size(Size::Grow(1.0), Size::Fixed(6.0 + request_h))
-        .padding(edges(SPACE_3XL, SPACE_SM, 0.0, 0.0))
+        .size(Size::Grow(1.0), Size::Fixed(request_h))
+        .fill(code_bg())
+        .border(over(code_border(), code_bg()), HAIRLINE)
+        .radius(RADIUS_SM)
+        .padding(Edges::xy(REQUEST_PAD_X, REQUEST_PAD_Y))
         .gap(0.0)
         .clip();
     if let Some(excerpt) = &metrics.request {
-        for el in excerpt.elements(state, FS_SMALL, t().text_body, 0.0) {
+        for el in excerpt.elements(state, FS_BODY, fg_text(), 0.0) {
             request = request.child(el);
         }
     }
-    top = top.child(request);
+    top = top.child(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(6.0 + request_h))
+            .padding(edges(SPACE_3XL, SPACE_SM, 0.0, 0.0))
+            .child(request),
+    );
+    for el in ctx.rows(20.0) {
+        top = top.child(el);
+    }
     if !extra.is_empty() {
         top = top.child(
             row()

@@ -73,7 +73,7 @@ impl State {
                                 "chat.queue.running_cap",
                                 &[("n", Arg::Usize(MAX_CONCURRENT_TURNS))],
                             )),
-                            Blocked::Busy | Blocked::Stopping => None,
+                            Blocked::Busy | Blocked::Stopping | Blocked::NoAgent => None,
                         });
                 let extra_lines = lines.count();
                 if let Some(agent) = agent {

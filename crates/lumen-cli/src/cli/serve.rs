@@ -146,7 +146,7 @@ pub(super) fn run_serve(args: &[String], data_dir: Option<&Path>) -> Result<i32,
         }
         Err(err) => return Err(CliError::coded("io", err)),
     };
-    let mut state = State::headless_with_data_dir(data_dir.clone());
+    let mut state = State::headless(data_dir.clone(), lumen_state::HeadlessRun::Agents);
     state.start_headless_control_endpoint();
     // SIGINT, SIGTERM and SIGHUP stop the loop like a line on stdin, so launchd and systemd
     // stops unwind normally: the state flushes and the endpoint files are removed.

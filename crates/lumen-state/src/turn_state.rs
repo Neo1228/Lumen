@@ -82,6 +82,9 @@ impl State {
 
     /// Whether chat `id` may start a turn now, working in `folder` (default: the open one).
     pub(crate) fn turn_admission(&self, id: &str, folder: Option<&Path>) -> Result<(), Blocked> {
+        if !self.chat.starts_agents {
+            return Err(Blocked::NoAgent);
+        }
         // Nothing runs: skip the filesystem lookup, the composer asks every frame.
         let agent_writes = self
             .fleet
@@ -149,7 +152,7 @@ impl State {
                 "state.msg.queued_turn_cap",
                 &[("n", Arg::Usize(MAX_CONCURRENT_TURNS))],
             )),
-            Blocked::Busy | Blocked::Stopping => None,
+            Blocked::Busy | Blocked::Stopping | Blocked::NoAgent => None,
         }
     }
 

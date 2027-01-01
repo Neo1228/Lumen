@@ -1,5 +1,21 @@
 use super::*;
 
+/// Whether the command or file of a call is all it does, so that a lasting approval of that
+/// covers nothing unseen: no separate arguments, no second file.
+fn says_it_all(kind: &str, call: &Value) -> bool {
+    if kind == "execute" {
+        let raw = &call["rawInput"];
+        return raw["args"].is_null() && raw["argv"].is_null();
+    }
+    let paths: HashSet<&str> = ["content", "locations"]
+        .iter()
+        .filter_map(|list| call[*list].as_array())
+        .flatten()
+        .filter_map(|item| item["path"].as_str())
+        .collect();
+    paths.len() == 1
+}
+
 impl Turn<'_> {
     pub(super) fn on_request(
         &mut self,
@@ -104,15 +120,6 @@ impl Turn<'_> {
                     .collect()
             })
             .unwrap_or_default();
-        let always_label = params
-            .get("options")
-            .and_then(Value::as_array)
-            .and_then(|list| {
-                list.iter()
-                    .find(|o| o.get("kind").and_then(Value::as_str) == Some("allow_always"))
-            })
-            .and_then(|o| o.get("name").and_then(Value::as_str))
-            .map(str::to_string);
         let plan_text = (kind == "switch_mode")
             .then(|| {
                 call.pointer("/rawInput/plan")
@@ -126,20 +133,17 @@ impl Turn<'_> {
             .and_then(|items| self.diff_preview(items));
         // The title may only describe the call; the user approves the command itself.
         let command = call.pointer("/rawInput/command").and_then(Value::as_str);
-        let subject = match kind.as_str() {
-            "execute" => command.map(|command| command.trim().to_string()),
-            "edit" => [
-                "/locations/0/path",
-                "/content/0/path",
-                "/rawInput/path",
-                "/rawInput/file_path",
-            ]
-            .iter()
-            .find_map(|at| call.pointer(at).and_then(Value::as_str))
-            .and_then(|path| acp_host::resolve_in_root(&self.root_for(path), path).ok())
-            .map(|full| full.to_string_lossy().into_owned()),
+        let subject = self.subject_of(&kind, &call);
+        // The agent's own "always" covers what the agent likes, often every command. This one is
+        // kept here and covers the call that was shown, so the agent hears "once" each time.
+        let lasting = subject.clone().filter(|_| says_it_all(&kind, &call));
+        let always_label = match kind.as_str() {
+            _ if self.screens || lasting.is_none() => None,
+            "execute" => Some("chat_agents.approval.always_command_turn"),
+            "edit" => Some("chat_agents.approval.always_file_turn"),
             _ => None,
-        };
+        }
+        .map(lumen_i18n::tr);
         let detail = if let Some(command) = command.filter(|command| !title.contains(command)) {
             // Whole: the card pages a long command, and nothing is allowed unread.
             command.to_string()
@@ -181,19 +185,18 @@ impl Turn<'_> {
         // Full access asks only so that the call is screened.
         let unattended =
             self.screens && self.request.mode == HarnessMode::Full && plan_text.is_none();
+        let settled = lasting
+            .as_deref()
+            .is_some_and(|subject| self.always_allows(&kind, |one| one == subject));
         match decide(
             self.request.mode,
             required.is_some(),
-            unattended,
+            unattended || settled,
             hook.is_some(),
         ) {
             Decision::Ask => {}
             Decision::Run => {
-                if hook.is_some() {
-                    self.granted.push((kind, subject));
-                } else {
-                    self.allowed_kinds.insert(kind);
-                }
+                self.granted.push((kind, subject));
                 let choice = pick(&options, &["allow_once", "allow_always"]);
                 return self.reply(id, Ok(outcome(choice)));
             }
@@ -240,6 +243,27 @@ impl Turn<'_> {
         self.wire
             .ask(token, &gate::already_screened(&hook), request);
         Ok(())
+    }
+
+    /// What tells a tool call of `kind` apart from others: its command, or the file it changes.
+    pub(super) fn subject_of(&self, kind: &str, call: &Value) -> Option<String> {
+        match kind {
+            "execute" => call
+                .pointer("/rawInput/command")
+                .and_then(Value::as_str)
+                .map(|command| command.trim().to_string()),
+            "edit" => [
+                "/locations/0/path",
+                "/content/0/path",
+                "/rawInput/path",
+                "/rawInput/file_path",
+            ]
+            .iter()
+            .find_map(|at| call.pointer(at).and_then(Value::as_str))
+            .and_then(|path| acp_host::resolve_in_root(&self.root_for(path), path).ok())
+            .map(|full| full.to_string_lossy().into_owned()),
+            _ => None,
+        }
     }
 
     /// Refuse a permission request. The protocol has no field for why, so the card says it.
@@ -330,9 +354,6 @@ impl Turn<'_> {
                     other => other,
                 };
                 let choice = match &decision {
-                    ApprovalDecision::ApproveAlways => {
-                        pick(&options, &["allow_always", "allow_once"])
-                    }
                     // The protocol cannot allow part of a call.
                     ApprovalDecision::ApproveHunks(_) => {
                         pick(&options, &["reject_once", "reject_always"])
@@ -343,7 +364,7 @@ impl Turn<'_> {
                 if choice.is_some() {
                     match decision {
                         ApprovalDecision::ApproveAlways => {
-                            self.allowed_kinds.insert(kind);
+                            self.grant_always(kind, subject);
                         }
                         ApprovalDecision::Approve => self.granted.push((kind, subject)),
                         _ => {}
@@ -397,7 +418,8 @@ impl Turn<'_> {
                 };
                 if let Some(content) = content {
                     if matches!(decision, ApprovalDecision::ApproveAlways) {
-                        self.allowed_kinds.insert("edit".to_string());
+                        let file = path.to_string_lossy().into_owned();
+                        self.grant_always("edit".to_string(), Some(file));
                     }
                     self.do_write(&rpc_id, &path, before, &content)
                 } else {
@@ -424,9 +446,6 @@ impl Turn<'_> {
             }
             PendingAsk::HostTerminal { rpc_id, params } => {
                 if decision.is_approved() {
-                    if matches!(decision, ApprovalDecision::ApproveAlways) {
-                        self.allowed_kinds.insert("execute".to_string());
-                    }
                     self.do_terminal(&rpc_id, &params)
                 } else {
                     self.reply(

@@ -3,10 +3,15 @@
 //! "always allow". This is a reading aid, not a sandbox: a program can still do any of these in
 //! ways a command line does not show.
 
+mod destructive;
 mod lexer;
 mod plain;
+mod routine;
+mod verdict;
 
 use lexer::{Command, lex};
+pub use verdict::{is_irrevocable, is_routine, runs_command};
+use verdict::{named_destructive, script_of, taken_away};
 
 use std::path::{Path, PathBuf};
 
@@ -31,6 +36,8 @@ pub enum ApprovalRisk {
     PipeToShell,
     /// Touches keys, tokens or environment files.
     SecretFile,
+    /// Writes over files outside the project.
+    Overwrite,
     /// Part of the command is not shown, so it cannot be checked.
     Unseen,
 }
@@ -45,6 +52,7 @@ impl ApprovalRisk {
             Self::Elevated => "chat_agents.risk.elevated",
             Self::PipeToShell => "chat_agents.risk.pipe_shell",
             Self::SecretFile => "chat_agents.risk.secret_file",
+            Self::Overwrite => "chat_agents.risk.overwrite",
             Self::Unseen => "chat_agents.risk.unseen",
         }
     }
@@ -100,7 +108,7 @@ pub fn classify(tool: &str, detail: &str) -> Option<ApprovalRisk> {
         // A search pattern is not a command and names no file to open.
         "glob" | "grep" | "websearch" | "web_search" | "webfetch" | "web_fetch" | "search" => None,
         _ if name.starts_with("mcp") || name.contains("__") => {
-            if name.contains("delete") || name.contains("remove") {
+            if name.contains("delete") || name.contains("remove") || named_destructive(tool) {
                 return Some(ApprovalRisk::Delete);
             }
             body.split(|c: char| c.is_whitespace() || "\"'{}[],:".contains(c))
@@ -119,7 +127,8 @@ pub fn classify(tool: &str, detail: &str) -> Option<ApprovalRisk> {
             {
                 risk = Some(ApprovalRisk::Delete);
             }
-            risk.or(cut.then_some(ApprovalRisk::Unseen))
+            risk.or_else(|| taken_away(&script))
+                .or(cut.then_some(ApprovalRisk::Unseen))
         }
     }
 }
@@ -262,7 +271,7 @@ fn git_leaks(args: &[String], cwd: &Path, staging: &mut bool, out: &mut Vec<Leak
     }
 }
 
-/// [`classify`] plus what the request's diff and needed path say.
+/// [`classify`] plus what the request's diff, its needed path and the tool's own server say.
 #[must_use]
 pub fn classify_request(
     tool: &str,
@@ -270,7 +279,29 @@ pub fn classify_request(
     preview: Option<&ApprovalPreview>,
     context: &ApprovalContext,
 ) -> Option<ApprovalRisk> {
+    classify_request_in(tool, detail, preview, context, None)
+}
+
+/// [`classify_request`] for a call made in the folder `cwd`, whose own files it may write.
+#[must_use]
+pub fn classify_request_in(
+    tool: &str,
+    detail: &str,
+    preview: Option<&ApprovalPreview>,
+    context: &ApprovalContext,
+    cwd: Option<&Path>,
+) -> Option<ApprovalRisk> {
     classify(tool, detail)
+        .filter(|risk| *risk != ApprovalRisk::Unseen)
+        .or_else(|| context.destructive.then_some(ApprovalRisk::Delete))
+        .or_else(|| {
+            let script = script_of(tool, detail)?;
+            destructive::calls(&script)
+                .iter()
+                .any(|call| destructive::overwrites_outside(call, cwd))
+                .then_some(ApprovalRisk::Overwrite)
+        })
+        .or_else(|| classify(tool, detail))
         .or_else(|| {
             preview?.files.iter().find_map(|file| {
                 if file.kind == ChangeKind::Deleted {

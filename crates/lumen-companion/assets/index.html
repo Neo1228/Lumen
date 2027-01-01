@@ -632,10 +632,12 @@ function renderApprovals() {
       ? '<button class="link" data-more="' + esc(item.id) + '">' + esc(_t(loaded ? 'approvals.load_more' : 'approvals.load_whole')) + '</button>' : '';
     const asker = item.subagent ? '<div class="muted">' + esc(_t('approvals.from_subagent', { name: item.subagent })) + '</div>' : '';
     // As on the computer, before the details: what happens, whether it can be undone, why it asks.
-    const line = (text, kind) => text ? '<div class="' + kind + '">' + esc(text) + '</div>' : '';
+    const line = (text, kind) => text ? '<div class="' + (kind || '') + '">' + esc(text) + '</div>' : '';
     const summary = item.headline ? '<div class="ask-summary"><b>' + esc(item.headline) + '</b>' +
       (item.undo ? line(_t('approvals.undo_' + item.undo), item.undo === 'no' ? 'warn' : 'muted') : '') +
       line(item.risk, 'warn') +
+      line(item.reach, 'muted') +
+      line(item.unknown) +
       line(item.reason && _t('approvals.reason', { reason: item.reason }), 'muted') +
       line(item.why, 'muted') + '</div>' : '';
     const card = (heading, body, buttons) => '<div class="ask-card"><div class="ask-title"><i class="dot ask"></i><span>' + esc(heading) + '</span></div>' + asker + summary + body +

@@ -12,7 +12,7 @@ use lumen_provider::{
 use crate::State;
 use crate::status::StatusMessage;
 pub use lumen_provider::ApprovalMode;
-use lumen_provider::approval_risk::{ApprovalRisk, classify_request};
+use lumen_provider::approval_risk::{ApprovalRisk, classify_request, classify_request_in};
 
 mod companion;
 mod decide;
@@ -135,12 +135,27 @@ impl State {
         }
         let pending = self.chat.approval.gate.pending();
         let item = pending.iter().find(|item| item.id == id)?;
-        classify_request(
+        // Another computer's folder says nothing here.
+        let cwd = (!self.approval_is_remote(item)).then(|| self.approval_cwd(item));
+        classify_request_in(
             &item.tool,
             &item.detail,
             item.preview.as_ref(),
             &extra.context,
+            cwd.as_deref(),
         )
+    }
+
+    /// Whether the call of request `item` runs on another computer.
+    pub(crate) fn approval_is_remote(&self, item: &PendingApproval) -> bool {
+        match item.owner {
+            Owner::Turn(turn) => self
+                .chat
+                .turn
+                .turn(turn)
+                .is_some_and(|(session, _)| self.remote_chat(session).is_some()),
+            Owner::Agent(_) => false,
+        }
     }
 
     /// Where pending request `id` runs, when that is not obvious: another workspace than the one on
@@ -263,6 +278,47 @@ mod audit_tests {
 #[cfg(test)]
 mod withdrawal_tests {
     use super::*;
+
+    #[test]
+    fn allow_after_folding_the_choices_away_leaves_the_skipped_parts_out() {
+        let (mut state, _dir) = crate::tests::support::fresh_state("approval-parts");
+        let old: String = (0..13).map(|n| format!("line {n}\n")).collect();
+        let new = old
+            .replace("line 0\n", "zero\n")
+            .replace("line 12\n", "twelve\n");
+        let preview = lumen_provider::text_diff_preview("a.txt", Some(&old), Some(&new));
+        let hunks: Vec<String> = preview.files[0]
+            .hunks
+            .iter()
+            .map(|hunk| hunk.id.clone())
+            .collect();
+        assert_eq!(hunks.len(), 2);
+        let hook = state.approval_hook(MAIN_TURN_OWNER).expect("hook");
+        let asked = std::thread::spawn(move || {
+            hook(ApprovalRequest {
+                preview: Some(preview),
+                ..ApprovalRequest::tool("edit", "a.txt")
+            })
+        });
+        while state.pending_approvals().is_empty() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let item = state.pending_approvals().remove(0);
+        let id = item.id;
+        // The card has drawn the whole diff.
+        let (key, _) = state.approval_diff_key(id, item.diff().expect("diff"));
+        state.note_approval_cut(key, false);
+        assert!(!state.approval_unread(id));
+        state.toggle_approval_parts(id);
+        state.set_approval_hunk_denied(id, &hunks[0], true);
+        state.toggle_approval_parts(id);
+        assert!(!state.approval_chooses_parts(id));
+        state.approve_selected_approval(id);
+        assert_eq!(
+            asked.join().ok(),
+            Some(ApprovalDecision::ApproveHunks(vec![hunks[1].clone()]))
+        );
+    }
 
     #[test]
     fn a_withdrawn_request_takes_its_card_with_it() {

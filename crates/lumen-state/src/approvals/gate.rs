@@ -228,7 +228,7 @@ impl ApprovalGate {
         }
         let id = self.new_id();
         let risky = request.kind == ApprovalKind::Tool
-            && classify_request(
+            && classify_request_in(
                 &request.tool,
                 &request.detail,
                 request
@@ -236,6 +236,7 @@ impl ApprovalGate {
                     .as_ref()
                     .map(|preview| preview.complete().unwrap_or(preview)),
                 &request.context,
+                request.context.folder.as_deref(),
             )
             .is_some();
         let withdrawn = request.context.withdrawn.clone();

@@ -94,6 +94,7 @@ mod git;
 mod goal_check;
 mod goal_loop;
 mod groups;
+mod headless_run;
 mod history;
 mod history_cli;
 mod hooks_trust;
@@ -124,6 +125,7 @@ mod pane_kinds;
 mod pane_prefs;
 mod panes;
 mod perf_notices;
+mod permission_row;
 mod persist;
 mod pet;
 #[cfg(test)]

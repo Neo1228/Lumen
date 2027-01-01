@@ -107,7 +107,16 @@ fn redact_approvals(state: &mut Value) {
             *tool = reveal(tool).into_owned();
         }
         // Model-written words shown beside the field or the steps.
-        for key in ["reason", "instructions", "title", "headline", "risk", "why"] {
+        for key in [
+            "reason",
+            "instructions",
+            "title",
+            "headline",
+            "risk",
+            "why",
+            "reach",
+            "unknown",
+        ] {
             if let Some(Value::String(words)) = approval.get_mut(key) {
                 *words = reveal_prose(&lumen_share::redact_text(words, None).0).into_owned();
             }

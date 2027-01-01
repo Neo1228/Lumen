@@ -39,6 +39,21 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_dictation_fixture();
         state.show_settings_pane(crate::SettingsPane::Agent);
     }),
+    ("settings-permission", |state| {
+        state.scene_dictation_fixture();
+        state.show_settings_anchor(crate::SettingsPane::Agent, "permission");
+    }),
+    // A pair of the two settings that has no name of its own.
+    ("settings-permission-custom", |state| {
+        state.scene_dictation_fixture();
+        state.set_approval_mode(crate::ApprovalMode::Deny);
+        state.show_settings_anchor(crate::SettingsPane::Agent, "permission");
+    }),
+    ("ko-settings-permission", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_dictation_fixture();
+        state.show_settings_anchor(crate::SettingsPane::Agent, "permission");
+    }),
     ("settings-dictation", |state| {
         state.scene_dictation_fixture();
         state.show_settings_anchor(crate::SettingsPane::Voice, "dictation-status");

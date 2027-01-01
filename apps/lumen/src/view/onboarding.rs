@@ -1,7 +1,7 @@
 //! First-run onboarding card and the local crash report dialog.
 
 use crate::icons::AppIcon;
-use crate::state::{ApprovalMode, Connection, ConnectionStatus, FieldBox, OnboardingStep};
+use crate::state::{Connection, ConnectionStatus, FieldBox, OnboardingStep, PermissionRow};
 use crate::theme_tokens::fg_u8;
 use crate::view::dialog_scroll::{DIALOG_MARGIN, Fitted, fit_panel};
 use crate::view::field::{FieldLook, single_line_body};
@@ -19,6 +19,8 @@ use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, hairline, modal_overlay, scrim, spacer,
 };
 use lumen_i18n::Arg;
+
+mod choice;
 
 const PANEL_PAD: f32 = 24.0;
 /// Room the step keeps free for the scroll bar (and the focus ring beside it) when a short window
@@ -513,29 +515,16 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
     match step {
         OnboardingStep::Provider => body = body.child(connect_body(state, width)),
         OnboardingStep::Approval => {
-            let current = state.settings().approval_mode;
-            let modes = [
-                (
-                    ApprovalMode::Ask,
-                    "onboarding.approval.ask",
-                    tr("permission.approval.ask"),
-                    tr("picker.mode.build_desc"),
-                ),
-                (
-                    ApprovalMode::Auto,
-                    "onboarding.approval.auto",
-                    tr("permission.approval.auto"),
-                    tr("picker.mode.build_desc_auto"),
-                ),
-                (
-                    ApprovalMode::Deny,
-                    "onboarding.approval.deny",
-                    tr("permission.approval.deny"),
-                    tr("picker.mode.build_desc_deny"),
-                ),
+            // What runs commands unasked is not offered before the first turn; Settings has it.
+            let choices = [
+                (PermissionRow::ASK, "onboarding.approval.ask"),
+                (PermissionRow::PLAN, "onboarding.approval.plan"),
+                (PermissionRow::EDIT, "onboarding.approval.edit"),
             ];
-            for (mode, key, label, desc) in modes {
-                let selected = current == mode;
+            for (value, key) in choices {
+                let label = value.label();
+                let (desc, extra_h) = choice::choice_words(&value.sentence(), width);
+                let selected = state.permission() == value;
                 let hovered = state.input().hovered == Some(key);
                 let fill = if selected {
                     fg_u8(ALPHA_SOFT)
@@ -550,7 +539,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                         .build(
                             row()
                                 .pressed(selected)
-                                .size(Size::Fixed(width), Size::Fixed(44.0))
+                                .size(Size::Fixed(width), Size::Fixed(44.0 + extra_h))
                                 .border(
                                     if selected {
                                         t().ring
@@ -565,7 +554,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                 .align(Align::Center)
                                 .child(
                                     col()
-                                        .size(Size::Grow(1.0), Size::Fixed(34.0))
+                                        .size(Size::Grow(1.0), Size::Fixed(34.0 + extra_h))
                                         .justify(Justify::Center)
                                         .gap(SPACE_2XS)
                                         .child(
@@ -574,7 +563,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                                 .fit_content()
                                                 .height(Size::Fixed(16.0)),
                                         )
-                                        .child(fixed_label(&desc, FS_CAPTION, muted(), 16.0)),
+                                        .child(desc),
                                 )
                                 .child(
                                     row()
@@ -598,7 +587,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                             )
                                         }),
                                 ),
-                            move |s: &mut State| s.onboarding_set_approval(mode),
+                            move |s: &mut State| s.choose_permission(value),
                         ),
                 );
             }

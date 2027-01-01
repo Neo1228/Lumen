@@ -142,7 +142,7 @@ fn sized_button(
     (font, height): (f32, f32),
 ) -> El {
     let full_access = key.ends_with("settings.select.agent_permission")
-        && selected_label == tr("picker.mode.full");
+        && selected_label == tr("permission.value.full");
     let key = key.to_owned();
     let hovered = is_hovered(state, &key);
     // A trigger too narrow for a readable run shows only its chevron; the label names it.

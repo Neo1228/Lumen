@@ -218,6 +218,8 @@ Agents	crates/lumen-state/src/skills*
 Agents	crates/lumen-state/src/orchestration*
 Agents	crates/lumen-state/src/agents.rs
 Agents	crates/lumen-state/src/command_sandbox.rs
+Agents	crates/lumen-state/src/headless_run.rs
+Agents	crates/lumen-state/src/permission_row.rs
 Agents	crates/lumen-state/src/cost.rs
 Agents	crates/lumen-state/src/hooks_trust.rs
 Agents	crates/lumen-state/src/mcp_slash.rs
@@ -234,6 +236,7 @@ Agents	crates/lumen-state/src/tests/automations.rs
 Agents	crates/lumen-state/src/tests/detached_turns.rs
 Agents	crates/lumen-state/src/tests/mcp_trust.rs
 Agents	crates/lumen-state/src/tests/orchestration.rs
+Agents	crates/lumen-state/src/tests/permission.rs
 Agents	crates/lumen-state/src/tests/skill_draft.rs
 Agents	crates/lumen-workspace/src/automations/*
 Agents	crates/lumen-workspace/src/command_binding.rs
@@ -278,6 +281,7 @@ Workspace	apps/lumen/src/view/inbox.rs
 Workspace	apps/lumen/src/view/inbox/*
 Workspace	apps/lumen/src/view/menu_icons.rs
 Workspace	apps/lumen/src/view/onboarding.rs
+Workspace	apps/lumen/src/view/onboarding/*
 Workspace	apps/lumen/src/view/overlays.rs
 Workspace	apps/lumen/src/view/panes.rs
 Workspace	apps/lumen/src/view/stats.rs

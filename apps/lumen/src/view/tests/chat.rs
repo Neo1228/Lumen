@@ -421,6 +421,35 @@ fn a_live_run_of_calls_says_the_current_one_and_counts_the_steps() {
 }
 
 #[test]
+fn a_closed_run_of_calls_names_what_it_touched() {
+    use crate::view::chat::tools::tool_run_names;
+    let calls = [
+        note("read", "src/a.rs", "completed"),
+        note("run_command", "cargo test", "completed"),
+        note("read", "src/b.rs", "completed"),
+        note("edit", "src/retry.rs", "completed"),
+        note("edit", "src/retry.rs", "completed"),
+    ];
+    assert_eq!(tool_run_names(&calls), "retry.rs, a.rs, b.rs");
+    assert_eq!(tool_run_names(&calls[..1]), "a.rs");
+    let many: Vec<_> = ["a.rs", "b.rs", "c.rs", "d.rs", "e.rs"]
+        .iter()
+        .map(|name| note("read", name, "completed"))
+        .collect();
+    assert_eq!(tool_run_names(&many), "a.rs, b.rs, c.rs, +2");
+    let commands = [
+        note("run_command", "cargo fmt", "completed"),
+        note("run_command", "cargo test", "completed"),
+    ];
+    assert_eq!(tool_run_names(&commands), "cargo test");
+    assert_eq!(
+        tool_run_names(&calls[1..2]),
+        "",
+        "the sentence is the command"
+    );
+}
+
+#[test]
 fn a_failed_count_is_readable_in_both_themes() {
     use crate::theme_tokens::contrast_ratio;
     for dark in [true, false] {

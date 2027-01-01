@@ -82,9 +82,9 @@ const HIBERNATE_STEPS: [(&str, &str, u32); 6] = [
 
 const fn mode_label(mode: AgentPermission) -> &'static str {
     match mode {
-        AgentPermission::Ask => "permission.approval.ask",
-        AgentPermission::Auto => "picker.mode.accept_edits",
-        AgentPermission::Full => "picker.mode.full",
+        AgentPermission::Ask => "permission.value.ask",
+        AgentPermission::Auto => "permission.terminal.auto",
+        AgentPermission::Full => "permission.value.full",
     }
 }
 
@@ -163,8 +163,8 @@ pub(in crate::view) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &st
         })
         .collect();
 
-    // Order: surface tiles, the New agents group (default agent and permissions), the detection
-    // catalog, then the chat defaults and the other agent groups.
+    // Order: surface tiles, the default agent, what agents may do, the detection catalog, then
+    // the chat defaults and the other agent groups.
     let mut rows = vec![
         settings_group_marker_desc("Open agents as", "settings_a.surface.group_desc"),
         anchored(
@@ -189,22 +189,23 @@ pub(in crate::view) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &st
                 apply_default_agent,
             ),
         ),
-        anchored(
-            state,
-            kp,
-            "agents-permission",
-            settings_select_row(
-                state,
-                cols,
-                "permission.terminal.title",
-                "permission.terminal.desc",
-                &all_options,
-                "agent_permission",
-                kp,
-                apply_all_permission,
-            ),
-        ),
     ];
+    rows.extend(super::agent::permission_rows(state, cols, kp));
+    rows.push(anchored(
+        state,
+        kp,
+        "agents-permission",
+        settings_select_row(
+            state,
+            cols,
+            "permission.terminal.title",
+            "permission.terminal.desc",
+            &all_options,
+            "agent_permission",
+            kp,
+            apply_all_permission,
+        ),
+    ));
     rows.extend(installed_agent_rows(state, cols, kp, installed));
     rows.extend(super::agent::chat_defaults_rows(state, cols, kp));
     push_agent_run_rows(&mut rows, state, cols, kp);
