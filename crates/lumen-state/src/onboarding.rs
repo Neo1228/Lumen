@@ -16,6 +16,9 @@ use crate::{SettingsPane, State};
 
 /// Marker file in the data directory.
 pub(crate) const FILE: &str = "onboarding.json";
+/// Left by a command that used the data directory before the desktop app did: whoever came first,
+/// the desktop app still finds a new installation.
+const NEW_INSTALL_FILE: &str = "new-install";
 const MAX_BYTES: u64 = 4096;
 const FIELD_LIMIT: usize = 400;
 
@@ -244,6 +247,20 @@ impl State {
         self.connections_check_again();
     }
 
+    pub(crate) fn new_install_marker(&self) -> std::path::PathBuf {
+        self.host.data_dir.join(NEW_INSTALL_FILE)
+    }
+
+    /// Before a command's first save makes the folder look used.
+    pub(crate) fn mark_new_install(&self) {
+        let marker = self.new_install_marker();
+        if self.host.headless && self.host.new_install && !marker.exists() {
+            // Without it the sandbox default of a new installation is not set: as before.
+            let _ = std::fs::create_dir_all(&self.host.data_dir);
+            let _ = std::fs::write(marker, "");
+        }
+    }
+
     /// Arm the card on first run: the marker is absent, this is the desktop app, and the
     /// seed-data flag is not requesting fixture scenes.
     pub(crate) fn arm_first_run_onboarding(&mut self) {
@@ -253,6 +270,7 @@ impl State {
             return;
         }
         let new_install = std::mem::take(&mut self.host.new_install);
+        let _ = std::fs::remove_file(self.new_install_marker());
         if self.app.onboarding.seen
             || self.host.sample_data
             || self.app.onboarding.dir != self.host.data_dir
@@ -559,8 +577,7 @@ mod tests {
         for session_only in [true, false] {
             let data = dir.join(format!("data-{session_only}"));
             for _ in 0..2 {
-                let mut cli =
-                    State::headless_with_data_dir(data.clone(), crate::HeadlessRun::STORED);
+                let mut cli = State::headless_with_data_dir(data.clone());
                 cli.set_session_only_writer(session_only);
                 cli.new_session();
                 cli.save();
@@ -570,11 +587,11 @@ mod tests {
             assert!(!has_choice(&data), "the command line settles nothing");
             // The marker itself: where the sandbox cannot be had the default says nothing.
             let marked = |data: &Path| {
-                State::headless_with_data_dir(data.to_path_buf(), crate::HeadlessRun::NoAgent)
+                State::headless(data.to_path_buf(), crate::HeadlessRun::NoAgent)
                     .host
                     .new_install
             };
-            assert!(marked(&data), "{session_only}: the store says it is new");
+            assert!(marked(&data), "{session_only}: the folder says it is new");
             let mut desktop = State::new_with_data_dir(data.clone());
             desktop.arm_first_run_onboarding();
             let confined = desktop.command_sandbox_level() == Level::Workspace;
@@ -603,7 +620,7 @@ mod tests {
         fs::create_dir_all(&data).expect("data dir");
         fs::write(
             data.join(lumen_core::paths::SESSIONS_FILE),
-            include_str!("tests/golden/store_v4_two_settings.json"),
+            include_str!("tests/golden/store_v4.json"),
         )
         .expect("store");
         let mut state = State::new_with_data_dir(data.clone());

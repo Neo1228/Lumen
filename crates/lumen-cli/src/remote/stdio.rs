@@ -43,10 +43,10 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 use lumen_remote::RemoteChannel;
-use lumen_state::{Permission, State};
+use lumen_state::{ApprovalMode, State};
 use serde_json::{Value, json};
 
-use super::{Route, permission, route};
+use super::{Route, route};
 
 /// Longest prompt text accepted.
 const MAX_PROMPT_BYTES: usize = 32_000;
@@ -135,10 +135,11 @@ fn serve(
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."));
     let workspace = lumen_core::paths::canonicalize(&workspace).unwrap_or(workspace);
-    let mut state =
-        State::headless_with_data_dir(data_dir.to_path_buf(), lumen_state::HeadlessRun::STORED);
+    let mut state = State::headless(data_dir.to_path_buf(), lumen_state::HeadlessRun::Agents);
     state.set_external_polling(false);
     state.set_session_only_writer(true);
+    state.set_approval_mode(ApprovalMode::Deny);
+    state.set_unattended(true);
     state.set_headless_workspace(workspace);
     // A value would have to cross the link and the turn's control file.
     state.refuse_secrets(
@@ -155,14 +156,8 @@ fn run(
     data_dir: &Path,
     shell: bool,
 ) -> Result<(), String> {
-    let mut state = state;
-    let stored = state.permission();
-    // Nothing asks anyone before a client has said that it can answer.
-    state.set_run_permission(permission::of_turn(stored, None, false), true);
     let mut server = Server {
         state,
-        stored,
-        chosen: stored,
         data_dir: data_dir.to_path_buf(),
         turn_dir: turns::turn_dir(data_dir),
         turn: None,
@@ -260,10 +255,6 @@ impl Output<'_> {
 
 struct Server<'a> {
     state: State,
-    /// What this machine's own settings say, before any client named a mode.
-    stored: Permission,
-    /// The stored value, or the stricter one this session chose.
-    chosen: Permission,
     data_dir: PathBuf,
     turn_dir: PathBuf,
     turn: Option<turns::Turn>,
@@ -458,7 +449,7 @@ impl Server<'_> {
             return refuse(format!("text is longer than {MAX_PROMPT_BYTES} bytes"));
         }
         let flag = |key: &str| request.get(key).and_then(Value::as_bool) == Some(true);
-        match route(trimmed, self.stored, self.chosen) {
+        match route(trimmed) {
             Route::Refused(reason) => {
                 return refuse(format!("not available remotely: {reason}"));
             }
@@ -467,21 +458,7 @@ impl Server<'_> {
                     return refuse("remote session is busy".to_owned());
                 }
                 let before = turns::message_count(&self.state);
-                let choice = permission::chooses(trimmed);
-                // A choice starts from what is in force. Anything else may start an agent, whose
-                // cards nobody would see.
-                self.state.set_run_permission(
-                    if choice {
-                        self.chosen
-                    } else {
-                        permission::of_turn(self.chosen, None, false)
-                    },
-                    true,
-                );
                 self.state.handle_command(trimmed);
-                if choice {
-                    self.chosen = self.state.permission().within(self.stored);
-                }
                 self.state.tick();
                 return Handled::Reply(Ok(json!({
                     "messages": turns::messages_since(&self.state, before),
@@ -511,9 +488,20 @@ impl Server<'_> {
         if let Err(err) = self.choose_model(request) {
             return refuse(err);
         }
-        let permission = self.turn_permission(request.get("mode"), flag("approvals"));
-        self.state
-            .set_run_permission(permission, !flag("approvals"));
+        if let Some(mode) = request
+            .get("mode")
+            .and_then(Value::as_str)
+            .filter(|mode| matches!(*mode, "plan" | "build" | "full"))
+        {
+            self.state.handle_command(&format!("/mode {mode}"));
+        }
+        // Tools are refused unless the client can show the question and send the answer.
+        self.state.set_unattended(!flag("approvals"));
+        self.state.set_approval_mode(if flag("approvals") {
+            ApprovalMode::Ask
+        } else {
+            ApprovalMode::Deny
+        });
         if !self.state.send_prompt_text(text) {
             return refuse(format!("prompt was not sent: {}", self.state.status()));
         }
@@ -525,17 +513,6 @@ impl Server<'_> {
             &mut self.out,
         ));
         Handled::Deferred
-    }
-
-    /// The permission of a turn whose client names `mode`. A mode the policy of this machine
-    /// forbids counts as none.
-    fn turn_permission(&self, mode: Option<&Value>, answers: bool) -> Permission {
-        let named = permission::of_turn(self.chosen, mode.and_then(Value::as_str), answers);
-        if self.state.permission_lock(named).is_none() {
-            named
-        } else {
-            permission::of_turn(self.chosen, None, answers)
-        }
     }
 
     /// `approve`, `deny` or `stop` the turn this process runs, or the one it follows.

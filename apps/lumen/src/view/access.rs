@@ -135,9 +135,9 @@ fn picker_active_key(state: &State) -> Option<String> {
         PickerKind::Quick => Some(format!("quick.{index}")),
         PickerKind::Jump => Some(format!("jump.{index}")),
         PickerKind::Modes => state
-            .permission_choices()
+            .permission_rows()
             .get(index)
-            .map(|mode| format!("mode.{}", mode.as_str())),
+            .map(|mode| format!("mode.{}", mode.key())),
         PickerKind::Efforts => state
             .selected_model()
             .map_or(lumen_provider::Effort::ALL.as_slice(), |model| {

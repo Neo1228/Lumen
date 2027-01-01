@@ -150,7 +150,7 @@ impl State {
         }
         let turn_id = self.chat.turn.next_id();
         let approve: ApprovalHook = self
-            .approval_hook(Owner::Turn(turn_id))
+            .approval_hook_for(Owner::Turn(turn_id), HOST_AGENT)
             .unwrap_or_else(|| Arc::new(|_| ApprovalDecision::Deny));
         let job = TurnJob {
             skip,
@@ -161,7 +161,7 @@ impl State {
             answers,
             text,
             images,
-            mode: self.models.mode().as_str(),
+            mode: self.models.mode.as_str(),
             model: chat.model,
             remote_session: chat.remote_session,
             approve,

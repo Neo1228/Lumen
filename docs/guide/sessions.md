@@ -111,7 +111,7 @@ lumen sessions --json
 lumen ask --workspace /path/to/repo --new --json "request"
 ```
 
-`lumen ask` runs a one-shot session and refuses what would ask, because nobody can answer. `--permission auto` runs without asking. Queue a request for a running desktop app with `lumen session send`.
+`lumen ask` runs a one-shot session and does not inherit the desktop approval policy. It accepts only `--approvals deny` (default) or `--approvals auto`. Queue a request for a running desktop app with `lumen session send`.
 
 ## Related pages
 

@@ -571,8 +571,7 @@ mod tests {
         std::fs::create_dir_all(&workspace).unwrap();
         std::fs::write(workspace.join("a.txt"), "before\n").unwrap();
         let workspace = lumen_core::paths::canonicalize(&workspace).unwrap();
-        let mut state =
-            State::headless_with_data_dir(dir.join("data"), lumen_state::HeadlessRun::STORED);
+        let mut state = State::headless_with_data_dir(dir.join("data"));
         state.set_external_polling(false);
         state.set_headless_workspace(workspace.clone());
         let target = workspace.join("a.txt");

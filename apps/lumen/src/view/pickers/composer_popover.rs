@@ -2,6 +2,7 @@
 //! pill (search, provider groups, effort slider) and the permission-mode menu over the mode chip.
 
 use crate::icons::{self, AppIcon};
+use crate::state::PermissionRow;
 use crate::state::{PickerKind, ProviderFix};
 use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::composer;
@@ -22,7 +23,7 @@ use crate::view::widgets::{
 };
 use lumen_framework::{AccessInfo, Live};
 use lumen_i18n::Arg;
-use lumen_provider::{ModelSpec, Permission};
+use lumen_provider::ModelSpec;
 
 /// Model popover: wide enough for a model name beside its badge.
 const MODEL_W: f32 = 440.0;
@@ -685,14 +686,14 @@ fn model_item(
 
 /// The permission menu: glyph, name over a faint description, check on the current one.
 fn mode_panel(state: &State) -> (El, f32) {
-    let values = state.permission_choices();
+    let values = state.permission_rows();
     let inner = MODE_W - 2.0 - 8.0;
     // Glyph, check, gaps and padding leave this much for the words.
     let text_w = inner - 20.0 - 16.0 - 20.0 - 16.0;
-    let lines = |value: Permission| {
+    let lines = |value: PermissionRow| {
         let words = state
             .permission_lock(value)
-            .unwrap_or_else(|| tr(value.desc_id()));
+            .unwrap_or_else(|| value.explained());
         crate::view::text::wrap_to_width(&words, FS_SMALL, text_w, false)
     };
     let row_h = |value| MODE_ROW_H + 18.0 * lines(value).len().saturating_sub(1) as f32;
@@ -701,10 +702,10 @@ fn mode_panel(state: &State) -> (El, f32) {
         .padding(Edges::all(SPACE_XS))
         .role("menu");
     for (index, value) in values.into_iter().enumerate() {
-        let key = format!("mode.{}", value.as_str());
+        let key = format!("mode.{}", value.key());
         let current = state.permission() == value;
         let hovered = is_hovered(state, &key) || state.picker().index == index;
-        let name = tr(value.label_id());
+        let name = tr(value.short_label_id());
         let desc = lines(value);
         // A value the administrator does not allow is dimmed and takes no press.
         let lock = state.permission_lock(value);
@@ -724,7 +725,7 @@ fn mode_panel(state: &State) -> (El, f32) {
                 ICON_LG,
                 if lock.is_some() {
                     dim()
-                } else if matches!(value, Permission::Auto | Permission::Full) {
+                } else if composer_chrome::runs_unasked(value) {
                     yellow()
                 } else {
                     muted()
@@ -759,7 +760,7 @@ fn mode_panel(state: &State) -> (El, f32) {
             if hovered {
                 item = item.fill(t().selected);
             }
-            item = item.on_press(move |s: &mut State| s.select_permission(value));
+            item = item.on_press(move |s: &mut State| s.choose_permission(value));
         }
         panel = panel.child(item);
     }

@@ -336,10 +336,9 @@ mod tests {
     #[test]
     fn the_last_window_outlasts_a_restart() {
         let dir = lumen_common::testutil::TestDir::with_prefix("lumen-headers", "restart");
-        let mut state =
-            State::headless_with_data_dir(dir.to_path_buf(), crate::HeadlessRun::STORED);
+        let mut state = State::headless_with_data_dir(dir.to_path_buf());
         state.record_chat_headers("chat", headers());
-        let again = State::headless_with_data_dir(dir.to_path_buf(), crate::HeadlessRun::STORED);
+        let again = State::headless_with_data_dir(dir.to_path_buf());
         let kept = again.provider_headers().expect("stored window");
         assert_eq!(kept.rate_limit_remaining, Some(42));
         assert_eq!(kept.request_id, None);

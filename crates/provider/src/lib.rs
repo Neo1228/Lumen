@@ -22,6 +22,7 @@ pub const CHAT_GATED_ENV: &str = "LUMEN_CHAT_GATED";
 mod admin_tests;
 mod agentproto;
 mod anthropic;
+mod approval_mode;
 pub mod approval_risk;
 pub mod approval_rules;
 mod audio;
@@ -50,7 +51,6 @@ mod native;
 mod ollama;
 mod openai;
 mod openai_compat;
-mod permission;
 #[cfg(any(test, feature = "test-support"))]
 mod permission_probe;
 mod prefix;
@@ -68,6 +68,7 @@ pub use agentproto::acp::AgentCalls;
 pub use agentproto::hosted::{
     AgentHost, AgentLaunch, HostLink, HostedAgent, HostedControl, HostedEvent,
 };
+pub use approval_mode::ApprovalMode;
 pub use audio::{
     DEFAULT_TRANSCRIPTION_MODEL, MAX_AUDIO_BYTES, TranscriptionTarget, transcribe_audio_with_prompt,
 };
@@ -114,7 +115,6 @@ pub use model_table::{
 pub use native::routing::{self, Purpose, Routing};
 pub use native::{head_tail, line_counts, run_shell_bounded, serve_agent_tools, text_diff_preview};
 pub use openai_compat::{EndpointError, endpoint_error};
-pub use permission::{ApprovalMode, Permission};
 #[cfg(any(test, feature = "test-support"))]
 pub use permission_probe::{ProbeAgent, ProbeCall, probe};
 pub use prefix::{CacheBreakCause, in_conversation};

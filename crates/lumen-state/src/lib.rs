@@ -125,6 +125,7 @@ mod pane_kinds;
 mod pane_prefs;
 mod panes;
 mod perf_notices;
+mod permission_row;
 mod persist;
 mod pet;
 #[cfg(test)]

@@ -6,13 +6,13 @@
 //! sends replies and approvals through the same queue files the desktop consumes, and the agent
 //! runs here.
 //!
-//! Secure by default: loopback only, device pairing with a one-time code, permission set to `ask`
+//! Secure by default: loopback only, device pairing with a one-time code, approvals set to `ask`
 //! (a paired device answers them). A non-loopback bind serves HTTPS with a local CA; plain HTTP
 //! needs the explicit `--insecure-http` opt-in. A loopback TLS proxy (`--tls-proxy`,
 //! docs/architecture/companion-tls.md) or an SSH tunnel also work.
 //!
 //! The daemon is a full writer of the data directory, like the desktop app: it publishes
-//! `companion-state.json` and saves settings, so `--permission` is stored like `/permission` is.
+//! `companion-state.json` and saves settings, so `--approvals` is stored like `/approvals` is.
 //! Run it instead of the desktop app on the same data directory, not next to it.
 //!
 //! Only one daemon per data directory: an advisory lock on `serve.lock` is held for the life of
@@ -31,9 +31,8 @@ use std::time::Duration;
 
 use lumen_companion::companion::{Tailnet, TailnetServe, is_loopback};
 use lumen_companion::pwa::{self, CompanionConfig, DEFAULT_BIND};
-use lumen_state::{Permission, State};
+use lumen_state::{ApprovalMode, State};
 
-use super::run_permission::{self, RunPermission};
 use super::{invalid_argument, spec};
 
 const TICK: Duration = Duration::from_millis(50);
@@ -45,7 +44,7 @@ pub(super) struct ServeOptions {
     pub(super) workspace: PathBuf,
     pub(super) insecure_http: bool,
     pub(super) tls_proxy: bool,
-    pub(super) permission: RunPermission,
+    pub(super) approvals: ApprovalMode,
     pub(super) json_out: bool,
     pub(super) no_pairing: bool,
     pub(super) tailscale: bool,
@@ -97,7 +96,16 @@ pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
              or drop --tls-proxy to let the companion serve HTTPS itself"
         )));
     }
-    let permission = run_permission::for_serve(&parsed)?;
+    let approvals = match parsed.value("--approvals").unwrap_or("ask") {
+        "ask" => ApprovalMode::Ask,
+        "auto" => ApprovalMode::Auto,
+        "deny" => ApprovalMode::Deny,
+        other => {
+            return Err(invalid_argument(format!(
+                "--approvals expects ask, auto or deny, got '{other}'"
+            )));
+        }
+    };
     let workspace = match parsed.value("--workspace") {
         Some(dir) => PathBuf::from(dir),
         None => std::env::current_dir().map_err(|err| format!("no working directory: {err}"))?,
@@ -110,7 +118,7 @@ pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
         workspace: lumen_core::paths::canonicalize(&workspace).unwrap_or(workspace),
         insecure_http,
         tls_proxy,
-        permission,
+        approvals,
         json_out: parsed.has("--json"),
         no_pairing: parsed.has("--no-pairing"),
         tailscale,
@@ -138,8 +146,7 @@ pub(super) fn run_serve(args: &[String], data_dir: Option<&Path>) -> Result<i32,
         }
         Err(err) => return Err(CliError::coded("io", err)),
     };
-    let mut state =
-        State::headless_with_data_dir(data_dir.clone(), lumen_state::HeadlessRun::STORED);
+    let mut state = State::headless(data_dir.clone(), lumen_state::HeadlessRun::Agents);
     state.start_headless_control_endpoint();
     // SIGINT, SIGTERM and SIGHUP stop the loop like a line on stdin, so launchd and systemd
     // stops unwind normally: the state flushes and the endpoint files are removed.
@@ -215,11 +222,7 @@ pub(super) fn serve(
     ready: &Sender<(SocketAddr, String)>,
 ) -> Result<(), CliError> {
     state.set_external_polling(true);
-    let permission = options.permission.apply(state.permission());
-    state.set_run_permission(permission, false);
-    if options.permission.is_named() {
-        state.keep_run_permission();
-    }
+    state.set_approval_mode(options.approvals);
     state.serve_workspace(options.workspace.clone());
     // Asked first: the server starts with the account check, and nothing starts when a step
     // of the tailnet setup is missing.
@@ -260,7 +263,7 @@ pub(super) fn serve(
                 "listen": server.addr().to_string(),
                 "pair_url": if options.no_pairing { serde_json::Value::Null } else { serde_json::json!(pair_url) },
                 "pairing_code": if options.no_pairing { serde_json::Value::Null } else { serde_json::json!(server.pairing_code()) },
-                "permission": permission.as_str(),
+                "approvals": options.approvals_label(),
                 "tls_fingerprint": server.tls_fingerprint(),
             });
             writeln!(out, "{doc}")?;
@@ -295,9 +298,9 @@ pub(super) fn serve(
         writeln!(out, "Pairing code: {}", server.pairing_code())?;
         writeln!(
             out,
-            "The code works for {} minutes and once. Permission: {}.",
+            "The code works for {} minutes and once. Approvals: {}.",
             pwa::PAIRING_TTL_MINUTES,
-            permission.as_str()
+            options.approvals_label()
         )?;
         if options.insecure_http {
             writeln!(
@@ -306,10 +309,10 @@ pub(super) fn serve(
                 server.addr()
             )?;
         }
-        if matches!(permission, Permission::Auto | Permission::Full) {
+        if options.approvals == ApprovalMode::Auto {
             writeln!(
                 out,
-                "WARNING: this permission lets every paired device run commands and edit files without asking."
+                "WARNING: --approvals auto lets every paired device run commands and edit files without asking."
             )?;
         }
         if press_enter {
@@ -357,4 +360,14 @@ fn qr_block(text: &str) -> Option<String> {
         out.push('\n');
     }
     Some(out)
+}
+
+impl ServeOptions {
+    fn approvals_label(&self) -> &'static str {
+        match self.approvals {
+            ApprovalMode::Auto => "auto",
+            ApprovalMode::Ask => "ask",
+            ApprovalMode::Deny => "deny",
+        }
+    }
 }

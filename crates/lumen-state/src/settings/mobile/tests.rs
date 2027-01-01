@@ -70,7 +70,7 @@ fn fake_mdns(dir: &std::path::Path) -> PathBuf {
 fn state_in(dir: &std::path::Path) -> State {
     let data = dir.join("data");
     std::fs::create_dir_all(&data).expect("data dir");
-    let mut state = State::headless_with_data_dir(data, crate::HeadlessRun::STORED);
+    let mut state = State::headless_with_data_dir(data);
     state.mobile_set_tailscale_bin(Some(fake_tailscale(dir)));
     state.mobile_set_mdns_tool(Some((MdnsTool::DnsSd, fake_mdns(dir))));
     state
@@ -112,7 +112,7 @@ fn loopback_addresses_are_recognised() {
 
 /// A state that never runs this machine's Tailscale or mDNS tools, on a free port.
 fn hermetic(dir: &std::path::Path) -> State {
-    let mut state = State::headless_with_data_dir(dir.join("data"), crate::HeadlessRun::STORED);
+    let mut state = State::headless_with_data_dir(dir.join("data"));
     state.mobile_set_tailscale_bin(Some(dir.join("no-tailscale")));
     state.mobile_set_mdns_tool(Some((MdnsTool::DnsSd, dir.join("no-dns-sd"))));
     state.app.settings_ui.mobile.port = 0;

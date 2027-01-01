@@ -77,7 +77,7 @@ impl State {
 
     /// Whether a turn started now could change files (plan turns only read).
     pub(crate) fn turn_writes(&self) -> bool {
-        self.models.mode() != HarnessMode::Plan
+        self.models.mode != HarnessMode::Plan
     }
 
     /// Whether chat `id` may start a turn now, working in `folder` (default: the open one).

@@ -465,8 +465,7 @@ mod tests {
 
     /// What main made of each mode at 4b2f50470, copied here as literals: the word sent to a
     /// host, the flag of Claude Code, the approval policy and sandbox of Codex, whether the
-    /// configured MCP servers are handed over, and the mode an ACP agent is put in. Nothing
-    /// after the pair may look at the permission again, so a changed line must fail here.
+    /// configured MCP servers are handed over, and the mode an ACP agent is put in.
     type Runs = (
         &'static str,
         &'static str,
@@ -539,45 +538,20 @@ mod tests {
     }
 
     #[test]
-    fn what_runs_follows_from_the_one_pair_as_before() {
-        use crate::permission::{
-            ApprovalMode::{Ask, Auto, Deny},
-            Permission,
-        };
-        use HarnessMode::{AcceptEdits, Build, Full, Plan};
-        let data = lumen_common::testutil::temp_dir("permission-pairs");
+    fn what_each_mode_runs_as_is_what_main_ran() {
+        let data = lumen_common::testutil::temp_dir("permission-modes");
         std::fs::write(
             data.join("mcp.json"),
             r#"{"mcpServers":{"files":{"command":"/opt/files"}}}"#,
         )
         .expect("servers");
-        // Every stored pair, its value, the pair that runs, and what main ran that pair with.
-        for (old, value, pair, runs) in [
-            ((Plan, Auto), Permission::Plan, (Plan, Ask), PLAN),
-            ((Plan, Ask), Permission::Plan, (Plan, Ask), PLAN),
-            ((Plan, Deny), Permission::Refuse, (Plan, Deny), PLAN),
-            ((Build, Auto), Permission::Auto, (Build, Auto), BUILD),
-            ((Build, Ask), Permission::Ask, (Build, Ask), BUILD),
-            ((Build, Deny), Permission::Block, (Build, Deny), BUILD),
-            ((AcceptEdits, Auto), Permission::Auto, (Build, Auto), BUILD),
-            (
-                (AcceptEdits, Ask),
-                Permission::Edit,
-                (AcceptEdits, Ask),
-                EDITS,
-            ),
-            ((AcceptEdits, Deny), Permission::Block, (Build, Deny), BUILD),
-            ((Full, Auto), Permission::Full, (Full, Ask), FULL),
-            ((Full, Ask), Permission::Full, (Full, Ask), FULL),
-            ((Full, Deny), Permission::Block, (Build, Deny), BUILD),
+        for (mode, runs) in [
+            (HarnessMode::Plan, PLAN),
+            (HarnessMode::Build, BUILD),
+            (HarnessMode::AcceptEdits, EDITS),
+            (HarnessMode::Full, FULL),
         ] {
-            assert_eq!(Permission::from_old(old.0, old.1), value, "{old:?}");
-            assert_eq!(value.pair(), pair, "{value:?}");
-            runs_as(pair.0, runs, &data);
-        }
-        for value in Permission::ALL {
-            let (mode, approval) = value.pair();
-            assert_eq!(Permission::from_old(mode, approval), value);
+            runs_as(mode, runs, &data);
         }
     }
 }

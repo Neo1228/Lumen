@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use crate::agent_detach;
+use crate::approvals::ApprovalMode;
 use crate::approvals::ApprovalState;
 use crate::checkpoints;
 use crate::context_info;
@@ -15,8 +16,9 @@ use crate::turn_machine::TurnRegistry;
 
 /// Running turns, approvals, checkpoints, spend and todos.
 pub(crate) struct ChatRuntime {
+    pub(crate) approval_mode: ApprovalMode,
     /// Nobody can answer a card in this process (`lumen ask`, a remote turn whose client shows
-    /// none): what would ask is refused at once.
+    /// none): a question under `deny` is refused at once.
     pub(crate) unattended: bool,
     /// False in a process that was opened to start no agent.
     pub(crate) starts_agents: bool,
@@ -38,6 +40,7 @@ pub(crate) struct ChatRuntime {
 impl ChatRuntime {
     pub(crate) fn new(data_dir: &Path) -> Self {
         Self {
+            approval_mode: ApprovalMode::Ask,
             unattended: false,
             starts_agents: true,
             evidence: evidence::EvidenceState::new(data_dir),

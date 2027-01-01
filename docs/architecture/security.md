@@ -36,17 +36,16 @@
 
 ## Tool approval
 
-| Value | What happens |
+| Policy | Behavior |
 | --- | --- |
-| **Plan only** (`plan`) | Reads and makes a plan. Nothing changes unless you allow it. An ACP agent without a plan mode is not held to this: it runs what it does not ask about |
-| **Ask first** (`ask`, default) | Asks before edits and commands |
-| **Edit freely** (`edit`) | Edits project files without asking. Commands, deletions and secret files still ask |
-| **Run without asking** (`auto`) | Edits and commands run without asking. Rules, secrets and leaving the sandbox still ask |
-| **Full access** (`full`) | Edits and commands run without asking, also outside the project. Rules, secrets and leaving the sandbox still ask, and so does an ACP agent without such a mode |
+| `ask` (default) | Per-call approval card for mutating tools such as writes and shell execution |
+| `auto` | Mutating tools run without asking |
+| `deny` | Mutating tools are denied |
 
-- Switch with `/permission plan|ask|edit|auto|full`; the default is `ask` and the choice is stored. A mode and an approval policy stored by an earlier release become the one value that allows no more than the two did.
+- Switch with `/approvals auto|ask|deny`; the default is `ask` and the choice is stored.
+- Modes: `Plan` (read and search only), `Build` (workspace tools), `Full` (unrestricted).
 - `Stop` denies all pending approval requests.
-- `lumen ask` is non-interactive: what would ask is refused. `--permission auto` allows every tool call for that invocation.
+- `lumen ask` is non-interactive and defaults to `--approvals deny`. `--approvals auto` allows every tool call for that invocation.
 - When the sandbox refuses an approved call, the approval is recorded as `Denied` rather than consumed and left `AwaitingApproval` forever.
 - Built-in `write_file`/`replace_in_file` perform an `expected_hash` optimistic concurrency check. Shell commands use a scrubbed environment, workspace cwd, 120 s default timeout (600 s maximum), and output caps. `.git` writes are blocked outside `Full`.
 
@@ -61,7 +60,7 @@ Which code decides each call, and the planned consolidation: [tool-call policy](
 - The scratch folders (`lumen_common::scratch`) have random names, are made with mode `0700` and never reused when they exist. A command without one does not run. A lock file beside each says that its owner runs; the sweep at the start removes only folders of this user whose lock is free.
 - A linked worktree's shared git directory becomes writable only when it links back to the workspace and owns the named `worktrees` entry, so a rewritten `.git` file opens nothing.
 - Workspace gate hooks run under the same policy, rooted in the folder they run in, unless their trusted entry says `"sandbox": false`.
-- Network access for one command is an explicit approval (`ApprovalContext::network`), and so is running outside the sandbox in the "ask to leave" mode. That mode marks other commands `ApprovalContext::contained`; only the desktop hooks of **Ask first**, **Edit freely** and **Full access** approve them unasked, so **Refuse** and other hosts keep their answer.
+- Network access for one command is an explicit approval (`ApprovalContext::network`), and so is running outside the sandbox in the "ask to leave" mode. That mode marks other commands `ApprovalContext::contained`; only the desktop `ask` and `accept edits` hooks approve them unasked, so `deny` policies and other hosts keep their answer.
 - The host list (`common/src/sandbox/proxy.rs`, macOS only) opens one loopback port in the profile. Its limits: the proxy trusts the host name a client sends (domain fronting and uploads to a listed host are possible), any local process may use the port while the command runs, and a listed `localhost` reaches every local TCP service.
 - One-click approval (`approval_risk::allows_one_click`) reads a small subset of the shell and refuses the rest. It is a reading aid: a plain command still runs whatever the named program does.
 - Running unasked inside the sandbox (macOS only) protects the machine outside the workspace, not the workspace: commands may delete or rewrite project files. Entries that programs run by themselves (`macos.rs` `RUN_LATER`, and `.git/config` and `.git/hooks`) stay closed; build files, nested repositories and settings below the top folder do not.

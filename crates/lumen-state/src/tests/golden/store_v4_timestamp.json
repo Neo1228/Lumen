@@ -5,7 +5,7 @@
   "provider": "opengateway",
   "model": "deepseek/deepseek-v4.1-flash-eco",
   "effort": "high",
-  "permission": "refuse",
+  "mode": "build",
   "total_tokens": 12345,
   "total_cost": 0.625,
   "cwd": "<DIR>/workspace",
@@ -63,6 +63,7 @@
     },
     "next_id": 3
   },
+  "approval": "deny",
   "focus": "Viewer",
   "viewer_path": "src/main.rs",
   "viewer_scroll": 42.5,

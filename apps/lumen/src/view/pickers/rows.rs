@@ -104,7 +104,7 @@ pub(super) fn connect_empty(state: &State, width: f32) -> El {
 pub(super) const CONNECT_EMPTY_H: f32 = 72.0;
 
 fn mode_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
-    let modes = state.permission_choices();
+    let modes = state.permission_rows();
     let count = modes.len();
     let start = picker_window_start(state, count, max_rows);
     let items = modes
@@ -118,13 +118,13 @@ fn mode_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
             let row = choice_row(
                 state.permission() == mode,
                 index == state.picker().index,
-                &tr(mode.label_id()),
+                &tr(mode.short_label_id()),
                 &lock
                     .as_ref()
                     .map_or_else(String::new, |_| tr("fixup.admin.locked")),
-                format!("mode.{}", mode.as_str()),
+                format!("mode.{}", mode.key()),
                 inner_w,
-                move |s: &mut State| s.select_permission(mode),
+                move |s: &mut State| s.choose_permission(mode),
             );
             match lock {
                 Some(reason) => row.access(

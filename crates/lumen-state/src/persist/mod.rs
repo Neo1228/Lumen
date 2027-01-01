@@ -47,6 +47,7 @@ use lumen_integrations::keepawake::KeepAwakeMode;
 use crate::INBOX_TAB;
 use crate::SETTINGS_TAB;
 use crate::State;
+use crate::approvals::ApprovalMode;
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
 use crate::util::clamp_boundary;
@@ -149,6 +150,12 @@ const SENSIBLE_STORE_BYTES: u64 = 256 * 1024 * 1024;
 /// past this is never read into memory. Far above [`SENSIBLE_STORE_BYTES`], so a history Lumen
 /// wrote itself is not set aside for having grown.
 pub(crate) const MAX_STORE_BYTES: u64 = 8 * SENSIBLE_STORE_BYTES;
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    /// Set while [`State::unsaved`] builds its state on this thread.
+    pub(crate) static BUILDS_UNSAVED: Cell<bool> = const { Cell::new(false) };
+}
 
 #[cfg(test)]
 thread_local! {
@@ -413,10 +420,6 @@ impl State {
     }
 
     fn apply_persisted(&mut self, mut persisted: Persisted) -> bool {
-        // Before the sessions are looked at: a store without any still says what agents may do.
-        self.store.stored_permission = persisted.permission.0;
-        self.host.new_install = persisted.new_install;
-        self.restore_permission(persisted.permission.0);
         if persisted.sessions.is_empty() {
             return false;
         }
@@ -434,6 +437,7 @@ impl State {
         if let Some(effort) = Effort::parse(&persisted.effort) {
             self.models.effort = effort;
         }
+        self.restore_mode(&persisted.mode);
         self.chats.total_tokens = persisted.total_tokens;
         self.chats.total_cost = persisted.total_cost;
         if !persisted.cwd.is_empty() && Path::new(&*persisted.cwd).is_dir() {
@@ -494,6 +498,9 @@ impl State {
         self.drop_destination_tabs();
         self.restore_split_diff(persisted.split_diff);
         self.sync_browser_pane();
+        if let Some(mode) = ApprovalMode::parse(&persisted.approval) {
+            self.chat.approval_mode = mode;
+        }
         self.ws.recent_files = persisted.recent_files.into_owned();
         let recent = persisted.recent_workspaces.into_owned();
         self.ws.recent_workspaces = recent.into_iter().map(plain_path_text).collect();
@@ -588,6 +595,9 @@ fn quarantine(path: &Path) -> Option<PathBuf> {
 
 /// Where and how the session store is written: paths, digests, debounce, log state.
 pub(crate) struct PersistState {
+    /// Test builds only: nothing of this store is ever written (see [`State::unsaved`]).
+    #[cfg(any(test, feature = "test-support"))]
+    unsaved: bool,
     pub(crate) path: PathBuf,
     pub(crate) log_path: PathBuf,
     /// Top-level fields of the store this build does not know, written back as they were.
@@ -615,11 +625,6 @@ pub(crate) struct PersistState {
     purge_in_flight: Vec<String>,
     pub(crate) session_sync: SessionSync,
     pub(crate) session_only_writer: bool,
-    /// The permission the store held when it was read. A session-only writer that has to write
-    /// the settings writes this one, never what its own run was started with.
-    pub(crate) stored_permission: lumen_provider::Permission,
-    /// The permission in force belongs to this run alone; the store keeps the one it holds.
-    pub(crate) permission_of_run: bool,
     pub(crate) last_log_append: Cell<Option<Instant>>,
     /// When the cold-transcript eviction pass last ran.
     pub(crate) last_cold_check: Cell<Option<Instant>>,
@@ -650,6 +655,8 @@ impl PersistState {
     pub(crate) fn new(path: PathBuf, log_path: PathBuf) -> Self {
         let data_dir = path.parent().unwrap_or(Path::new("."));
         Self {
+            #[cfg(any(test, feature = "test-support"))]
+            unsaved: BUILDS_UNSAVED.get(),
             extra: Default::default(),
             companion: Arc::new(lumen_companion::snapshot_share::CompanionShare::new(
                 data_dir,
@@ -673,8 +680,6 @@ impl PersistState {
             purge_in_flight: Vec::new(),
             session_sync: SessionSync::default(),
             session_only_writer: false,
-            stored_permission: lumen_provider::Permission::default(),
-            permission_of_run: false,
             last_log_append: Cell::new(None),
             last_cold_check: Cell::new(None),
             spill_job: None,
@@ -691,6 +696,15 @@ impl PersistState {
             save_backoff: Duration::ZERO,
             lock_timeout: STORE_LOCK_TIMEOUT,
         }
+    }
+
+    /// Whether the session store, the phone snapshot and the draft stay in memory. Always
+    /// `false` in a shipped build, which has neither the field nor a way to set it.
+    pub(crate) fn unsaved(&self) -> bool {
+        #[cfg(any(test, feature = "test-support"))]
+        return self.unsaved;
+        #[cfg(not(any(test, feature = "test-support")))]
+        false
     }
 }
 

@@ -185,9 +185,9 @@ impl State {
     fn picker_choice_labels(&self) -> Vec<String> {
         match self.palette.picker {
             PickerKind::Modes => self
-                .permission_choices()
+                .permission_rows()
                 .iter()
-                .map(|value| lumen_i18n::tr(value.label_id()))
+                .map(|row| row.label())
                 .collect(),
             PickerKind::Efforts => self
                 .selected_model()

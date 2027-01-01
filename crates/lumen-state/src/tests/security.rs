@@ -35,24 +35,24 @@ fn request() -> ApprovalRequest {
 #[test]
 fn a_fresh_install_asks_before_every_tool_call() {
     let (state, _dir) = fresh_state("sec-default-ask");
-    assert_eq!(state.models.permission, Permission::Ask);
+    assert_eq!(state.chat.approval_mode, ApprovalMode::Ask);
 }
 
 #[test]
 fn every_approval_mode_installs_a_hook() {
     let (mut state, _dir) = fresh_state("sec-hooks");
     // A missing hook denies mutating tools, so even `Auto` installs an explicit approve-all hook.
-    state.select_permission(Permission::Auto);
+    state.set_approval_mode(ApprovalMode::Auto);
     let auto = state
         .approval_hook(MAIN_TURN_OWNER)
         .expect("a hook in auto mode");
     assert_eq!(auto(request()), ApprovalDecision::Approve);
-    state.select_permission(Permission::Refuse);
+    state.set_approval_mode(ApprovalMode::Deny);
     let deny = state
         .approval_hook(MAIN_TURN_OWNER)
         .expect("a hook in deny mode");
     assert_eq!(deny(request()), ApprovalDecision::Deny);
-    state.select_permission(Permission::Ask);
+    state.set_approval_mode(ApprovalMode::Ask);
     assert!(state.approval_hook(MAIN_TURN_OWNER).is_some());
 }
 
@@ -260,7 +260,7 @@ fn an_allow_or_deny_stays_in_the_transcript() {
 #[test]
 fn accept_edits_allows_a_plain_edit_and_still_asks_for_a_command() {
     let (mut state, _dir) = fresh_state("accept-edits");
-    state.models.permission = Permission::Edit;
+    state.models.mode = HarnessMode::AcceptEdits;
     let Some(hook) = state.approval_hook(MAIN_TURN_OWNER) else {
         panic!("a hook");
     };

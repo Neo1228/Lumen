@@ -76,13 +76,14 @@ pub use workflow::{
     WorkflowPrefs,
 };
 
-use lumen_provider::{Effort, Permission};
+use lumen_provider::{Effort, HarnessMode};
 
 use crate::PageKind;
 use lumen_integrations::keepawake::KeepAwakeMode;
 use lumen_terminal::terminal::TerminalSession;
 
 use crate::State;
+use crate::approvals::ApprovalMode;
 use crate::status::StatusMessage;
 use crate::types::{CenterTab, PickerKind};
 use lumen_i18n::Arg;
@@ -311,52 +312,19 @@ impl State {
         self.save();
     }
 
-    /// What the permission controls offer: the values to choose from, and before them the
-    /// refusing one an older release left in force.
-    #[must_use]
-    pub fn permission_choices(&self) -> Vec<Permission> {
-        Some(self.models.permission)
-            .filter(|now| !Permission::OFFERED.contains(now))
-            .into_iter()
-            .chain(Permission::OFFERED)
-            .collect()
-    }
-
-    /// Choose what agents may do without asking, from the next turn on.
-    pub fn select_permission(&mut self, permission: Permission) {
-        self.palette.picker = PickerKind::None;
-        if let Some(reason) = self.permission_lock(permission) {
+    pub fn select_mode(&mut self, mode: HarnessMode) {
+        if let Some(reason) = self.mode_lock(mode) {
             self.status = StatusMessage::error(reason);
+            self.palette.picker = PickerKind::None;
             return;
         }
-        self.models.permission = permission;
-        self.keep_run_permission();
-        self.report_permission();
-    }
-
-    fn report_permission(&mut self) {
-        let name = lumen_i18n::tr(self.models.permission.label_id());
+        self.models.mode = mode;
         self.status = StatusMessage::info(lumen_i18n::text_args(
             self.lang(),
-            "state.settings.permission",
-            &[("value", Arg::Str(&name))],
+            "state.settings.mode",
+            &[("value", Arg::Str(mode.label()))],
         ));
-    }
-
-    /// The permission a command line or a remote client names for this process. `unattended`:
-    /// nobody can answer a card, so what would ask is refused at once. A permission the policy
-    /// does not allow is taken as it is; its turns do not start. The store keeps the choice it
-    /// holds, unless [`Self::keep_run_permission`] follows.
-    pub fn set_run_permission(&mut self, permission: Permission, unattended: bool) {
-        self.models.permission = permission;
-        self.chat.unattended = unattended;
-        self.store.permission_of_run = true;
-        self.report_permission();
-    }
-
-    /// The person chose the permission in force: it is the one to store.
-    pub fn keep_run_permission(&mut self) {
-        self.store.permission_of_run = false;
+        self.palette.picker = PickerKind::None;
         self.save();
     }
 
@@ -403,6 +371,16 @@ impl State {
         self.status = StatusMessage::info(lumen_i18n::text_args(
             self.lang(),
             "state.settings.keep_awake",
+            &[("value", Arg::Str(mode.label()))],
+        ));
+        self.save();
+    }
+
+    pub fn set_approval_mode(&mut self, mode: ApprovalMode) {
+        self.chat.approval_mode = mode;
+        self.status = StatusMessage::info(lumen_i18n::text_args(
+            self.lang(),
+            "state.settings.approvals",
             &[("value", Arg::Str(mode.label()))],
         ));
         self.save();
@@ -618,21 +596,23 @@ impl State {
         }
     }
 
-    /// The next of the three values a key may reach: a person picks by name what runs commands
-    /// unasked.
-    pub(super) fn cycle_permission(&mut self) {
-        const CYCLE: [Permission; 3] = [Permission::Plan, Permission::Ask, Permission::Edit];
-        let next = CYCLE
+    pub(super) fn cycle_mode(&mut self) {
+        // The next mode in the cycle that the administrator allows.
+        let at = HarnessMode::ALL
             .iter()
-            .position(|value| *value == self.models.permission)
-            .map_or(0, |at| at + 1);
-        if let Some(value) = (0..CYCLE.len())
-            .filter_map(|step| CYCLE.get((next + step) % CYCLE.len()))
-            .find(|value| self.permission_lock(**value).is_none())
+            .position(|mode| *mode == self.models.mode)
+            .unwrap_or(0);
+        if let Some(next) = (1..HarnessMode::ALL.len())
+            .filter_map(|step| HarnessMode::ALL.get((at + step) % HarnessMode::ALL.len()))
+            .find(|mode| self.mode_lock(**mode).is_none())
         {
-            self.models.permission = *value;
+            self.models.mode = *next;
         }
-        self.report_permission();
+        self.status = StatusMessage::info(lumen_i18n::text_args(
+            self.lang(),
+            "state.settings.mode",
+            &[("value", Arg::Str(self.models.mode.label()))],
+        ));
         self.palette.picker = PickerKind::None;
         self.save();
     }

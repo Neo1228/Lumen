@@ -12,7 +12,7 @@
 | `lumen_workspace_open`, `lumen_open_file` | open | Open a folder or a file inside the workspace |
 | `lumen_sessions_list`, `lumen_session_read` | read | List sessions and read the newest messages of one |
 | `lumen_agent_runs` | read | Runs in flight and queued prompts |
-| `lumen_agent_prompt` | prompt | Queue a prompt; the run uses Lumen's own permission |
+| `lumen_agent_prompt` | prompt | Queue a prompt; the run uses Lumen's own approval policy |
 | `lumen_approvals_list` | read | Pending tool requests |
 | `lumen_approval_resolve` | approve | Approve or deny one request (destructive hint set) |
 | `lumen_notes_list`, `lumen_notes_add` | read, notes | Read and append workspace notes |

@@ -122,13 +122,6 @@ fn scripted(request: &lumen_provider::ChatRequest, emit: &mut dyn FnMut(ChatEven
         emit(done());
         return;
     }
-    if prompt.contains("leave a mark") {
-        let ran = decide(ApprovalRequest::tool("run_command", "touch ran")).is_approved();
-        let mark = if ran { "ran" } else { "refused" };
-        std::fs::write(request.cwd.join(mark), request.mode.as_str()).expect("a mark");
-        emit(done());
-        return;
-    }
     emit(ChatEvent::Delta("Looking. ".to_owned()));
     let decision = decide(ApprovalRequest::tool("run_command", "cargo test"));
     let text = if decision.is_approved() {
@@ -141,8 +134,7 @@ fn scripted(request: &lumen_provider::ChatRequest, emit: &mut dyn FnMut(ChatEven
 }
 
 fn headless(workspace: &Path, data_dir: &Path) -> State {
-    let mut state =
-        State::headless_with_data_dir(data_dir.to_path_buf(), lumen_state::HeadlessRun::STORED);
+    let mut state = State::headless_with_data_dir(data_dir.to_path_buf());
     state.set_external_polling(false);
     state.set_session_only_writer(true);
     state.set_headless_workspace(workspace.to_path_buf());
@@ -599,109 +591,4 @@ fn malformed_lines_get_an_error_reply_and_end_of_input_stops() {
     assert_eq!(replies[0]["id"], Value::Null);
     assert_eq!(replies[1]["ok"], true);
     assert_eq!(replies[1]["id"], 9);
-}
-
-/// A store that allows everything, as the earlier release or this one wrote it.
-fn allow_all(data_dir: &Path, keys: &Value) {
-    let text = include_str!("../../../../lumen-state/src/tests/golden/store_v4_two_settings.json");
-    let mut store: Value = serde_json::from_str(text).expect("json");
-    let object = store.as_object_mut().expect("an object");
-    object.remove("mode");
-    object.remove("approval");
-    object.extend(keys.as_object().expect("keys").clone());
-    std::fs::write(data_dir.join("sessions.json"), store.to_string()).expect("store");
-}
-
-/// The mark the scripted model leaves, and the mode it ran in.
-fn mark(workspace: &Path) -> (&'static str, String) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        for name in ["ran", "refused"] {
-            if let Ok(mode) = std::fs::read_to_string(workspace.join(name))
-                && !mode.is_empty()
-            {
-                return (name, mode);
-            }
-        }
-        assert!(Instant::now() < deadline, "the agent never got to its call");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
-/// Nobody has said that they can answer: an agent started first thing runs nothing, whatever
-/// this machine stores.
-#[test]
-fn a_spawn_as_the_first_request_runs_nothing_unasked() {
-    for keys in [
-        json!({"mode": "build", "approval": "auto"}),
-        json!({"mode": "accept-edits", "approval": "ask"}),
-        json!({"mode": "full", "approval": "ask"}),
-        json!({"permission": "auto"}),
-        json!({"permission": "full"}),
-    ] {
-        let (_dir, workspace, data_dir) = setup("spawn-first");
-        allow_all(&data_dir, &keys);
-        let mut pair = pair(&workspace, &data_dir);
-        let reply = pair
-            .link
-            .call("prompt", json!({"text": "/spawn worker leave a mark"}))
-            .expect("the command");
-        let (what, mode) = mark(&workspace);
-        assert_eq!(what, "refused", "{keys}: {reply}");
-        assert_ne!(mode, "full", "{keys}");
-        pair.finish();
-    }
-}
-
-/// `/permission` holds for the turns after it, and nothing in the session goes past the value
-/// this machine stores.
-#[test]
-fn a_remote_choice_holds_for_the_next_turn_and_only_narrows() {
-    let (_dir, workspace, data_dir) = setup("remote-choice");
-    allow_all(&data_dir, &json!({"permission": "full"}));
-    let mut pair = pair(&workspace, &data_dir);
-    let turn = |link: &mut RemoteLink, params: Value| {
-        for name in ["ran", "refused"] {
-            let _ = std::fs::remove_file(workspace.join(name));
-        }
-        let (end, _, _) = drive(link, "prompt", params, ApprovalDecision::Deny);
-        assert_eq!(end, TurnEnd::Done);
-        mark(&workspace).1
-    };
-    let plain = || prompt("leave a mark");
-    assert_eq!(turn(&mut pair.link, plain()), "full", "as stored");
-    let named = |mode: &str| {
-        let mut params = plain();
-        params["mode"] = mode.into();
-        params
-    };
-    assert_eq!(turn(&mut pair.link, named("plan")), "plan", "one turn");
-    let choose = |link: &mut RemoteLink, line: &str| link.call("prompt", json!({"text": line}));
-    choose(&mut pair.link, "/permission plan").expect("stricter");
-    assert_eq!(turn(&mut pair.link, plain()), "plan", "the choice holds");
-    assert_eq!(turn(&mut pair.link, named("full")), "plan", "no way around");
-    choose(&mut pair.link, "/permission full").expect_err("looser than now");
-    choose(&mut pair.link, "/permission ask").expect("still within the stored value");
-    assert_eq!(turn(&mut pair.link, named("full")), "build");
-    pair.finish();
-    // The session's choice is its own: the machine keeps what it stored.
-    let next = State::headless_with_data_dir(data_dir, lumen_state::HeadlessRun::STORED);
-    assert_eq!(next.permission(), Permission::Full);
-}
-
-#[test]
-fn a_host_that_stores_plan_is_not_left_from_afar() {
-    let (_dir, workspace, data_dir) = setup("remote-plan");
-    allow_all(&data_dir, &json!({"mode": "plan", "approval": "ask"}));
-    let mut pair = pair(&workspace, &data_dir);
-    for line in ["/permission ask", "/approvals auto", "/permission auto"] {
-        let refused = pair.link.call("prompt", json!({"text": line}));
-        assert!(refused.is_err(), "{line}: {refused:?}");
-    }
-    let mut params = prompt("leave a mark");
-    params["mode"] = "full".into();
-    let (end, _, _) = drive(&mut pair.link, "prompt", params, ApprovalDecision::Deny);
-    assert_eq!(end, TurnEnd::Done);
-    assert_eq!(mark(&workspace), ("refused", "plan".to_owned()));
-    pair.finish();
 }

@@ -1,23 +1,22 @@
-//! Provider, model, effort and permission, and what the providers report.
+//! Provider, model, effort and mode, and what the providers report.
 
 use std::sync::Arc;
 
 use lumen_provider::Effort;
+use lumen_provider::HarnessMode;
 use lumen_provider::ProviderRegistry;
-use lumen_provider::{HarnessMode, Permission};
 
 use crate::agent_options;
 use crate::model_catalog;
 use crate::provider_headers;
 
-/// Provider, model, effort and permission, and what the providers report.
+/// Provider, model, effort and mode, and what the providers report.
 pub(crate) struct ModelChoice {
     pub(crate) providers: Arc<ProviderRegistry>,
     pub(crate) provider: String,
     pub(crate) model: String,
     pub(crate) effort: Effort,
-    /// What agents may do without asking.
-    pub(crate) permission: Permission,
+    pub(crate) mode: HarnessMode,
     pub(crate) model_catalog: model_catalog::ModelCatalogState,
     pub(crate) agent_options: agent_options::AgentOptionsState,
     /// The login shell's answer this window last read keys and logins after
@@ -38,7 +37,7 @@ impl ModelChoice {
             provider: String::new(),
             model: String::new(),
             effort: Effort::High,
-            permission: Permission::default(),
+            mode: HarnessMode::Build,
             model_catalog: model_catalog::ModelCatalogState::default(),
             agent_options: agent_options::AgentOptionsState::default(),
             login_env_seen,
@@ -46,11 +45,6 @@ impl ModelChoice {
             chat_only_picked: false,
             provider_headers: provider_headers::ProviderHeadersState::default(),
         }
-    }
-
-    /// The mode a turn started now runs in.
-    pub(crate) const fn mode(&self) -> HarnessMode {
-        self.permission.mode()
     }
 
     /// True once per answer of the login shell (`login_env::generation`), recording it.

@@ -501,8 +501,7 @@ mod tests {
     fn the_screen_streams_takes_input_and_stops_with_the_page() {
         let dir = TestDir::new("state-emulator-screen");
         let phone = Arc::new(Phone::default());
-        let mut state =
-            State::headless_with_data_dir(dir.to_path_buf(), crate::HeadlessRun::STORED);
+        let mut state = State::headless_with_data_dir(dir.to_path_buf());
         state.preview.emulator_screen.service = Some(Arc::new(Emulators::for_tests(
             Arc::clone(&phone) as Arc<dyn Runner>,
             &dir,

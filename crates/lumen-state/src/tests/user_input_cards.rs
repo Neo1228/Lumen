@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use lumen_provider::{ApprovalDecision, ApprovalKind, ApprovalRequest, SecretAsk, SecretSlot};
 
 use super::*;
-use crate::approvals::MAIN_TURN_OWNER;
+use crate::approvals::{ApprovalMode, MAIN_TURN_OWNER};
 
 const CANARY: &str = "canary-Zx9Qw7Lm2Pd4Rt6Yh1Kb8";
 
@@ -77,7 +77,7 @@ fn a_secret_card_is_approved_only_with_its_value_and_keeps_it_nowhere() {
     let dir = lumen_common::testutil::TestDir::with_prefix("lumen-secret-card", "value");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     // Even with approvals on auto, the person is asked.
-    state.models.permission = crate::Permission::Auto;
+    state.chat.approval_mode = ApprovalMode::Auto;
     let slot = SecretSlot::default();
     let asked = raise(&state, secret_kind(&slot), "request_secret TOKEN");
     let id = wait_pending(&state);

@@ -39,14 +39,15 @@ pub use crate::agents::RunState;
 pub use crate::app_menu::{AppMenuAction, AppMenuId, AppMenuItem, AppMenuState};
 pub use crate::approval_reply::{APPROVAL_REPLY_KEY, QUESTION_TYPED_PREFIX};
 pub use crate::approval_summary::{ApprovalSummary, Undo};
-pub use crate::approvals::{ApprovalMode, Permission};
+pub use crate::approvals::ApprovalMode;
 pub use crate::artifacts::{ARTIFACTS_SHOWN, Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use crate::attachments::COMPOSER_CHIPS_H;
 pub use crate::bots_ui::{AgentChoice, BotChatRow, BotPage, BotPrefs, BotRow, TemplatesUi};
 pub use crate::browser::suggest::{AddressSuggestion, MAX_SUGGESTIONS, suggest};
 pub use crate::errors::{ErrorAction, split_error_detail};
 pub use crate::goal_check::GoalStatus;
-pub use crate::headless_run::{HeadlessRun, RunRights};
+pub use crate::headless_run::HeadlessRun;
+pub use crate::permission_row::PermissionRow;
 pub use crate::plugin_catalog::{
     Gallery as PluginGallery, GalleryAction, GalleryRow, GallerySource,
 };

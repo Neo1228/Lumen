@@ -2,9 +2,9 @@
 
 use super::rule_support::{WINDOW, fresh_state, render_in, scene_sized};
 use super::*;
+use crate::state::PermissionRow;
 use lumen_framework::Runtime;
 use lumen_i18n::Language;
-use lumen_provider::Permission;
 
 fn scene(name: &str) -> Runtime<State> {
     let dir = temp_dir(name);
@@ -355,7 +355,7 @@ centred_label_shards!(
 fn every_permission_has_a_glyph_of_its_own() {
     let glyph = crate::view::composer_chrome::permission_glyph;
     let check = crate::icons::svg(crate::icons::AppIcon::Check);
-    let modes = Permission::OFFERED;
+    let modes = PermissionRow::NAMED;
     for (index, &mode) in modes.iter().enumerate() {
         assert_ne!(glyph(mode), check, "a check mark means selected");
         for &other in &modes[index + 1..] {

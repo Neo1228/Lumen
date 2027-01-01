@@ -5,7 +5,7 @@ use crate::State;
 #[test]
 fn a_missing_launcher_is_said_with_the_remedy_for_its_cause() {
     let dir = lumen_common::testutil::TestDir::with_prefix("lumen-state", "launcher");
-    let mut state = State::headless_with_data_dir(dir.join("data"), crate::HeadlessRun::STORED);
+    let mut state = State::headless_with_data_dir(dir.join("data"));
     for (cause, refused, remedy) in [
         (LauncherCause::Changed, true, "Restart Lumen"),
         (LauncherCause::Locked, true, "End that process"),

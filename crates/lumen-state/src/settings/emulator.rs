@@ -215,8 +215,7 @@ mod tests {
     #[test]
     fn disabled_emulator_probes_nothing_and_reads_off() {
         let dir = TestDir::new("state-emulator-off");
-        let mut state =
-            State::headless_with_data_dir(dir.to_path_buf(), crate::HeadlessRun::STORED);
+        let mut state = State::headless_with_data_dir(dir.to_path_buf());
         state.set_mobile_emulator_enabled(false);
         assert_eq!(state.emulator_status(), EmulatorStatus::Disabled);
         state.emulator_refresh();
@@ -231,8 +230,7 @@ mod tests {
     fn settings_reach_the_cli_through_the_data_dir() {
         use lumen_platform::emulator::{EmulatorSettings, OpeningMode};
         let dir = TestDir::new("state-emulator-sync");
-        let mut state =
-            State::headless_with_data_dir(dir.to_path_buf(), crate::HeadlessRun::STORED);
+        let mut state = State::headless_with_data_dir(dir.to_path_buf());
         state.set_mobile_emulator_enabled(false);
         assert!(!EmulatorSettings::load(&dir).enabled);
         state.set_mobile_emulator_enabled(true);

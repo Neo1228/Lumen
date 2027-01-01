@@ -303,7 +303,7 @@ impl State {
         let mode = if role.read_only() {
             HarnessMode::Plan
         } else {
-            self.models.mode()
+            self.models.mode
         };
         let cwd = self.ws.cwd.clone();
         let chat = self.active_session_id();

@@ -4,8 +4,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use lumen_provider::ApprovalHook;
 use lumen_provider::approval_rules::wrap_noting;
-use lumen_provider::{ApprovalHook, Permission};
 
 impl crate::State {
     /// `approval` with the saved rules of `cwd` in front, for a built-in agent that asks.
@@ -24,10 +24,7 @@ impl crate::State {
                 ask(request)
             })
         });
-        if matches!(
-            self.models.permission,
-            Permission::Auto | Permission::Refuse | Permission::Block
-        ) || self.chat.unattended
+        if self.chat.approval_mode != crate::approvals::ApprovalMode::Ask
             || lumen_provider::provider_traits(provider).external_agent
         {
             return approval;

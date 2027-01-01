@@ -337,7 +337,8 @@ mod tests {
     #[test]
     fn accept_edits_asks_about_a_cut_diff_whose_rest_cannot_be_screened() {
         let (_dir, mut state) = state("screen");
-        state.models.permission = crate::Permission::Edit;
+        state.models.mode = lumen_provider::HarnessMode::AcceptEdits;
+        state.chat.approval_mode = crate::approvals::ApprovalMode::Ask;
         let hook = state.approval_hook(MAIN_TURN_OWNER).expect("hook");
         let gate = Arc::clone(&state.chat.approval.gate);
         gate.limit.set(Duration::from_secs(20)).expect("limit");
@@ -515,7 +516,8 @@ mod tests {
     #[test]
     fn accept_edits_asks_about_a_file_it_cannot_screen() {
         let (_dir, mut state) = state("unseen-screen");
-        state.models.permission = crate::Permission::Edit;
+        state.models.mode = lumen_provider::HarnessMode::AcceptEdits;
+        state.chat.approval_mode = crate::approvals::ApprovalMode::Ask;
         let hook = state.approval_hook(MAIN_TURN_OWNER).expect("hook");
         let gate = Arc::clone(&state.chat.approval.gate);
         gate.limit.set(Duration::from_secs(20)).expect("limit");

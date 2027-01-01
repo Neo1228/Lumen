@@ -6,13 +6,13 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use lumen_provider::{
-    ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalPreview, ApprovalRequest, HarnessMode,
+    ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalPreview, ApprovalRequest,
 };
 
 use crate::State;
 use crate::status::StatusMessage;
+pub use lumen_provider::ApprovalMode;
 use lumen_provider::approval_risk::{ApprovalRisk, classify_request, classify_request_in};
-pub use lumen_provider::{ApprovalMode, Permission};
 
 mod companion;
 mod decide;
@@ -26,10 +26,10 @@ pub(crate) use gate::{ApprovalGate, MAIN_TURN_OWNER, Owner};
 pub(crate) use ui::ApprovalState;
 
 impl State {
-    /// What agents may do without asking.
+    /// What happens to a tool call that needs permission.
     #[must_use]
-    pub const fn permission(&self) -> Permission {
-        self.models.permission
+    pub const fn approval_policy(&self) -> ApprovalMode {
+        self.chat.approval_mode
     }
 }
 
@@ -211,7 +211,7 @@ mod audit_tests {
     #[test]
     fn approvals_given_without_asking_are_kept_with_their_reason() {
         let (mut state, _data) = state_with_reply("auto");
-        state.models.permission = Permission::Auto;
+        state.chat.approval_mode = ApprovalMode::Auto;
         let hook = state.approval_hook(state.turn_owner()).expect("hook");
         assert_eq!(
             hook(ApprovalRequest::tool("run_command", "cargo test")),
@@ -225,12 +225,12 @@ mod audit_tests {
     #[test]
     fn only_the_ask_hook_answers_a_contained_command_itself() {
         let (mut state, _data) = state_with_reply("contained");
-        for (permission, approved) in [(Permission::Ask, true), (Permission::Refuse, false)] {
-            state.models.permission = permission;
+        for (mode, approved) in [(ApprovalMode::Ask, true), (ApprovalMode::Deny, false)] {
+            state.chat.approval_mode = mode;
             let hook = state.approval_hook(state.turn_owner()).expect("hook");
             let mut request = ApprovalRequest::tool("run_command", "run_command ls");
             request.context.contained = true;
-            assert_eq!(hook(request).is_approved(), approved, "{permission:?}");
+            assert_eq!(hook(request).is_approved(), approved, "{mode:?}");
         }
         assert!(state.pending_approvals().is_empty());
         assert!(state.record_auto_approvals());

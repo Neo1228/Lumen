@@ -20,12 +20,12 @@ fn goal_rides_on_the_system_prompt_until_it_is_exited() {
     let (mut state, _dir) = fresh_state("goal");
     state.handle_command("/goal Ship the retry fix");
     assert_eq!(state.goal(), Some("Ship the retry fix"));
-    let prompt = base_system_prompt(&state.ws.cwd, state.models.mode(), state.goal());
+    let prompt = base_system_prompt(&state.ws.cwd, state.models.mode, state.goal());
     assert!(prompt.contains("Standing goal"));
     assert!(prompt.contains("Ship the retry fix"));
     state.exit_goal_mode();
     assert_eq!(state.goal(), None);
-    let prompt = base_system_prompt(&state.ws.cwd, state.models.mode(), state.goal());
+    let prompt = base_system_prompt(&state.ws.cwd, state.models.mode, state.goal());
     assert!(!prompt.contains("Standing goal"));
     state.handle_command("/goal clear");
     assert_eq!(state.goal(), None);

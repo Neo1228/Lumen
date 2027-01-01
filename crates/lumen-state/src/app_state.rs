@@ -191,7 +191,7 @@ impl State {
     }
 
     /// The window's state without its services, for tests. A process that is not the desktop app
-    /// says what its agents may do: [`State::headless_with_data_dir`].
+    /// opens [`State::headless`].
     #[cfg(any(test, feature = "test-support"))]
     pub fn new_with_data_dir(data_dir: PathBuf) -> Self {
         Self::open(data_dir, false, false, None)
@@ -203,17 +203,23 @@ impl State {
     /// the desktop panels (workspace footer, notes, pet). Those jobs would otherwise delay the
     /// first prompt.
     ///
-    /// `run` is not optional: whoever opens a state says what its agents may do.
-    pub fn headless_with_data_dir(data_dir: PathBuf, run: HeadlessRun<'_>) -> Self {
+    /// `run` is not optional: whoever opens a state says whether it starts agents.
+    pub fn headless(data_dir: PathBuf, run: HeadlessRun) -> Self {
         let mut state = Self::open(data_dir, true, false, None);
-        match run {
-            HeadlessRun::NoAgent => state.chat.starts_agents = false,
-            HeadlessRun::Agents(rights) => {
-                let rights = rights(state.models.permission);
-                state.set_run_permission(rights.permission, rights.unattended);
-            }
-        }
+        state.chat.starts_agents = run == HeadlessRun::Agents;
         state
+    }
+
+    /// [`State::headless`] for tests, with agents.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn headless_with_data_dir(data_dir: PathBuf) -> Self {
+        Self::headless(data_dir, HeadlessRun::Agents)
+    }
+
+    /// Nobody can answer a card for now: what the `deny` policy still leaves to a person, a
+    /// question or a plan review, is refused at once instead of after minutes.
+    pub fn set_unattended(&mut self, unattended: bool) {
+        self.chat.unattended = unattended;
     }
 
     fn open(
@@ -232,8 +238,8 @@ impl State {
         state.host.headless = headless;
         // No store, readable or not: this data folder was never used.
         let used = state.store.path.exists() || state.store.log_path.exists();
+        state.host.new_install = !used || state.new_install_marker().exists();
         if !state.load() {
-            state.host.new_install |= !used;
             state.seed_first_run(seed_data);
         }
         lumen_platform::logging::startup_mark("state_loaded");

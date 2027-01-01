@@ -293,7 +293,7 @@ fn a_provider_that_ignores_the_cancel_is_given_up_on_after_the_grace_period() {
 #[test]
 fn a_pending_approval_parks_the_turn_and_answering_it_resumes() {
     let (mut state, _dir, _tx) = streaming_state("tt-approval");
-    state.select_permission(Permission::Ask);
+    state.set_approval_mode(ApprovalMode::Ask);
     let gate = Arc::clone(&state.chat.approval.gate);
     let owner = state.turn_owner();
     let waiter = std::thread::spawn(move || {

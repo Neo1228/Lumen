@@ -15,13 +15,14 @@ use lumen_editor::diagnostics::Diagnostic;
 use lumen_editor::editor::EditorState;
 use lumen_editor::editor_tools::LspDiagnostic;
 use lumen_integrations::keepawake::KeepAwakeMode;
-use lumen_provider::{Effort, Permission};
+use lumen_provider::{Effort, HarnessMode};
 use lumen_workspace::automations::AutomationStore;
 use lumen_workspace::plugins::Plugin;
 use lumen_workspace::projects::ProjectStore;
 
 use crate::State;
 use crate::agents::AgentRun;
+use crate::approvals::ApprovalMode;
 use crate::drag::TabDrag;
 use crate::model::Session;
 use crate::palette_sources::JumpFilter;
@@ -72,13 +73,14 @@ pub struct SettingsView<'a> {
     pub vim_mode: bool,
     pub format_on_save: bool,
     pub remote_schemas: bool,
-    pub permission: Permission,
+    pub approval_mode: ApprovalMode,
     pub notifications: bool,
     pub keepawake_mode: KeepAwakeMode,
     pub sample_data: bool,
     pub provider: &'a str,
     pub model: &'a str,
     pub effort: Effort,
+    pub mode: HarnessMode,
     pub pet_enabled: bool,
 }
 
@@ -245,13 +247,14 @@ impl State {
             vim_mode: self.code.vim_mode,
             format_on_save: self.code.format_on_save,
             remote_schemas: self.code.remote_schemas,
-            permission: self.models.permission,
+            approval_mode: self.chat.approval_mode,
             notifications: self.attention.notifications,
             keepawake_mode: self.attention.keepawake_mode,
             sample_data: self.host.sample_data,
             provider: &self.models.provider,
             model: &self.models.model,
             effort: self.models.effort,
+            mode: self.models.mode,
             pet_enabled: self.pet_enabled(),
         }
     }

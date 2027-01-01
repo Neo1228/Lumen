@@ -384,7 +384,7 @@ mod tests {
 
     fn state(name: &str) -> (lumen_common::testutil::TestDir, State) {
         let root = lumen_common::testutil::TestDir::with_prefix("lumen-transfer", name);
-        let state = State::headless_with_data_dir(root.join("data"), crate::HeadlessRun::STORED);
+        let state = State::headless_with_data_dir(root.join("data"));
         (root, state)
     }
 

@@ -28,12 +28,10 @@ mod tests {
     #[test]
     fn the_sentences_of_the_permissions_fit_the_step() {
         for language in lumen_i18n::Language::ALL {
-            let used: f32 = [Permission::Ask, Permission::Plan, Permission::Edit]
+            lumen_i18n::set_current(language);
+            let used: f32 = [PermissionRow::ASK, PermissionRow::PLAN, PermissionRow::EDIT]
                 .iter()
-                .map(|value| {
-                    let text = lumen_i18n::text(language, value.desc_id());
-                    44.0 + choice_words(&text, 532.0).1
-                })
+                .map(|row| 44.0 + choice_words(&row.sentence(), 532.0).1)
                 .sum();
             let used = used + 2.0 * SPACE_SM;
             assert!(used <= BODY_STEP_H, "{}: {used}", language.code());

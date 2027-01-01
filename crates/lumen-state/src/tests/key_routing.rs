@@ -173,10 +173,10 @@ const CASES: &[Case] = &[
         name: "chat: Tab reaches on_key only when a layer asks for it, then cycles the mode",
         run: |state| {
             assert!(!state.wants_raw_tab(), "plain chat: Tab is focus traversal");
-            let before = state.models.permission;
+            let before = state.models.mode;
             state.handle_key(KeyInput::Tab);
             assert_ne!(
-                state.models.permission, before,
+                state.models.mode, before,
                 "a delivered Tab cycles the harness mode"
             );
         },

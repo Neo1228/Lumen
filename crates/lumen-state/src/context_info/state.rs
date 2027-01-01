@@ -366,7 +366,7 @@ impl State {
             && key.model == self.models.model
             && key.draft_len == self.composer.draft.len()
             && key.cwd == self.ws.cwd
-            && key.mode == self.models.mode()
+            && key.mode == self.models.mode
     }
 
     /// Tick hook: poll background count/download jobs and drop the summary cache when one landed.
@@ -409,7 +409,7 @@ impl State {
         let window_tokens = info.context_window;
         let reserve = output_reserve(window_tokens);
         let budget = input_budget(window_tokens);
-        let base = base_system_prompt(&self.ws.cwd, self.models.mode(), self.goal());
+        let base = base_system_prompt(&self.ws.cwd, self.models.mode, self.goal());
         let memory = self.memory_files();
         let breakdown = self.token_breakdown(session, &base, &memory);
         let system_tokens = breakdown.system;
@@ -499,7 +499,7 @@ impl State {
                 model: self.models.model.clone(),
                 draft_len: self.composer.draft.len(),
                 cwd: self.ws.cwd.clone(),
-                mode: self.models.mode(),
+                mode: self.models.mode,
             },
             summary: summary.clone(),
         });

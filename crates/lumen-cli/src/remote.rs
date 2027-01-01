@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use lumen_provider::ApprovalDecision;
 
-mod permission;
 mod sanitize;
 mod stdio;
 use lumen_companion::companion::is_loopback;
@@ -19,7 +18,7 @@ use lumen_core::session::RoleKind;
 use lumen_remote::{
     RemoteChannel, RemoteConfig, ensure_host_key, ensure_password_file, load_authorized_keys,
 };
-use lumen_state::{Permission, State};
+use lumen_state::State;
 use sanitize::{plain, plain_line};
 
 /// Loopback host the SSH REPL listens on unless `--bind` says otherwise.
@@ -274,7 +273,6 @@ const REMOTE_COMMANDS: &[&str] = &[
     "/spawn",
     "/agents",
     "/approvals",
-    "/permission",
     "/keepawake",
 ];
 
@@ -292,12 +290,18 @@ enum Route {
 /// Decide what `trimmed` is. The composer behind `State::submit` runs `!shell` lines and
 /// every slash command (`/run`, `/rm`, `/cd`, ...), so anything outside [`REMOTE_COMMANDS`]
 /// that looks like a command is refused here rather than forwarded.
-/// `stored` is the permission of this machine, `current` the one in force in this session.
-fn route(trimmed: &str, stored: Permission, current: Permission) -> Route {
+fn route(trimmed: &str) -> Route {
     if lumen_core::text::is_slash_command(trimmed) {
-        let word = trimmed.split_whitespace().next().unwrap_or("");
-        if permission::widens(trimmed, stored, current) {
-            return Route::Refused(permission::LOOSER);
+        let mut words = trimmed.split_whitespace();
+        let word = words.next().unwrap_or("");
+        if word == "/approvals"
+            && words.next().is_some_and(|mode| {
+                matches!(mode.to_ascii_lowercase().as_str(), "auto" | "on" | "allow")
+            })
+        {
+            return Route::Refused(
+                "turning approvals off from a remote session is not allowed; change it on the desktop",
+            );
         }
         if REMOTE_COMMANDS.contains(&word) {
             return Route::Command;
@@ -420,8 +424,6 @@ struct Repl {
     line: String,
     skip_lf: bool,
     session_id: String,
-    /// What this machine allows: nothing typed here goes beyond it.
-    stored: Permission,
     /// Bytes of each message of the active session already sent to the client.
     printed_lens: Vec<usize>,
     was_busy: bool,
@@ -436,7 +438,7 @@ struct Repl {
 
 impl Repl {
     fn new(channel: RemoteChannel, data_dir: PathBuf, workspace: &Path) -> Self {
-        let mut state = State::headless_with_data_dir(data_dir, lumen_state::HeadlessRun::STORED);
+        let mut state = State::headless(data_dir, lumen_state::HeadlessRun::Agents);
         // Each SSH connection owns its sessions only: it must not consume the desktop's CLI
         // queue or automations, and must not overwrite desktop settings when it saves.
         state.set_external_polling(false);
@@ -459,9 +461,7 @@ impl Repl {
             .map(|session| session.messages.iter().map(|msg| msg.text.len()).collect())
             .unwrap_or_default();
         let was_busy = state.is_active();
-        let stored = state.permission();
         Self {
-            stored,
             state,
             channel,
             line: String::new(),
@@ -715,7 +715,7 @@ impl Repl {
             }
             "/help" => {
                 self.send(
-                    "Remote commands:\r\n  /new · /sessions · /open <path> · /diff [staged] · /git status|stage|commit|push|pr\r\n  /spawn <role> <prompt> · /agents · /permission plan|ask · /keepawake off|busy|always\r\n  /approve · /deny · /stop · /quit\r\n  Anything else is sent to the Lumen agent in the active session.\r\n",
+                    "Remote commands:\r\n  /new · /sessions · /open <path> · /diff [staged] · /git status|stage|commit|push|pr\r\n  /spawn <role> <prompt> · /agents · /approvals auto|ask|deny · /keepawake off|busy|always\r\n  /approve · /deny · /stop · /quit\r\n  Anything else is sent to the Lumen agent in the active session.\r\n",
                 );
                 return true;
             }
@@ -725,7 +725,7 @@ impl Repl {
             }
             _ => {}
         }
-        match route(trimmed, self.stored, self.state.permission()) {
+        match route(trimmed) {
             Route::Command => {
                 self.state.handle_command(trimmed);
                 self.settle();

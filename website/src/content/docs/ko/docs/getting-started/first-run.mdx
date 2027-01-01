@@ -3,7 +3,7 @@ title: 첫 실행과 온보딩
 description: 첫 실행 설정, 모델 제공자 연결, 워크스페이스 선택, 권한, 첫 프롬프트
 editUrl: https://github.com/Neo1228/Lumen/edit/main/website/src/content/docs/ko/docs/getting-started/first-run.mdx
 translationOf: docs/getting-started/first-run.md
-sourceSha256: 4ace1a23d5d9
+sourceSha256: ac9a56a0d6d5
 sidebar:
   order: 2
 ---
@@ -70,9 +70,9 @@ export LUMEN_PROVIDER_CONFIG="$HOME/.config/lumen/provider.json"
 | **묻지 않고 실행** (`auto`) | 편집과 명령을 묻지 않고 실행합니다. 규칙, 비밀 값, 샌드박스 벗어나기는 계속 묻습니다 |
 | **전체 권한** (`full`) | 프로젝트 밖까지 편집과 명령을 묻지 않고 실행합니다. 규칙, 비밀 값, 샌드박스 벗어나기는 계속 묻고, 이런 모드가 없는 ACP 에이전트도 묻습니다 |
 
-메시지 입력창 옆의 권한 버튼, `/permission <plan|ask|edit|auto|full>`, **설정 → 에이전트 → 권한**에서 바꿉니다. `Tab`은 앞의 세 값만 차례로 바꿉니다.
+메시지 입력창 옆의 권한 버튼, `/permission <plan|ask|edit|auto|full>`, **설정 → 에이전트 → 권한**에서 바꿉니다.
 
-이전 버전의 모드와 승인 정책은 두 설정이 함께 허용하던 범위를 넘지 않는 값 하나로 바뀝니다. `/mode`와 `/approvals <auto|ask|deny>`도 계속 쓸 수 있습니다.
+권한 버튼 뒤에는 모드와 승인 정책이라는 두 설정이 있고, 각 값은 두 설정의 조합 하나입니다. 순서대로 Plan, Build, Accept edits, Build와 `auto`, Full입니다. `/mode <plan|build|full>`과 `/approvals <auto|ask|deny>`는 한쪽만 바꾸고 다른 쪽은 그대로 둡니다. `Tab`은 모드를 차례로 바꿉니다. Plan과 `deny`처럼 이름이 없는 조합은 **사용자 지정**으로 두 설정을 함께 보여 주며, 다른 값을 고를 때까지 그대로 유지합니다.
 
 ## 워크스페이스 고르기
 

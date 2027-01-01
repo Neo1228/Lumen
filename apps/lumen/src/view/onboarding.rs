@@ -1,7 +1,7 @@
 //! First-run onboarding card and the local crash report dialog.
 
 use crate::icons::AppIcon;
-use crate::state::{Connection, ConnectionStatus, FieldBox, OnboardingStep, Permission};
+use crate::state::{Connection, ConnectionStatus, FieldBox, OnboardingStep, PermissionRow};
 use crate::theme_tokens::fg_u8;
 use crate::view::dialog_scroll::{DIALOG_MARGIN, Fitted, fit_panel};
 use crate::view::field::{FieldLook, single_line_body};
@@ -517,13 +517,13 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
         OnboardingStep::Approval => {
             // What runs commands unasked is not offered before the first turn; Settings has it.
             let choices = [
-                (Permission::Ask, "onboarding.approval.ask"),
-                (Permission::Plan, "onboarding.approval.plan"),
-                (Permission::Edit, "onboarding.approval.edit"),
+                (PermissionRow::ASK, "onboarding.approval.ask"),
+                (PermissionRow::PLAN, "onboarding.approval.plan"),
+                (PermissionRow::EDIT, "onboarding.approval.edit"),
             ];
             for (value, key) in choices {
-                let label = tr(value.label_id());
-                let (desc, extra_h) = choice::choice_words(&tr(value.desc_id()), width);
+                let label = value.label();
+                let (desc, extra_h) = choice::choice_words(&value.sentence(), width);
                 let selected = state.permission() == value;
                 let hovered = state.input().hovered == Some(key);
                 let fill = if selected {
@@ -587,7 +587,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                             )
                                         }),
                                 ),
-                            move |s: &mut State| s.select_permission(value),
+                            move |s: &mut State| s.choose_permission(value),
                         ),
                 );
             }

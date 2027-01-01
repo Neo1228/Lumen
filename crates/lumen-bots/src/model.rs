@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 
-use lumen_provider::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -25,33 +24,22 @@ pub enum BotMode {
     /// Read and plan only. The default: a chat message alone never edits files or runs commands.
     #[default]
     Plan,
-    /// Edits and commands wait for the owner's yes in the same chat (no answer denies).
-    #[serde(alias = "build")]
-    Ask,
+    /// Edit files; risky commands wait for the owner's yes in the same chat (no answer denies).
+    Build,
     /// Run everything without asking.
     Full,
 }
 
 impl BotMode {
     /// Every mode, least to most permissive.
-    pub const ALL: [Self; 3] = [Self::Plan, Self::Ask, Self::Full];
-
-    /// The permission this is, among the ones a chat can have.
-    #[must_use]
-    pub const fn permission(self) -> Permission {
-        match self {
-            Self::Plan => Permission::Plan,
-            Self::Ask => Permission::Ask,
-            Self::Full => Permission::Full,
-        }
-    }
+    pub const ALL: [Self; 3] = [Self::Plan, Self::Build, Self::Full];
 
     /// The mode's stored and spoken name.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
             Self::Plan => "plan",
-            Self::Ask => "ask",
+            Self::Build => "build",
             Self::Full => "full",
         }
     }

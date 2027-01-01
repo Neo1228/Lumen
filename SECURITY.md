@@ -47,7 +47,7 @@ Out of scope:
 The full model is in [docs/architecture/security.md](docs/architecture/security.md).
 
 - **Default deny:** unknown tools, out-of-scope paths, and non-allowlisted hosts are rejected or require approval.
-- **Permission:** default **Ask first**; writes and shell commands require per-call approval.
+- **Approval policy:** default `ask`; writes and shell commands require per-call approval.
 - **Trust gates:** `.lumen/hooks.json`, `.lumen/mcp.json`, and plugins require a grant bound to the canonical workspace path and content SHA-256.
 - **Path confinement:** file commands, editor writes, exports, notes, and worktree includes stay inside their allowed roots.
 - **Atomic private writes:** durable files use temp file + fsync + rename; secrets are 0600 from creation; the data directory is 0700.
@@ -63,7 +63,7 @@ The full model is in [docs/architecture/security.md](docs/architecture/security.
 - A terminal shell may set such a variable again from its startup files: a `LUMEN_GITEA_TOKEN` exported in your profile is there in a login shell (the macOS default), and elsewhere if the shell's own rc file exports it; one that only the app's environment had is not.
 - Every GitHub Action is pinned to a full commit SHA. Dependabot waits before proposing a new release, except for security updates. CodeQL scans Rust and the workflows weekly.
 - Built-in tool shell commands use a scrubbed environment, workspace cwd, 120 s default timeout (600 s maximum), and `.git` write protection outside `Full`.
-- `lumen ask` refuses what would ask.
+- `lumen ask` defaults to `--approvals deny`.
 - Remote SSH REPL exposes an allowlist and refuses `!cmd` or arbitrary shell commands.
 
 ## Orchestration: what is and is not protected

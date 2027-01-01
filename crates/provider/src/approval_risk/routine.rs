@@ -35,6 +35,8 @@ enum Plain {
     Nothing,
     /// One or more of [`TARGETS`], nothing else.
     Targets,
+    /// Exactly one of [`TARGETS`]: a package script, which would get a second word as its own.
+    Target,
 }
 
 /// The options that change nothing outside the output and the build folder.
@@ -43,7 +45,9 @@ struct Form {
     letters: &'static str,
     /// Whole options without a value, separated by spaces.
     flags: &'static str,
-    /// Options that take a value, joined (`-n5`, `--depth=2`) or as the next word.
+    /// Options that always take a value, joined (`-n5`, `--depth=2`) or as the next word. One
+    /// whose value may be missing does not belong here where a target can follow: `make -j deploy`
+    /// runs `deploy`.
     valued: &'static str,
     plain: Plain,
 }
@@ -63,15 +67,17 @@ const fn form(
 }
 
 /// Whether `script` was read to its end and is made of everyday calls only.
-pub(super) fn is_routine(script: &str) -> bool {
-    reads_as_routine(script, 0)
+///
+/// `posix`: the shell is known to take single quotes literally, which `cmd` does not.
+pub(super) fn is_routine(script: &str, posix: bool) -> bool {
+    reads_as_routine(script, posix, 0)
 }
 
-fn reads_as_routine(script: &str, shells: usize) -> bool {
+fn reads_as_routine(script: &str, posix: bool, shells: usize) -> bool {
     let Some(calls) = calls(script) else {
         return false;
     };
-    !calls.is_empty() && calls.iter().all(|call| is_known(call, shells))
+    !calls.is_empty() && calls.iter().all(|call| is_known(call, posix, shells))
 }
 
 /// The calls of `script`, or `None` when a part of it means something this reader does not know.
@@ -151,16 +157,16 @@ fn silenced(rest: &str) -> Option<&str> {
     (after.is_empty() || after.starts_with([' ', ';', '|', '&'])).then_some(after)
 }
 
-fn is_known(call: &[Word], shells: usize) -> bool {
+fn is_known(call: &[Word], posix: bool, shells: usize) -> bool {
     let words: Vec<&str> = call.iter().map(|word| word.text.as_str()).collect();
     let Some((&name, args)) = words.split_first() else {
         return false;
     };
     // Read by itself, a script says whether its parts are harmless; `cmd` runs the same parts.
     if let Some(script) = shell_text(name, args) {
-        return shells < MAX_SHELLS && reads_as_routine(script, shells + 1);
+        return shells < MAX_SHELLS && reads_as_routine(script, posix, shells + 1);
     }
-    if call.iter().any(|word| word.splits) {
+    if !posix && call.iter().any(|word| word.splits) {
         return false;
     }
     if let [only] = args
@@ -236,17 +242,33 @@ fn program(name: &str, args: &[&str]) -> bool {
         }
         ("ruff", ["check", rest @ ..]) => form("q", "--no-fix", "--select", Plain::Any).fits(rest),
         ("ruff", ["format", "--check", rest @ ..]) => form("q", "", "", Plain::Any).fits(rest),
-        ("npm" | "pnpm" | "yarn" | "bun", ["run", rest @ ..]) => scripts().fits(rest),
-        ("npm" | "pnpm" | "yarn" | "bun", rest) => scripts().fits(rest),
+        ("npm" | "pnpm" | "yarn" | "bun", ["run", rest @ ..] | rest) => package_script(name, rest),
+        ("make", _) => {
+            // `-j` takes a number only when it is joined to it.
+            let jobs = |arg: &&str| {
+                arg.strip_prefix("-j")
+                    .is_some_and(|count| count.chars().all(|c| c.is_ascii_digit()))
+            };
+            let rest: Vec<&str> = args.iter().copied().filter(|arg| !jobs(arg)).collect();
+            form("ks", "", "-C", Plain::Targets).fits(&rest)
+        }
+        ("python" | "python3", ["-m", "pytest", rest @ ..]) => program("pytest", rest),
         _ => reader(name)
             .or_else(|| builder(name))
             .is_some_and(|form| form.fits(args)),
     }
 }
 
-/// A package script, in one package or all of them.
-const fn scripts() -> Form {
-    form("s", "--silent", "-w --workspace --filter", Plain::Targets)
+/// One everyday package script, in the folder or in a named package. `-w` names a package for
+/// npm alone; for pnpm it is a switch.
+fn package_script(manager: &str, args: &[&str]) -> bool {
+    if manager == "npm" {
+        return form("s", "--silent", "-w --workspace", Plain::Target).fits(args);
+    }
+    let valued = if manager == "yarn" { "" } else { "--filter" };
+    // What follows the script belongs to the script.
+    args.last().is_some_and(|last| TARGETS.contains(last))
+        && form("", "--silent", valued, Plain::Target).fits(args)
 }
 
 /// Programs that only read. What one of their options writes or runs (`sort -o`, `rg --pre`,
@@ -315,7 +337,6 @@ fn reader(name: &str) -> Option<Form> {
 /// Programs that build or test what stands in the folder.
 fn builder(name: &str) -> Option<Form> {
     Some(match name {
-        "make" => form("ks", "", "-C -j", Plain::Targets),
         "just" => form("", "", "", Plain::Targets),
         "gradle" => form("q", "--info --offline --stacktrace", "", Plain::Targets),
         "mvn" => form("Boq", "", "", Plain::Targets),
@@ -476,6 +497,7 @@ impl Form {
                     Plain::Any => true,
                     Plain::Nothing => false,
                     Plain::Targets => TARGETS.contains(&word),
+                    Plain::Target => plain == 1 && TARGETS.contains(&word),
                 };
                 if !fits {
                     return false;
@@ -509,6 +531,6 @@ impl Form {
                 return false;
             }
         }
-        plain > 0 || !matches!(self.plain, Plain::Targets)
+        plain > 0 || !matches!(self.plain, Plain::Targets | Plain::Target)
     }
 }

@@ -53,8 +53,6 @@ stream into the chat like local ones.
   every mode, and typed answers go back to the agent.
 - The composer's model button lists the models of the host, with their effort levels. The choice
   belongs to that chat; **Host model** leaves it to the host.
-- The permission beside the message box holds here too, but never beyond the one stored on the
-  host: under a host that stores **Ask first**, **Full access** still asks.
 - What a turn spends on the host counts here too: Stats, the chat's spending pause and the chat's
   [evidence ledger](evidence-and-costs.md). The ledger also lists the files the host's agent
   reported changing, with line counts; their contents stay on the host, and no checkpoint of a
@@ -133,7 +131,7 @@ lumen remote --show-password
 - A persistent Ed25519 host key (`ssh_host_ed25519_key`) and `authorized_keys` live in the data directory.
 - Login accepts `authorized_keys` or the generated password stored in `remote_password`. `LUMEN_REMOTE_PASSWORD` fixes the password; `--show-password` prints the stored generated password once.
 - Prefer public-key authentication and keep the listener on loopback with an SSH tunnel or private network.
-- The REPL handles `/help`, `/new`, `/sessions`, `/open`, `/diff`, `/git`, `/spawn`, `/agents`, `/permission`, `/approvals`, `/keepawake`, `/approve`, `/deny`, `/stop`, and `/quit`. A remote session can only make the permission stricter than the one stored on the machine.
+- The REPL handles `/help`, `/new`, `/sessions`, `/open`, `/diff`, `/git`, `/spawn`, `/agents`, `/approvals`, `/keepawake`, `/approve`, `/deny`, `/stop`, and `/quit`. `/approvals auto` is refused remotely.
 - `/approve` answers only a request whose words and diff were printed. A file that cannot be shown (binary, over 8 MiB, or a change the agent did not describe) is listed instead, and allowing it takes `/approve unseen`. A request that cannot be printed in full can only be denied.
 - `!cmd` shell lines and any other slash command are refused, never forwarded to the model or shell. Plain text goes to the active session's agent.
 - `--stdio [--data-dir DIR] [--workspace DIR]` serves the JSON line protocol on stdin/stdout instead of opening a listener (used by SSH remote workspaces). Its requests are listed above; file paths outside the active workspace are refused.
@@ -173,14 +171,14 @@ lumen companion --bind 127.0.0.1:7341 --workspace /path/to/repo
 ## Headless daemon: `lumen serve`
 
 ```sh
-lumen serve --bind 127.0.0.1:7341 --workspace /path/to/repo --permission ask
+lumen serve --bind 127.0.0.1:7341 --workspace /path/to/repo --approvals ask
 # from a phone on your tailnet: add --tailscale and scan the printed QR code
 # later, pair another phone: lumen pair new   |   lumen pair devices / lumen pair revoke <id>
 ```
 
 - Starts a full `State` with external polling enabled: CLI queue, companion approvals, and scheduled automations. It also starts the local control endpoint, so the paired PWA terminal mirror and `lumen` CLI can drive the daemon.
 - Serves the companion web app in front of that state.
-- `--permission ask` lets a paired device answer approvals. The other values are accepted too, and the choice is stored like `/permission`. Without the flag it is **Ask first**, or the stored permission when that is stricter.
+- `--approvals ask` (default) lets a paired device answer approvals. `auto` and `deny` are also accepted and stored like `/approvals`.
 - Holds `serve.lock` in the data directory. Only one daemon runs per data directory.
 - Stop with `Enter` from an interactive terminal or by terminating the process. The session store saves continuously.
 - The daemon is a full writer of the data directory and publishes `companion-state.json`. Run it instead of the desktop app.

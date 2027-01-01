@@ -440,10 +440,7 @@ mod restart_tests {
         let dir = lumen_common::testutil::TestDir::with_prefix("lumen-safe-mode", "wiring");
         super::start_boot(&dir, &[], false);
         assert!(dir.join("startup.json").is_file());
-        let mut state = crate::state::State::headless_with_data_dir(
-            dir.join("state"),
-            lumen_state::HeadlessRun::STORED,
-        );
+        let mut state = crate::state::State::headless_with_data_dir(dir.join("state"));
         let spec = super::app_spec();
         assert!(spec.on_close_request.is_some());
         // The mark of a document that is being opened goes with this one.

@@ -1,6 +1,5 @@
 //! The command table.
 
-use super::permission_flags::*;
 use super::*;
 
 pub(crate) const BASE_COMMANDS: &[Command] = &[
@@ -64,8 +63,12 @@ pub(crate) const BASE_COMMANDS: &[Command] = &[
         flags: &[
             WORKSPACE,
             switch("--new", None, "Start a new session for this prompt"),
-            ASK_PERMISSION,
-            ASK_APPROVALS,
+            valued(
+                "--approvals",
+                None,
+                "auto|deny",
+                "Tool approvals: deny (default; nothing is asked headlessly) or auto (allow every tool call)",
+            ),
             JSON,
         ],
         summary: "Run one prompt headlessly and print the answer",
@@ -355,8 +358,12 @@ pub(crate) const BASE_COMMANDS: &[Command] = &[
                 "Listen address (default 127.0.0.1:7341)",
             ),
             WORKSPACE,
-            SERVE_PERMISSION,
-            SERVE_APPROVALS,
+            valued(
+                "--approvals",
+                None,
+                "ask|auto|deny",
+                "Tool approvals (default ask: a paired device answers)",
+            ),
             switch(
                 "--insecure-http",
                 None,

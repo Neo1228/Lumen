@@ -26,9 +26,9 @@ Drop an image file (PNG, JPEG, GIF or WebP) on the chat, paste its path into the
 | **Run without asking** (`auto`) | Edits and commands run without asking. Rules, secrets and leaving the sandbox still ask |
 | **Full access** (`full`) | Edits and commands run without asking, also outside the project. Rules, secrets and leaving the sandbox still ask, and so does an ACP agent without such a mode |
 
-Change it with the control beside the message box, `/permission <plan|ask|edit|auto|full>`, **Settings → Agents → Permission**, or `Tab`, which steps through the first three values only. While the desktop window is open, a pending approval waits for you. In headless, SSH and bot runs it is denied after 300 seconds, and a card for such a request shows the minutes left. **Stop**, closing the chat and quitting end waiting requests.
+Change it with the control beside the message box, `/permission <plan|ask|edit|auto|full>` or **Settings -> Agents -> Permission**. While the desktop window is open, a pending approval waits for you. In headless, SSH and bot runs it is denied after 300 seconds, and a card for such a request shows the minutes left. **Stop**, closing the chat and quitting end waiting requests.
 
-Earlier releases had two settings, a mode and an approval policy. A stored pair becomes the one value that allows no more than the pair did. A pair that refused everything ("Block"), in Plan mode too, becomes **Refuse without asking** (`/permission refuse` in Plan mode, `/permission block` outside it), which is shown only while it is in force. `/mode` and `/approvals <auto|ask|deny>` still work and say what replaces them.
+Behind the control are two settings, a mode and an approval policy, and each value is one pair of them: Plan, Build, Accept edits, Build with `auto`, and Full. `/mode <plan|build|full>` and `/approvals <auto|ask|deny>` change one and keep the other, and `Tab` steps through the modes. A pair without a name, such as Plan with `deny`, is shown as **Custom** with its two parts and stays until you choose another value.
 
 ## Providers and models
 

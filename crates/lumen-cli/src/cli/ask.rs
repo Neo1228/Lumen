@@ -4,9 +4,8 @@ use crate::error::CliError;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use lumen_state::State;
+use lumen_state::{ApprovalMode, State};
 
-use super::run_permission::{self, RunPermission};
 use super::{invalid_argument, spec, state_with_data_dir};
 
 /// Wall-clock limit for one headless prompt turn, in seconds.
@@ -53,14 +52,15 @@ pub(super) fn ask_once(
     prompt: &str,
     workspace: Option<&Path>,
     data_dir: Option<&Path>,
-    permission: RunPermission,
+    approvals: ApprovalMode,
     new_session: bool,
 ) -> Result<AskAnswer, CliError> {
     lumen_core::scratch::sweep_in_background();
-    let rights = |stored| permission.unattended(stored);
-    let mut state = state_with_data_dir(data_dir, lumen_state::HeadlessRun::Agents(&rights));
+    let mut state = state_with_data_dir(data_dir);
     state.set_external_polling(false);
     state.set_session_only_writer(true);
+    state.set_approval_mode(approvals);
+    state.set_unattended(approvals == ApprovalMode::Deny);
     if let Some(workspace) = workspace {
         if !workspace.is_dir() {
             return Err(format!("workspace is not a directory: {}", workspace.display()).into());
@@ -132,7 +132,22 @@ pub(super) fn run_ask(args: &[String], data_dir: Option<&Path>) -> Result<i32, C
     let json = parsed.has("--json");
     let new_session = parsed.has("--new");
     let workspace = parsed.value("--workspace").map(str::to_owned);
-    let permission = run_permission::for_ask(&parsed)?;
+    // Nobody is there to answer a prompt: `deny` refuses every tool call that writes or runs something,
+    // `auto` allows them all. The choice is explicit; the desktop's saved mode is never inherited.
+    let approvals = match parsed.value("--approvals").unwrap_or("deny") {
+        "auto" => ApprovalMode::Auto,
+        "deny" => ApprovalMode::Deny,
+        "ask" => {
+            return Err(invalid_argument(
+                "--approvals ask cannot work headlessly (nobody can answer); use deny or auto",
+            ));
+        }
+        other => {
+            return Err(invalid_argument(format!(
+                "--approvals expects auto or deny, got '{other}'"
+            )));
+        }
+    };
     let prompt = parsed.positionals.join(" ");
     if prompt.trim().is_empty() {
         return Err(invalid_argument(format!(
@@ -145,7 +160,7 @@ pub(super) fn run_ask(args: &[String], data_dir: Option<&Path>) -> Result<i32, C
         &prompt,
         workspace_path.as_deref(),
         data_dir,
-        permission,
+        approvals,
         new_session,
     )?;
     if json {
@@ -172,7 +187,7 @@ mod tests {
     #[test]
     fn a_refused_prompt_names_the_reason_and_the_way_to_connect() {
         let dir = lumen_common::testutil::temp_dir("ask-refused");
-        let mut state = state_with_data_dir(Some(&dir), lumen_state::HeadlessRun::STORED);
+        let mut state = state_with_data_dir(Some(&dir));
         state.new_session();
         let message = not_sent(&state, 0);
         assert!(message.starts_with("prompt was not sent: "), "{message}");

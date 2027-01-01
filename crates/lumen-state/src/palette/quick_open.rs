@@ -342,7 +342,7 @@ impl State {
     pub fn picker_count(&self) -> usize {
         match self.palette.picker {
             PickerKind::Models => self.filtered_models().len(),
-            PickerKind::Modes => self.permission_choices().len(),
+            PickerKind::Modes => self.permission_rows().len(),
             PickerKind::Efforts => self
                 .selected_model()
                 .map(|m| m.efforts.len())
@@ -385,8 +385,8 @@ impl State {
                 }
             }
             PickerKind::Modes => {
-                if let Some(permission) = self.permission_choices().get(index) {
-                    self.select_permission(*permission);
+                if let Some(row) = self.permission_rows().get(index) {
+                    self.choose_permission(*row);
                 }
             }
             PickerKind::Efforts => {

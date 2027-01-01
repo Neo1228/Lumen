@@ -34,7 +34,7 @@ The bot list is `bots.json`; connector tokens and webhook secrets are in the sys
 ## The bot's page
 
 - **Home chat**: **Open chat** (or **Continue chat**) on the bot's overview binds one Lumen chat session to the bot. The session opens in the chat view and runs with the bot's soul, instructions, memory, folder and tools; opening the bot's home chat again continues the same session.
-- **Agent**: the model (or the app default), the permission (Plan only, Ask first or Full access) and where it works: its home folder, a project folder, or a git worktree of a repository (`bot/<folder>`, created on first use).
+- **Agent**: the model (or the app default), the permission mode (Plan reads only, Build edits, Full runs everything) and where it works: its home folder, a project folder, or a git worktree of a repository (`bot/<folder>`, created on first use).
 - **Memory**: add, forget and undo facts; **Remove duplicates**; **Tidy with model** asks the bot's model to merge and deduplicate facts and saves the result as one undoable snapshot (Undo restores the previous file).
 - **Items**: the bot's work board. **Add an item** creates an Open item; pressing the status button moves it to the next status (`Open`, `In progress`, `Waiting`, `Done`, `Dropped`); **Remove** deletes it. Items are stored in `items.json` and marked stale after the bot's `stale_after_days`.
 - **Look around**: a scheduled proactive scan (`0 9 * * 1-5` by default) with its own prompt. **Look now** runs one immediately. The answer is saved as `reports/look-around-<time>.md`, logged in the home chat and announced on the bot's first allowed chat; reports are listed on the page and open in the editor.

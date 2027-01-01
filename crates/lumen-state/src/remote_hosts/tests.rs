@@ -220,8 +220,7 @@ impl Fake {
     }
 
     fn state(&self, workspace: &Path, data_dir: &Path) -> State {
-        let mut state =
-            State::headless_with_data_dir(data_dir.to_path_buf(), crate::HeadlessRun::STORED);
+        let mut state = State::headless_with_data_dir(data_dir.to_path_buf());
         state.set_headless_workspace(workspace.to_path_buf());
         state.settings_set_remote_ssh_bin(Some(self.ssh.clone()));
         state.settings_set_text(SettingsField::RemoteHost, "build.internal");

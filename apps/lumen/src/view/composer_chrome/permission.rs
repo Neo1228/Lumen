@@ -1,7 +1,8 @@
 //! The composer's permission chip: what the agent may do without asking.
 
 use super::*;
-use lumen_provider::Permission;
+use crate::state::{ApprovalMode, PermissionRow};
+use lumen_provider::HarnessMode;
 
 /// lucide `hand` (Ask for approval).
 const HAND: &str = lucide!(
@@ -13,20 +14,29 @@ const SHIELD_ALERT: &str = lucide!(
 );
 
 /// The glyph of a permission, from a hand (plans only) to an alert shield (full access).
-pub(in crate::view) fn permission_glyph(permission: Permission) -> &'static str {
-    match permission {
-        Permission::Refuse | Permission::Block | Permission::Plan => HAND,
-        Permission::Ask => icons::svg(AppIcon::Pencil),
-        Permission::Edit => icons::svg(AppIcon::FilePen),
-        Permission::Auto => icons::svg(AppIcon::Play),
-        Permission::Full => SHIELD_ALERT,
+pub(in crate::view) fn permission_glyph(row: PermissionRow) -> &'static str {
+    match row {
+        PermissionRow::AUTO => icons::svg(AppIcon::Play),
+        // Any other pair is drawn as its mode: what the agent does before it asks.
+        _ => match row.pair().0 {
+            HarnessMode::Plan => HAND,
+            HarnessMode::Build => icons::svg(AppIcon::Pencil),
+            HarnessMode::AcceptEdits => icons::svg(AppIcon::FilePen),
+            HarnessMode::Full => SHIELD_ALERT,
+        },
     }
+}
+
+/// Whether the pair runs edits and commands unasked, which its glyph says in yellow.
+pub(in crate::view) fn runs_unasked(row: PermissionRow) -> bool {
+    let (mode, approval) = row.pair();
+    mode == HarnessMode::Full || (mode != HarnessMode::Plan && approval == ApprovalMode::Auto)
 }
 
 /// The word on the permission chip: none for the default, which is what a person expects.
 fn permission_word(state: &State) -> Option<String> {
     let permission = state.permission();
-    (permission != Permission::default()).then(|| tr(permission.label_id()))
+    (permission != PermissionRow::ASK).then(|| tr(permission.short_label_id()))
 }
 
 /// Width of [`permission_chip`] with its word: a square button under the default.
@@ -44,12 +54,13 @@ pub(in crate::view) fn permission_chip_width(state: &State) -> f32 {
 /// (`labelled`).
 pub(in crate::view) fn permission_chip(state: &State, labelled: bool) -> El {
     let permission = state.permission();
-    let value = tr(permission.label_id());
+    let value = permission.label();
     let name = tr_args("state.settings.permission", &[("value", Arg::Str(&value))]);
     let pick = |s: &mut State| s.set_picker(PickerKind::Modes);
-    let ink = match permission {
-        Permission::Auto | Permission::Full => yellow(),
-        _ => t().text,
+    let ink = if runs_unasked(permission) {
+        yellow()
+    } else {
+        t().text
     };
     let word = if labelled {
         permission_word(state)
@@ -64,7 +75,7 @@ pub(in crate::view) fn permission_chip(state: &State, labelled: bool) -> El {
             permission_glyph(permission),
             TOOL_PX,
             TOOL_ICON_PX,
-            if permission == Permission::default() {
+            if permission == PermissionRow::ASK {
                 muted_toolbar()
             } else {
                 ink

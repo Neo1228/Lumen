@@ -58,7 +58,9 @@ macro_rules! lucide {
 
 // After the macro it draws its icons with.
 mod permission;
-pub(super) use permission::{permission_chip, permission_chip_width, permission_glyph};
+pub(super) use permission::{
+    permission_chip, permission_chip_width, permission_glyph, runs_unasked,
+};
 
 /// lucide `clock` (auto-continue schedule).
 const CLOCK: &str =

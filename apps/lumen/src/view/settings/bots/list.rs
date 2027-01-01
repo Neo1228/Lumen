@@ -78,9 +78,14 @@ pub(super) fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     rows
 }
 
-/// A bot's permission, by the name the chats use.
+/// `plan` -> `Plan`.
 pub(in super::super) fn mode_title(mode: BotMode) -> String {
-    tr(mode.permission().label_id())
+    let label = mode.label();
+    let mut chars = label.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 pub(in super::super) fn list_detail(state: &State, bot: &Bot) -> String {
@@ -100,7 +105,10 @@ pub(in super::super) fn list_detail(state: &State, bot: &Bot) -> String {
     } else {
         bot.agent.model.clone()
     };
-    format!("{state_word} · {agent} · {}", mode_title(bot.agent.mode))
+    format!(
+        "{state_word} · {agent} · {}",
+        tr(&mode_title(bot.agent.mode))
+    )
 }
 
 pub(super) fn connector_status_text(

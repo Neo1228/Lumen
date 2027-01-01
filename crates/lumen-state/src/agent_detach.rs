@@ -411,10 +411,10 @@ impl State {
         let selected = (
             std::mem::replace(&mut self.models.provider, turn.provider.clone()),
             std::mem::replace(&mut self.models.model, turn.model.clone()),
+            std::mem::replace(&mut self.models.mode, turn.mode),
         );
         let turn_id = self.chat.turn.next_id();
-        let permission = self.models.permission.with_mode(turn.mode);
-        let hook = Some(self.approval_hook_as(Owner::Turn(turn_id), permission));
+        let hook = self.approval_hook_for(Owner::Turn(turn_id), &turn.provider);
         let approval = self.with_saved_rules(hook, &turn.provider, &turn.cwd);
         let slot = self.agent_slot(
             &turn.session,
@@ -463,7 +463,7 @@ impl State {
             .map(|note| note.id.clone())
             .collect();
         self.begin_chat_turn(&turn.session, run, turn_id);
-        (self.models.provider, self.models.model) = selected;
+        (self.models.provider, self.models.model, self.models.mode) = selected;
         self.save();
     }
 }

@@ -15,11 +15,11 @@ impl State {
             .map(|session| session.messages.len())
             .unwrap_or(0);
         self.push_system(format!(
-            "Status: provider={} model={} effort={} permission={} cwd={} sessions={} messages={} agents={} busy={} tokens={} cost=${:.4}",
+            "Status: provider={} model={} effort={} mode={} cwd={} sessions={} messages={} agents={} busy={} tokens={} cost=${:.4}",
             self.models.provider,
             self.models.model,
             self.models.effort.label(),
-            self.models.permission.as_str(),
+            self.models.mode.label(),
             self.ws.cwd.display(),
             session_count,
             lines,

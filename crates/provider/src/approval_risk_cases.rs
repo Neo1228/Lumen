@@ -296,6 +296,16 @@ fn only_everyday_commands_are_routine() {
         "npm run test:unit",
         "npm test",
         "make -j4 -C sub test lint",
+        "make -j test",
+        "npm -w pkg test",
+        "pnpm --filter pkg test",
+        "bun run --filter pkg test",
+        "python -m pytest -k slow",
+        "python3 -m pytest",
+        "cargo fmt --check",
+        "cargo fmt -- --check",
+        "rg 'a|b' src",
+        "grep -E 'a|b' x",
         "gradle build test",
         "cargo build 2>&1 | tail -5",
         "ls -la 2>/dev/null",
@@ -307,7 +317,7 @@ fn only_everyday_commands_are_routine() {
         "dir /b src",
         "type notes.txt",
     ] {
-        assert!(is_routine("Bash", script), "{script}");
+        assert!(is_routine("Bash", script, true), "{script}");
     }
     for script in [
         // Named by the reviews.
@@ -352,7 +362,9 @@ fn only_everyday_commands_are_routine() {
         "env ls",
         "xargs ls",
         "node build.js",
-        "python -m pytest",
+        "python -m pytest -p plugin",
+        "python -m http.server",
+        "python -c pytest",
         ". ./env.sh",
         "source env.sh",
         "./ls",
@@ -371,7 +383,20 @@ fn only_everyday_commands_are_routine() {
         "make",
         "make TEST=x test",
         "make -f other.mk test",
-        "make -j test",
+        // An option whose value may be missing takes no target for itself.
+        "make -j deploy test",
+        "make -jx test",
+        "pnpm -w wipe test",
+        "pnpm --workspace wipe test",
+        "pnpm test --filter pkg",
+        "yarn --filter wipe test",
+        "bun -w wipe test",
+        "npm --filter wipe test",
+        "npm wipe test",
+        "npm test build",
+        "git branch --sort wipe topic",
+        "uniq -c in",
+        "tsc -b other",
         "just test deploy",
         "npm run",
         "npm test -- --globalSetup ./x.js",
@@ -408,8 +433,6 @@ fn only_everyday_commands_are_routine() {
         r"deploy\run.exe --help",
         "%COMSPEC% /c ls",
         "npm test & deploy",
-        "echo 'a & deploy'",
-        "grep 'a|b' x",
         "sort /o out in",
         "sort in /OUTPUT out",
         "for %i in (a) do deploy",
@@ -417,7 +440,13 @@ fn only_everyday_commands_are_routine() {
         "git log --format=\"%PATH%\"",
         "",
     ] {
-        assert!(!is_routine("Bash", script), "{script}");
+        assert!(!is_routine("Bash", script, true), "{script}");
     }
-    assert!(!is_routine("mcp__x__ls", "ls"), "no command");
+    assert!(!is_routine("mcp__x__ls", "ls", true), "no command");
+    // `cmd` knows no single quotes and ends the call at the separator inside them.
+    for script in ["echo 'a & deploy'", "grep 'a|b' x", "rg 'a|b' src"] {
+        assert!(!is_routine("run_command", script, false), "{script}");
+        assert_eq!(is_routine("run_command", script, true), cfg!(unix));
+        assert!(is_routine("Bash", script, false), "{script}");
+    }
 }

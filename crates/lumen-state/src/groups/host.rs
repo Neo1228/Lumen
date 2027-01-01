@@ -11,8 +11,8 @@ use crate::tick::ExternalPollState;
 
 /// What the hosting process provides: data directory, clipboard, tasks and scene flags.
 pub(crate) struct Host {
-    /// The desktop app has not started in this data folder yet, and no release without the
-    /// marker has used it. Stored, because the command line may come first.
+    /// The desktop app has not started in this data folder yet, and no earlier release has used
+    /// it. A marker file says so when the command line comes first.
     pub(crate) new_install: bool,
     /// A policy the settings only display, set by the `settings-managed` scene. It can add locks
     /// on screen; it never replaces or loosens the system policy.

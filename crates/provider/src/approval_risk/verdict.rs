@@ -117,8 +117,10 @@ pub fn is_irrevocable(
 }
 
 /// Whether the request runs only everyday commands that read, build or test. `false` for what
-/// Lumen cannot tell.
+/// Lumen cannot tell. `here`: it runs on this computer, whose shell is known.
 #[must_use]
-pub fn is_routine(tool: &str, detail: &str) -> bool {
-    script_of(tool, detail).is_some_and(|script| routine::is_routine(&script))
+pub fn is_routine(tool: &str, detail: &str, here: bool) -> bool {
+    // Claude Code's `Bash` is one on every system.
+    let posix = tool == "Bash" || (here && cfg!(unix));
+    script_of(tool, detail).is_some_and(|script| routine::is_routine(&script, posix))
 }

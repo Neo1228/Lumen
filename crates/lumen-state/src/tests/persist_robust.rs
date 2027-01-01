@@ -37,16 +37,16 @@ fn has_note(state: &State, needle: &str) -> bool {
 }
 
 #[test]
-fn a_chosen_permission_survives_a_restart() {
+fn a_chosen_approval_mode_survives_a_restart() {
     let dir = fresh_dir("approval-choice");
     let data = data_dir(&dir);
-    for permission in Permission::OFFERED.into_iter().chain([Permission::Refuse]) {
+    for mode in [ApprovalMode::Auto, ApprovalMode::Deny] {
         let mut state = State::new_with_data_dir(data.clone());
-        state.select_permission(permission);
+        state.set_approval_mode(mode);
         state.flush_saves();
         drop(state);
         let again = State::new_with_data_dir(data.clone());
-        assert_eq!(again.models.permission, permission);
+        assert_eq!(again.chat.approval_mode, mode);
     }
 }
 

@@ -89,6 +89,19 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_chat_empty();
         state.set_picker(crate::PickerKind::Modes);
     }),
+    ("chat-mode-custom", |state| {
+        state.scene_chat_empty();
+        state.set_approval_mode(crate::ApprovalMode::Deny);
+        state.select_mode(lumen_provider::HarnessMode::Plan);
+        state.set_picker(crate::PickerKind::Modes);
+    }),
+    ("ko-chat-mode-custom", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_chat_empty();
+        state.set_approval_mode(crate::ApprovalMode::Auto);
+        state.select_mode(lumen_provider::HarnessMode::Full);
+        state.set_picker(crate::PickerKind::Modes);
+    }),
     ("chat-chips", |state| {
         state.scene_chat_empty();
         state.set_plan_mode(true);

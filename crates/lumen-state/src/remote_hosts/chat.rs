@@ -39,6 +39,9 @@ use turn_job::*;
 const RESTORE_LINE: &str = "/rewind files";
 /// Events queued between the worker and `tick`.
 const EVENT_QUEUE: usize = 256;
+/// A host's agent is an external one: its questions and plans reach the user in every
+/// approval mode, and only its tool calls follow the mode.
+const HOST_AGENT: &str = "acp-remote-host";
 /// How often the worker looks at Stop and Disconnect while the host is quiet.
 const POLL: Duration = Duration::from_millis(100);
 /// How long a stopped turn may take to answer before it is given up on.

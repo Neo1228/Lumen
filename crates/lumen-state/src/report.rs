@@ -24,7 +24,7 @@ impl State {
             "provider": self.models.provider.clone(),
             "model": self.models.model.clone(),
             "effort": self.models.effort.as_str(),
-            "permission": self.models.permission.as_str(),
+            "mode": self.models.mode.as_str(),
             "sessions": self.chats.sessions.len(),
             "active_session": self.active_session().map(|s| s.title.clone()),
             "tokens": self.chats.total_tokens,

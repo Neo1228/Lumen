@@ -15,8 +15,6 @@ mod control;
 mod control_tests;
 mod devices;
 mod emulator;
-#[cfg(test)]
-mod entry_tests;
 mod file;
 mod git;
 mod groups;
@@ -27,7 +25,6 @@ pub(crate) mod orchestrate;
 mod plugin;
 #[cfg(test)]
 mod plugin_tests;
-mod run_permission;
 mod serve;
 #[cfg(test)]
 mod serve_tests;
@@ -65,12 +62,14 @@ pub(crate) fn run(args: &[String]) -> Result<i32, CliError> {
     run_with_data_dir(args, None)
 }
 
-pub(super) fn state_with_data_dir(
-    data_dir: Option<&Path>,
-    run: lumen_state::HeadlessRun<'_>,
-) -> State {
+/// The state of a command that starts agents.
+pub(super) fn state_with_data_dir(data_dir: Option<&Path>) -> State {
+    open_state(data_dir, lumen_state::HeadlessRun::Agents)
+}
+
+fn open_state(data_dir: Option<&Path>, run: lumen_state::HeadlessRun) -> State {
     let data_dir = data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf);
-    State::headless_with_data_dir(data_dir, run)
+    State::headless(data_dir, run)
 }
 
 /// `lumen mcp tools [--root DIR]`: Lumen's browser and computer tools over MCP stdio.
@@ -211,7 +210,7 @@ fn run_doctor(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError>
         _ => return Err(invalid_argument("usage: lumen doctor [--json]")),
     };
     // Loading the state applies the proxy setting.
-    let _state = state_with_data_dir(data_dir, lumen_state::HeadlessRun::NoAgent);
+    let _state = open_state(data_dir, lumen_state::HeadlessRun::NoAgent);
     let certificates = lumen_common::net_trust::cert_override().map_or_else(
         || "the system's certificate store".to_owned(),
         |replaced| replaced.notice(),
@@ -266,7 +265,7 @@ fn run_sessions(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliErro
         }
         return Ok(0);
     }
-    let state = state_with_data_dir(data_dir, lumen_state::HeadlessRun::NoAgent);
+    let state = open_state(data_dir, lumen_state::HeadlessRun::NoAgent);
     if json {
         let rows: Vec<_> = state
             .sessions()

@@ -1,7 +1,7 @@
 //! The composer's mode chips and send intents: the goal objective, plan mode, steering a running
 //! turn, the draft-not-saved flag and the effort slider.
 
-use lumen_provider::{Effort, Permission};
+use lumen_provider::{Effort, HarnessMode};
 
 use crate::State;
 use crate::status::StatusMessage;
@@ -44,18 +44,18 @@ impl State {
     /// True while plan mode is on: the agent investigates read-only and proposes a plan first.
     #[must_use]
     pub fn plan_mode(&self) -> bool {
-        self.models.permission == Permission::Plan
+        self.models.mode == HarnessMode::Plan
     }
 
-    /// Turn plan mode on, or off back to asking first.
+    /// Turn plan mode on, or off back to Build.
     pub fn set_plan_mode(&mut self, on: bool) {
         if on == self.plan_mode() {
             return;
         }
-        self.select_permission(if on {
-            Permission::Plan
+        self.select_mode(if on {
+            HarnessMode::Plan
         } else {
-            Permission::Ask
+            HarnessMode::Build
         });
         self.status = StatusMessage::info(lumen_i18n::tr(if on {
             "state.msg.plan_on"

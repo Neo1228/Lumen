@@ -356,7 +356,7 @@ impl State {
             && runs_command(&item.tool)
             && self.approval_risk(id).is_none()
             && !matches!(extra.context.reach, Some(Reach::Workspace | Reach::Offline))
-            && !is_routine(&item.tool, &item.detail)
+            && !is_routine(&item.tool, &item.detail, !self.approval_is_remote(item))
             && self
                 .approval_summary(id)
                 .is_some_and(|summary| summary.undo.is_none())
@@ -374,13 +374,13 @@ impl State {
             || context.network
             || !context.secrets.is_empty()
             || self.approval_risk(id).is_some()
-            || (!context.explicit && self.models.mode() == HarnessMode::Build)
+            || (!context.explicit && self.models.mode == HarnessMode::Build)
         {
             return None;
         }
         Some(tr(if context.explicit {
             "ui_polish.why.rule"
-        } else if self.models.mode() == HarnessMode::AcceptEdits {
+        } else if self.models.mode == HarnessMode::AcceptEdits {
             "ui_polish.why.not_plain_edit"
         } else {
             "ui_polish.why.ask_first"

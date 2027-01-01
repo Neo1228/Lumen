@@ -14,7 +14,7 @@ use crate::State;
 use crate::model::Session;
 use crate::types::FocusArea;
 
-use self::store::{PERSIST_VERSION, Store, StoredPermission};
+use self::store::{PERSIST_VERSION, Store};
 use super::writer::{self, SaveStatus};
 use super::*;
 use crate::status::{StatusKind, StatusMessage};
@@ -48,6 +48,7 @@ impl State {
     /// [`SAVE_DEBOUNCE`] and any further requests in the window ride along; without one
     /// (headless commands, tests) it happens now.
     pub(crate) fn save(&mut self) {
+        self.mark_new_install();
         self.store
             .save_stats
             .requests
@@ -338,14 +339,7 @@ impl State {
             provider: Cow::Borrowed(&self.models.provider),
             model: Cow::Borrowed(&self.models.model),
             effort: Cow::Borrowed(self.models.effort.as_str()),
-            permission: StoredPermission(
-                if self.store.session_only_writer || self.store.permission_of_run {
-                    self.store.stored_permission
-                } else {
-                    self.models.permission
-                },
-            ),
-            new_install: self.host.new_install,
+            mode: Cow::Borrowed(self.models.mode.as_str()),
             total_tokens: self.chats.total_tokens,
             total_cost: self.chats.total_cost,
             cwd: self.ws.cwd.to_string_lossy(),
@@ -383,6 +377,7 @@ impl State {
             dock: Cow::Borrowed(self.dock()),
             split_diff: self.split_diff_record(),
             split_editor: self.split_editor_record(),
+            approval: Cow::Borrowed(self.chat.approval_mode.label()),
             focus: Cow::Borrowed(focus),
             viewer_path: Cow::Borrowed(viewer_path),
             viewer_scroll: self.preview.viewer_scroll,

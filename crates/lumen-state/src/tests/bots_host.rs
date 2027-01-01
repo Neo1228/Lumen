@@ -38,7 +38,7 @@ fn bots_hosts_run_in_one_process_of_a_data_dir_and_move_on_when_it_exits() {
     let id = add_bot(&data, "Watcher");
 
     // A command or an SSH host never takes a message.
-    let command = State::headless_with_data_dir(data.clone(), crate::HeadlessRun::STORED);
+    let command = State::headless_with_data_dir(data.clone());
     assert!(!command.bots_host_running(&id));
 
     let first = State::new_with_data_dir(data.clone());
@@ -63,7 +63,7 @@ fn bots_hosts_follow_what_another_process_saves_and_the_daemon_may_hold_them() {
     let dir = TestDir::with_prefix("lumen-bots-host", "follow");
     let data = dir.join("data");
     // `lumen serve`: headless, then told to handle what others hand it.
-    let mut daemon = State::headless_with_data_dir(data.clone(), crate::HeadlessRun::STORED);
+    let mut daemon = State::headless_with_data_dir(data.clone());
     daemon.set_external_polling(true);
     assert!(daemon.runs_background_services());
     let id = add_bot(&data, "Added elsewhere");
@@ -92,7 +92,7 @@ fn bots_schedules_stay_untouched_in_a_process_without_the_lease() {
     let _holder =
         lumen_common::fslock::lock_file(&data.join(lumen_bots::lease::LOCK_FILE), Duration::ZERO)
             .expect("lease");
-    State::headless_with_data_dir(data.clone(), crate::HeadlessRun::STORED).tick();
+    State::headless_with_data_dir(data.clone()).tick();
     State::new_with_data_dir(data).tick();
     assert_eq!(store.load()[0].schedules[0].last_run, 1);
 }

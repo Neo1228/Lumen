@@ -1,7 +1,7 @@
 //! Default model, permission and reasoning of new chats.
 
 use super::*;
-use crate::state::Permission;
+use crate::state::PermissionRow;
 use crate::view::settings::rows::settings_switch_row_ex;
 
 /// The sandbox choices; running unasked inside it is offered only where it can be enforced.
@@ -74,27 +74,27 @@ fn sandbox_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
 }
 
 /// Element key of a permission in the settings row.
-const fn permission_key(permission: Permission) -> &'static str {
-    match permission {
-        Permission::Refuse | Permission::Block => "settings.permission.refuse",
-        Permission::Plan => "settings.permission.plan",
-        Permission::Ask => "settings.permission.ask",
-        Permission::Edit => "settings.permission.edit",
-        Permission::Auto => "settings.permission.auto",
-        Permission::Full => "settings.permission.full",
+fn permission_key(row: PermissionRow) -> &'static str {
+    match row {
+        PermissionRow::PLAN => "settings.permission.plan",
+        PermissionRow::ASK => "settings.permission.ask",
+        PermissionRow::EDIT => "settings.permission.edit",
+        PermissionRow::AUTO => "settings.permission.auto",
+        PermissionRow::FULL => "settings.permission.full",
+        _ => "settings.permission.custom",
     }
 }
 
 /// What agents may do: the permission the composer shows too, and the sandbox around the
 /// commands it lets run.
 pub(in super::super) fn permission_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let values = state.permission_choices();
+    let values = state.permission_rows();
     let current = state.permission();
     let options: Vec<_> = values
         .iter()
         .map(|&value| {
             (
-                value.label_id(),
+                value.short_label_id(),
                 permission_key(value),
                 value == current,
                 value,
@@ -115,10 +115,10 @@ pub(in super::super) fn permission_rows(state: &State, cols: SettingsCols, kp: &
                 state,
                 cols,
                 "permission.title",
-                current.desc_id(),
+                &current.explained(),
                 &options,
                 kp,
-                State::select_permission,
+                State::choose_permission,
                 &locked,
             ),
         ),

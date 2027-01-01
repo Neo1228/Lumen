@@ -1,7 +1,7 @@
 //! View probes for the notes panel, onboarding card, crash dialog and About update channel.
 
 use super::*;
-use crate::state::Permission;
+use crate::state::PermissionRow;
 
 const WIDE: (f32, f32) = (1512.0, 948.0);
 
@@ -92,7 +92,7 @@ fn onboarding_card_steps_through_and_remembers_seen() {
     click(&mut runtime, "onboarding.open_folder");
     assert_eq!(runtime.state().onboarding().step().index(), 2);
     click(&mut runtime, "onboarding.approval.edit");
-    assert_eq!(runtime.state().permission(), Permission::Edit);
+    assert_eq!(runtime.state().permission(), PermissionRow::EDIT);
     click(&mut runtime, "onboarding.next");
     assert!(!runtime.state().onboarding_visible());
     assert!(data.join("onboarding.json").is_file());
