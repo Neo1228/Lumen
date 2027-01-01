@@ -23,8 +23,6 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   RUSTFLAGS: -D warnings
-  # Embedded by `option_env!` in every build, so installed copies trust the release signature.
-  LUMEN_UPDATE_PUBKEY: ${{ vars.LUMEN_UPDATE_PUBKEY }}
   # Tags publish: an unsigned checksum file fails the release unless the emergency input is set.
   LUMEN_REQUIRE_SIGNED_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.allow_unsigned && '1' || '' }}
 
@@ -48,6 +46,7 @@ jobs:
         shell: bash
         env:
           HAS_LUMEN_UPDATE_KEY: ${{ secrets.LUMEN_UPDATE_KEY != '' }}
+          LUMEN_UPDATE_PUBKEY: ${{ vars.LUMEN_UPDATE_PUBKEY }}
         run: |
           set -euo pipefail
           if [ -z "${LUMEN_UPDATE_PUBKEY:-}" ] || [ "$HAS_LUMEN_UPDATE_KEY" != true ]; then
@@ -101,6 +100,10 @@ jobs:
     timeout-minutes: 90
     needs: preflight
     # No signing secret here: every build script would see it. Each goes to the step that uses it.
+    env:
+      # Embedded by `option_env!`, so installed copies trust the release signature. For this job
+      # alone: a test build that sees the key refuses the unsigned releases the tests serve.
+      LUMEN_UPDATE_PUBKEY: ${{ vars.LUMEN_UPDATE_PUBKEY }}
     strategy:
       fail-fast: false
       matrix:
