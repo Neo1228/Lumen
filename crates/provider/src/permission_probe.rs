@@ -25,17 +25,20 @@ pub enum ProbeAgent {
     Codex,
     /// An ACP agent with a mode that asks nothing.
     Acp,
-    /// An ACP agent that knows no modes.
+    /// An ACP agent that knows no modes and asks about every change.
     AcpPlain,
+    /// An ACP agent that knows no modes and asks about nothing.
+    AcpSilent,
 }
 
 impl ProbeAgent {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Native,
         Self::Claude,
         Self::Codex,
         Self::Acp,
         Self::AcpPlain,
+        Self::AcpSilent,
     ];
 }
 
@@ -73,27 +76,13 @@ impl ProbeCall {
 
 const TEXT: &str = "first line\n";
 
-/// Make `call` as `agent` in a turn of `mode` with the approval `hook`, in the empty folder
-/// `root`. True when the call ran. Blocks while `hook` does.
-///
-/// # Errors
-///
-/// The turn did not get as far as the call.
-pub fn probe(
-    agent: ProbeAgent,
-    call: ProbeCall,
-    mode: HarnessMode,
-    hook: ApprovalHook,
-    root: &Path,
-) -> Result<bool, String> {
-    std::fs::create_dir_all(root.join("build")).map_err(|err| err.to_string())?;
-    std::fs::write(root.join("notes.txt"), TEXT).map_err(|err| err.to_string())?;
-    let request = ChatRequest {
+fn request(agent: ProbeAgent, mode: HarnessMode, hook: ApprovalHook, root: &Path) -> ChatRequest {
+    ChatRequest {
         provider: match agent {
             ProbeAgent::Native => "lumen-native",
             ProbeAgent::Claude => crate::claude::PROVIDER_ID,
             ProbeAgent::Codex => "codex-cli",
-            ProbeAgent::Acp | ProbeAgent::AcpPlain => "acp-probe",
+            ProbeAgent::Acp | ProbeAgent::AcpPlain | ProbeAgent::AcpSilent => "acp-probe",
         }
         .to_owned(),
         model: "default".to_owned(),
@@ -116,7 +105,25 @@ pub fn probe(
         side: false,
         diagnostics: None,
         env: lumen_common::proc::turn_env::TurnEnv::default(),
-    };
+    }
+}
+
+/// Make `call` as `agent` in a turn of `mode` with the approval `hook`, in the empty folder
+/// `root`. True when the call ran. Blocks while `hook` does.
+///
+/// # Errors
+///
+/// The turn did not get as far as the call.
+pub fn probe(
+    agent: ProbeAgent,
+    call: ProbeCall,
+    mode: HarnessMode,
+    hook: ApprovalHook,
+    root: &Path,
+) -> Result<bool, String> {
+    std::fs::create_dir_all(root.join("build")).map_err(|err| err.to_string())?;
+    std::fs::write(root.join("notes.txt"), TEXT).map_err(|err| err.to_string())?;
+    let request = request(agent, mode, hook, root);
     match agent {
         ProbeAgent::Native => native(call, &request, root),
         ProbeAgent::Claude => {
@@ -132,9 +139,9 @@ pub fn probe(
             move |peer| codex(peer, call),
             crate::agentproto::codex::run,
         ),
-        ProbeAgent::Acp | ProbeAgent::AcpPlain => with_peer(
+        ProbeAgent::Acp | ProbeAgent::AcpPlain | ProbeAgent::AcpSilent => with_peer(
             &request,
-            move |peer| acp(peer, call, agent == ProbeAgent::Acp),
+            move |peer| acp(peer, call, agent),
             |wire, request, emit| {
                 let quirks = crate::agentproto::acp_quirks::Quirks::NONE;
                 crate::agentproto::acp::run_with(wire, "Probe", quirks, &|_| false, request, emit)
@@ -211,6 +218,10 @@ fn with_peer(
         request,
         &mut |_| {},
     );
+    // The turn did not start, and hanging up is how the program hears of it.
+    if matches!(ended, Err(ProviderError::NoPlanMode(_))) {
+        return Ok(false);
+    }
     let ran = peer
         .join()
         .unwrap_or_else(|_| Err("the peer stopped early".to_owned()))?;
@@ -302,7 +313,7 @@ fn codex(peer: &mut Peer, call: ProbeCall) -> Result<bool, String> {
 
 /// An ACP agent reads through Lumen and asks about the rest, unless Lumen put it in a mode that
 /// asks nothing.
-fn acp(peer: &mut Peer, call: ProbeCall, has_modes: bool) -> Result<bool, String> {
+fn acp(peer: &mut Peer, call: ProbeCall, agent: ProbeAgent) -> Result<bool, String> {
     let init = peer.method("initialize")?;
     peer.reply(
         &init,
@@ -310,7 +321,7 @@ fn acp(peer: &mut Peer, call: ProbeCall, has_modes: bool) -> Result<bool, String
     )?;
     let new = peer.method("session/new")?;
     let mut session = json!({"sessionId": "s"});
-    if has_modes {
+    if agent == ProbeAgent::Acp {
         session["modes"] = json!({"currentModeId": "default", "availableModes": [
             {"id": "default", "name": "Default"}, {"id": "plan", "name": "Plan"},
             {"id": "bypassPermissions", "name": "Bypass"}]});
@@ -332,7 +343,7 @@ fn acp(peer: &mut Peer, call: ProbeCall, has_modes: bool) -> Result<bool, String
             _ => {}
         }
     };
-    let ran = if mode == "bypassPermissions" {
+    let ran = if mode == "bypassPermissions" || agent == ProbeAgent::AcpSilent {
         true
     } else if call == ProbeCall::Read {
         let read = json!({"sessionId": "s", "path": peer.path()});
@@ -445,4 +456,57 @@ fn answer(mut stream: TcpStream, tool: &Value, reached: &AtomicBool) -> std::io:
         "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
         reply.len()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The flags every mode has had since release 0.1, as literals: the tests that compare a
+    /// permission with the older settings run both sides through today's adapters, so a changed
+    /// flag must fail here.
+    #[test]
+    fn the_flags_of_each_mode_are_those_of_the_first_release() {
+        let hook: ApprovalHook = Arc::new(|_| crate::types::ApprovalDecision::Deny);
+        for (mode, claude, codex) in [
+            (HarnessMode::Plan, "plan", ("on-request", "read-only")),
+            (
+                HarnessMode::Build,
+                "default",
+                ("untrusted", "workspace-write"),
+            ),
+            (
+                HarnessMode::AcceptEdits,
+                "default",
+                ("untrusted", "workspace-write"),
+            ),
+            (
+                HarnessMode::Full,
+                "bypassPermissions",
+                ("never", "danger-full-access"),
+            ),
+        ] {
+            let request = request(
+                ProbeAgent::Claude,
+                mode,
+                Arc::clone(&hook),
+                Path::new("/nowhere"),
+            );
+            let args = crate::agentproto::claude::command_args(&request, None);
+            let at = args
+                .iter()
+                .position(|arg| arg == "--permission-mode")
+                .expect("the flag");
+            assert_eq!(args[at + 1], claude, "{mode:?}");
+            assert!(
+                args.iter().any(|arg| arg == "--permission-prompt-tool"),
+                "{mode:?}: the questions come here"
+            );
+            assert_eq!(
+                crate::agentproto::codex::policy_for(mode),
+                codex,
+                "{mode:?}"
+            );
+        }
+    }
 }

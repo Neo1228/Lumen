@@ -154,6 +154,15 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::Ko);
         state.scene_approval_outside();
     }),
+    ("approval-unknown", |state| state.scene_approval_unknown()),
+    ("dark-approval-unknown", |state| {
+        state.set_theme(true);
+        state.scene_approval_unknown();
+    }),
+    ("ko-approval-unknown", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_approval_unknown();
+    }),
     ("dark-approval-diff", |state| {
         state.set_theme(true);
         state.scene_approval_diff();

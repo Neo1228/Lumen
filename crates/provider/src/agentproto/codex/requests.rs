@@ -112,7 +112,7 @@ impl Turn<'_> {
         let always_label = params
             .get("proposedExecpolicyAmendment")
             .filter(|v| !v.is_null())
-            .map(|_| "Always allow similar commands this session".to_string());
+            .map(|_| lumen_i18n::tr("chat_agents.approval.always_command_session"));
         let hook = match decide(
             self.request.mode,
             required.is_some(),

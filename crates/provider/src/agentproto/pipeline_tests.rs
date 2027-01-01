@@ -1046,7 +1046,7 @@ fn an_always_allow_the_cli_saves_is_not_asked_about_again() {
             control_answer(&mut agent, "p1");
             std::fs::write(
                 &file,
-                format!(r#"{{"permissions":{{"allow":["Bash(make:*)"]}}{extra}}}"#),
+                format!(r#"{{"permissions":{{"allow":["Bash(make)"]}}{extra}}}"#),
             )
             .expect("write");
             claude_result(&mut agent);

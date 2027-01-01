@@ -1,5 +1,29 @@
 use super::*;
 
+/// Whether `command args` is a shell that runs exactly `script` (`sh -c <script>`).
+fn runs_script(command: &str, args: &[&str], script: &str) -> bool {
+    let shell = command.rsplit(['/', '\\']).next().unwrap_or(command);
+    let shell = shell.strip_suffix(".exe").unwrap_or(shell);
+    let [options @ .., last] = args else {
+        return false;
+    };
+    let runs_text = |option: &str| match shell {
+        "cmd" => matches!(option.to_ascii_lowercase().as_str(), "/c" | "/d" | "/s"),
+        "powershell" | "pwsh" => matches!(
+            option.to_ascii_lowercase().as_str(),
+            "-command" | "-c" | "-noprofile" | "-noninteractive"
+        ),
+        "sh" | "bash" | "zsh" | "dash" | "fish" => {
+            matches!(
+                option,
+                "-c" | "-lc" | "-l" | "-i" | "-ic" | "-lic" | "--login"
+            )
+        }
+        _ => false,
+    };
+    *last == script && !options.is_empty() && options.iter().copied().all(runs_text)
+}
+
 impl Turn<'_> {
     pub(super) fn terminal_create(
         &mut self,
@@ -42,12 +66,9 @@ impl Turn<'_> {
             Verdict::Deny(reason) => return self.host_error(id, reason),
         };
         let unattended = self.screens && self.request.mode == HarnessMode::Full;
-        // A shell wrapper (`sh -c <approved>`) still runs the approved command.
-        let settled = unattended || self.allowed_kinds.contains("execute");
-        let needs_prompt = (required.is_some() || !settled)
-            && !self.take_grant("execute", |approved| {
-                approved == line || args.last() == Some(&approved)
-            });
+        let covers = |approved: &str| approved == line || runs_script(command, &args, approved);
+        let settled = unattended || self.always_allows("execute", covers);
+        let needs_prompt = (required.is_some() || !settled) && !self.take_grant("execute", covers);
         if !needs_prompt {
             return self.do_terminal(id, params);
         }

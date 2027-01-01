@@ -3,3 +3,5 @@ section: Changed
 - The card shows the command first and in a larger size, and says where it runs, whether it runs inside the sandbox and what it can touch there.
 - "Can't be undone" appears only when Lumen knows it, and Allow is not the highlighted answer for a risky call.
 - A closed group of tool calls names the files it touched, changed files first.
+- "Always allow" covers the command on the card and no other, for Claude Code, Codex and ACP agents too.
+- The card, also on the phone, says when Lumen does not know what a command changes, and recognises more commands that take something away for good: database statements, cloud and container deletions, writes outside the project, also behind sudo.

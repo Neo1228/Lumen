@@ -305,14 +305,10 @@ impl State {
         } else {
             self.models.permission
         };
-        let mode = if role.read_only() {
-            HarnessMode::Plan
-        } else {
-            permission.mode()
-        };
+        let mode = permission.mode_on(&provider);
         let cwd = self.ws.cwd.clone();
         let chat = self.active_session_id();
-        let writes_in = (mode != HarnessMode::Plan)
+        let writes_in = (permission.mode() != HarnessMode::Plan)
             .then(|| lumen_common::paths::canonicalize(&cwd).unwrap_or_else(|_| cwd.clone()));
         if let Some(other) = writes_in
             .as_deref()

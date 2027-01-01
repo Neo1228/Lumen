@@ -237,8 +237,8 @@ struct Turn<'a> {
     next_token: u64,
     terminals: Terminals,
     waiters: Vec<(Value, String)>,
-    /// Tool kinds the user chose "always" for this turn.
-    allowed_kinds: HashSet<String>,
+    /// Calls the person always allows in this turn, as kind and subject: these and no others.
+    always: Vec<(String, String)>,
     /// Single approvals of a permission request, each good for the one fs/terminal call that
     /// follows: the kind and, when the request named it, the command or file approved.
     granted: Vec<(String, Option<String>)>,

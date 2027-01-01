@@ -276,16 +276,13 @@ pub(in super::super) fn footer_spec(
     let plan = kind == ApprovalKind::Plan;
     let (allow_default, deny_label) = kind.answers();
     let has_preview = preview.is_some();
+    let (kept, total) = state.approval_parts_kept(id);
     let allow_label = match preview {
-        Some(preview)
-            if preview
-                .files
-                .iter()
-                .flat_map(|file| file.hunks.iter())
-                .any(|hunk| state.approval_hunk_denied(id, &hunk.id)) =>
-        {
-            tr("chat.approval.approve_selected")
-        }
+        // Said with the numbers: the choices themselves may be folded away again.
+        Some(_) if kept < total => tr_args(
+            "permission.card.allow_parts",
+            &[("n", Arg::Usize(kept)), ("total", Arg::Usize(total))],
+        ),
         Some(preview) if kind == ApprovalKind::Tool && preview.files.len() == 1 => {
             tr("chat.approval.allow_file")
         }
@@ -311,10 +308,11 @@ pub(in super::super) fn footer_spec(
         decline_words
     };
     // Off while part is unread, and briefly after this request replaced another in the dock.
-    let unread = state.approval_unread(id) || !state.approval_armed(id);
+    // Off too when every part is skipped: nothing is left to allow.
+    let unread = state.approval_unread(id) || !state.approval_armed(id) || (total > 0 && kept == 0);
     let allow_look = |look: Look| if unread { Look::Blocked } else { look };
-    // What is known to be risky is not offered as the bright default.
-    let allow_face = if state.approval_risk(id).is_some() {
+    // What is risky, or unknown and not to be taken back, is not offered as the bright default.
+    let allow_face = if state.approval_risk(id).is_some() || state.approval_is_unknown(id) {
         Look::Plain
     } else {
         Look::Primary

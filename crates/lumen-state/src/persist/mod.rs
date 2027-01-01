@@ -413,6 +413,10 @@ impl State {
     }
 
     fn apply_persisted(&mut self, mut persisted: Persisted) -> bool {
+        // Before the sessions are looked at: a store without any still says what agents may do.
+        self.store.stored_permission = persisted.permission.0;
+        self.host.new_install = persisted.new_install;
+        self.restore_permission(persisted.permission.0);
         if persisted.sessions.is_empty() {
             return false;
         }
@@ -430,7 +434,6 @@ impl State {
         if let Some(effort) = Effort::parse(&persisted.effort) {
             self.models.effort = effort;
         }
-        self.restore_permission(&persisted.permission, &persisted.mode, &persisted.approval);
         self.chats.total_tokens = persisted.total_tokens;
         self.chats.total_cost = persisted.total_cost;
         if !persisted.cwd.is_empty() && Path::new(&*persisted.cwd).is_dir() {
@@ -612,6 +615,9 @@ pub(crate) struct PersistState {
     purge_in_flight: Vec<String>,
     pub(crate) session_sync: SessionSync,
     pub(crate) session_only_writer: bool,
+    /// The permission the store held when it was read. A session-only writer that has to write
+    /// the settings writes this one, never what its own run was started with.
+    pub(crate) stored_permission: lumen_provider::Permission,
     pub(crate) last_log_append: Cell<Option<Instant>>,
     /// When the cold-transcript eviction pass last ran.
     pub(crate) last_cold_check: Cell<Option<Instant>>,
@@ -665,6 +671,7 @@ impl PersistState {
             purge_in_flight: Vec::new(),
             session_sync: SessionSync::default(),
             session_only_writer: false,
+            stored_permission: lumen_provider::Permission::default(),
             last_log_append: Cell::new(None),
             last_cold_check: Cell::new(None),
             spill_job: None,

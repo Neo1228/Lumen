@@ -6,7 +6,7 @@ pub(super) const ASK_PERMISSION: Flag = valued(
     "--permission",
     None,
     "refuse|plan|edit|auto|full",
-    "What the agent may do; nobody is asked, so what would ask is refused (default refuse)",
+    "What the agent may do; nobody is asked, so what would ask is refused (default: ask, or the stored permission when that is stricter)",
 );
 pub(super) const ASK_APPROVALS: Flag = valued(
     "--approvals",
@@ -18,7 +18,7 @@ pub(super) const SERVE_PERMISSION: Flag = valued(
     "--permission",
     None,
     "ask|plan|edit|auto|full|refuse",
-    "What the agent may do without asking (default ask: a paired device answers)",
+    "What the agent may do without asking (default: ask, or the stored permission when that is stricter; a paired device answers)",
 );
 pub(super) const SERVE_APPROVALS: Flag = valued(
     "--approvals",

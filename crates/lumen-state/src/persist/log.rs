@@ -115,7 +115,7 @@ pub(super) fn apply_delta(base: &mut Persisted, delta: Delta) -> bool {
     base.model = rest.model;
     base.effort = rest.effort;
     base.permission = rest.permission;
-    base.mode = rest.mode;
+    base.new_install = rest.new_install;
     base.total_tokens = rest.total_tokens;
     base.total_cost = rest.total_cost;
     base.cwd = rest.cwd;
@@ -138,7 +138,6 @@ pub(super) fn apply_delta(base: &mut Persisted, delta: Delta) -> bool {
     base.dock = rest.dock;
     base.split_diff = rest.split_diff;
     base.split_editor = rest.split_editor;
-    base.approval = rest.approval;
     base.focus = rest.focus;
     base.viewer_path = rest.viewer_path;
     base.viewer_scroll = rest.viewer_scroll;

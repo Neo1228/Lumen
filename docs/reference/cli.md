@@ -283,11 +283,11 @@ lumen ask [--workspace DIR] [--new] [--permission refuse|plan|edit|auto|full] [-
 | --- | --- | --- |
 | `-w`, `--workspace` | `DIR` | Workspace directory. Must exist |
 | `--new` | — | Start a new session for this prompt |
-| `--permission` | `refuse\|plan\|edit\|auto\|full` | What the agent may do; nobody is asked, so what would ask is refused (default `refuse`). `ask` is rejected headlessly |
+| `--permission` | `refuse\|plan\|edit\|auto\|full` | What the agent may do; nobody is asked, so what would ask is refused (default: ask, or the stored permission when that is stricter). `ask` is rejected headlessly |
 | `--approvals` | `auto\|deny` | Replaced by `--permission`; works for one more release |
 | `--json` | — | Machine-readable output on stdout |
 
-- `lumen ask` runs a headless state with external polling disabled and session-only persistence. The permission stored by the desktop app never lets it do more.
+- `lumen ask` runs a headless state with external polling disabled and session-only persistence. The permission stored by the desktop app never lets it do more, and the run stores none of its own.
 - The prompt is passed to the model as text. `!cmd` and `/cmd` lines are not executed as shell or app commands.
 - Wall-clock limit is 300 seconds. Exit code 1 applies when the answer is an error or empty.
 - The prompt can begin with `-` after `--`.
@@ -370,7 +370,7 @@ lumen serve [--bind ADDR] [--workspace DIR] [--permission ask|plan|edit|auto|ful
 | --- | --- | --- |
 | `-b`, `--bind` | `ADDR` | Listen address (default `127.0.0.1:7341`) |
 | `-w`, `--workspace` | `DIR` | Workspace directory |
-| `--permission` | `ask\|plan\|edit\|auto\|full\|refuse` | What the agent may do without asking (default `ask`: a paired device answers) |
+| `--permission` | `ask\|plan\|edit\|auto\|full\|refuse` | What the agent may do without asking (default: ask, or the stored permission when that is stricter; a paired device answers) |
 | `--approvals` | `ask\|auto\|deny` | Replaced by `--permission`; works for one more release |
 | `--insecure-http` | — | Force plain HTTP on a non-loopback address (unencrypted; prints a warning) |
 | `--tls-proxy` | — | An HTTPS reverse proxy on loopback ends TLS |
@@ -465,7 +465,7 @@ lumen ask [--workspace DIR] [--new] [--permission refuse|plan|edit|auto|full] [-
 | --- | --- | --- |
 | `--workspace` | `DIR` | Workspace directory |
 | `--new` | `-` | Start a new session for this prompt |
-| `--permission` | `refuse\|plan\|edit\|auto\|full` | What the agent may do; nobody is asked, so what would ask is refused (default refuse) |
+| `--permission` | `refuse\|plan\|edit\|auto\|full` | What the agent may do; nobody is asked, so what would ask is refused (default: ask, or the stored permission when that is stricter) |
 | `--approvals` | `auto\|deny` | Replaced by --permission; works for one more release |
 | `--json` | `-` | Machine-readable output on stdout |
 
@@ -710,7 +710,7 @@ lumen serve [--bind ADDR] [--workspace DIR] [--permission ask|plan|edit|auto|ful
 | --- | --- | --- |
 | `--bind` | `ADDR` | Listen address (default 127.0.0.1:7341) |
 | `--workspace` | `DIR` | Workspace directory |
-| `--permission` | `ask\|plan\|edit\|auto\|full\|refuse` | What the agent may do without asking (default ask: a paired device answers) |
+| `--permission` | `ask\|plan\|edit\|auto\|full\|refuse` | What the agent may do without asking (default: ask, or the stored permission when that is stricter; a paired device answers) |
 | `--approvals` | `ask\|auto\|deny` | Replaced by --permission; works for one more release |
 | `--insecure-http` | `-` | Force plain HTTP on a non-loopback address (unencrypted; prints a warning) |
 | `--tls-proxy` | `-` | An HTTPS reverse proxy on loopback ends TLS; the device cookie is Secure |

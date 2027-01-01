@@ -273,7 +273,7 @@ fn ask_prompts(
             prompt,
             Some(dest),
             data_dir,
-            |stored| stored.with_approval(lumen_state::ApprovalMode::Deny),
+            super::super::run_permission::RunPermission::Stored,
             index == 0,
         )?;
         if json_out {

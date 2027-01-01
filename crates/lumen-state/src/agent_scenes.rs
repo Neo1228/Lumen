@@ -140,7 +140,9 @@ impl State {
             "cargo test --offline --workspace",
             ApprovalExtra {
                 kind: ApprovalKind::Tool,
-                always_label: Some("Always allow cargo commands".into()),
+                always_label: Some(lumen_i18n::tr(
+                    "chat_agents.approval.always_command_session",
+                )),
                 context: lumen_provider::ApprovalContext {
                     description: Some("Run the unit tests before opening the pull request".into()),
                     reason: Some("The command writes build output outside the workspace".into()),
@@ -268,7 +270,9 @@ impl State {
             "cargo test --offline --workspace",
             ApprovalExtra {
                 kind: ApprovalKind::Tool,
-                always_label: Some("Always allow cargo commands".into()),
+                always_label: Some(lumen_i18n::tr(
+                    "chat_agents.approval.always_command_session",
+                )),
                 context: Default::default(),
             },
         );
@@ -305,6 +309,21 @@ impl State {
                     reach: Some(lumen_provider::Reach::Open),
                     ..Default::default()
                 },
+            },
+        );
+    }
+
+    /// A project script run by an agent whose commands Lumen neither confines nor checkpoints.
+    pub(crate) fn scene_approval_unknown(&mut self) {
+        self.scene_agent_request(
+            "Bash",
+            "./scripts/migrate.sh --apply",
+            ApprovalExtra {
+                kind: ApprovalKind::Tool,
+                always_label: Some(lumen_i18n::tr(
+                    "chat_agents.approval.always_command_session",
+                )),
+                context: Default::default(),
             },
         );
     }

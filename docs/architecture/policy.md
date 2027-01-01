@@ -18,7 +18,7 @@ A *policy decision point* (PDP) evaluates policy and renders the decision; a *po
 
 ### One permission, two inputs
 
-`Permission` (`provider/src/permission.rs`) is the one value a person chooses: Plan, Ask, Edit, Auto, Full, and Refuse, which is kept for stores that refused everything and is not offered. `mode()` gives the harness mode an agent runs in and `approval()` how the hook answers; nothing else may pair the two. `Permission::from_old` reads a stored mode and approval policy, and the stricter reading wins. `lumen-state/src/tests/permission.rs` runs every value against every kind of agent and call through the real adapters.
+`Permission` (`provider/src/permission.rs`) is the one value a person chooses: Plan, Ask, Edit, Auto, Full, and Refuse, which is kept for stores that refused everything and is not offered. `mode()` gives the harness mode an agent runs in and `approval()` how the hook answers; nothing else may pair the two. `Permission::from_store` turns whatever a store holds (the value, the older mode and approval policy, both or neither) into one value, and the strictest wins. `StoredPermission` (`lumen-state/src/persist/store.rs`) reads and writes the keys through it, so no writer of a store can pass the older pair on or drop it; `lumen-cli/src/cli/entry_tests.rs` lists every way in by name. `lumen-state/src/tests/permission.rs` runs every value against every kind of agent and call through the real adapters.
 
 ### Mode and "nobody to ask", decided in one place
 

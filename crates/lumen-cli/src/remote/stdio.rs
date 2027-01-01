@@ -42,12 +42,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-use lumen_provider::HarnessMode;
 use lumen_remote::RemoteChannel;
-use lumen_state::{ApprovalMode, Permission, State};
+use lumen_state::{Permission, State};
 use serde_json::{Value, json};
 
-use super::{Route, route};
+use super::{Route, permission, route};
 
 /// Longest prompt text accepted.
 const MAX_PROMPT_BYTES: usize = 32_000;
@@ -157,10 +156,12 @@ fn run(
 ) -> Result<(), String> {
     let mut state = state;
     let stored = state.permission();
-    state.set_run_permission(stored, true);
+    // Nothing asks anyone before a client has said that it can answer.
+    state.set_run_permission(permission::of_turn(stored, None, false), true);
     let mut server = Server {
         state,
         stored,
+        chosen: stored,
         data_dir: data_dir.to_path_buf(),
         turn_dir: turns::turn_dir(data_dir),
         turn: None,
@@ -260,6 +261,8 @@ struct Server<'a> {
     state: State,
     /// What this machine's own settings say, before any client named a mode.
     stored: Permission,
+    /// The stored value, or the stricter one this session chose.
+    chosen: Permission,
     data_dir: PathBuf,
     turn_dir: PathBuf,
     turn: Option<turns::Turn>,
@@ -454,7 +457,7 @@ impl Server<'_> {
             return refuse(format!("text is longer than {MAX_PROMPT_BYTES} bytes"));
         }
         let flag = |key: &str| request.get(key).and_then(Value::as_bool) == Some(true);
-        match route(trimmed) {
+        match route(trimmed, self.stored, self.chosen) {
             Route::Refused(reason) => {
                 return refuse(format!("not available remotely: {reason}"));
             }
@@ -463,7 +466,21 @@ impl Server<'_> {
                     return refuse("remote session is busy".to_owned());
                 }
                 let before = turns::message_count(&self.state);
+                let choice = permission::chooses(trimmed);
+                // A choice starts from what is in force. Anything else may start an agent, whose
+                // cards nobody would see.
+                self.state.set_run_permission(
+                    if choice {
+                        self.chosen
+                    } else {
+                        permission::of_turn(self.chosen, None, false)
+                    },
+                    true,
+                );
                 self.state.handle_command(trimmed);
+                if choice {
+                    self.chosen = self.state.permission().min(self.stored);
+                }
                 self.state.tick();
                 return Handled::Reply(Ok(json!({
                     "messages": turns::messages_since(&self.state, before),
@@ -509,20 +526,15 @@ impl Server<'_> {
         Handled::Deferred
     }
 
-    /// The permission of a turn whose client names `mode`. Without `answers` the client cannot
-    /// show a card, and what would ask is refused. A mode the policy of this machine forbids
-    /// falls back to the stored one.
+    /// The permission of a turn whose client names `mode`. A mode the policy of this machine
+    /// forbids counts as none.
     fn turn_permission(&self, mode: Option<&Value>, answers: bool) -> Permission {
-        let approval = if answers {
-            ApprovalMode::Ask
+        let named = permission::of_turn(self.chosen, mode.and_then(Value::as_str), answers);
+        if self.state.permission_lock(named).is_none() {
+            named
         } else {
-            ApprovalMode::Deny
-        };
-        mode.and_then(Value::as_str)
-            .and_then(HarnessMode::parse)
-            .map(|mode| self.stored.with_mode(mode).with_approval(approval))
-            .filter(|permission| self.state.permission_lock(*permission).is_none())
-            .unwrap_or_else(|| self.stored.with_approval(approval))
+            permission::of_turn(self.chosen, None, answers)
+        }
     }
 
     /// `approve`, `deny` or `stop` the turn this process runs, or the one it follows.

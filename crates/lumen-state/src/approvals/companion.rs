@@ -87,7 +87,10 @@ impl State {
         let gate = Arc::clone(&self.chat.approval.gate);
         gate.data_dir.get_or_init(|| self.host.data_dir.clone());
         let asking = Arc::clone(&gate);
-        let ask: ApprovalHook = if permission == Permission::Refuse || self.chat.unattended {
+        let ask: ApprovalHook = if self.chat.unattended {
+            // A question or a plan review would wait for nobody as well.
+            Arc::new(|_| ApprovalDecision::Deny)
+        } else if permission == Permission::Refuse {
             Arc::new(move |request| match request.kind {
                 ApprovalKind::Tool => ApprovalDecision::Deny,
                 _ => asking.request(owner, request),

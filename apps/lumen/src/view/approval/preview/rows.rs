@@ -244,6 +244,11 @@ pub(super) fn hunk_row(
             .child(skip)
             .child(allow);
         diff_preview::hunk_header(inner_w, &hunk.header, added, removed, action, action_w)
+    } else if denied {
+        let word = tr("permission.card.skipped");
+        let width = text_width_px(&word, FS_TINY, true).ceil() + 1.0;
+        let tag = El::text(word, FS_TINY, muted()).size(Size::Fixed(width), Size::Fixed(16.0));
+        diff_preview::hunk_header(inner_w, &hunk.header, added, removed, tag, width)
     } else {
         diff_preview::hunk_header(inner_w, &hunk.header, added, removed, row(), 0.0)
     }

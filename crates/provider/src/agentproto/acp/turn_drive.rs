@@ -57,7 +57,7 @@ pub(super) fn run_turn(
         next_token: 0,
         terminals: Terminals::default(),
         waiters: Vec::new(),
-        allowed_kinds: HashSet::new(),
+        always: Vec::new(),
         granted: Vec::new(),
         written: HashSet::new(),
         cancel_at: None,

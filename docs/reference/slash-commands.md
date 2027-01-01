@@ -106,7 +106,7 @@ Dynamic MCP prompt commands (`/mcp-prompts`, `/mcp-resources`, `/mcp-read`, `/mc
 - Commands that change persistent settings save immediately: `/permission`, `/approvals`, `/keepawake`, `/notify`, `/theme`, `/vim`, `/format-on-save`, `/workspace`, `/cwd`, `/mode`, `/model`, `/provider`, `/effort`.
 - `!command` in the composer runs a local shell command; slash commands do not.
 - Plugin aliases resolve before the built-in table for active trusted plugins.
-- The `lumen remote` REPL routes `/new`, `/sessions`, `/open`, `/diff`, `/git`, `/spawn`, `/agents`, `/permission`, `/approvals`, and `/keepawake`, and handles `/help`, `/approve`, `/deny`, `/stop`, and `/quit` directly. It refuses `/approvals auto` and a permission that runs things without asking, any other slash command, and any `!cmd`.
+- The `lumen remote` REPL routes `/new`, `/sessions`, `/open`, `/diff`, `/git`, `/spawn`, `/agents`, `/permission`, `/approvals`, and `/keepawake`, and handles `/help`, `/approve`, `/deny`, `/stop`, and `/quit` directly. It refuses `/approvals auto` and every permission looser than the one stored on the machine, any other slash command, and any `!cmd`.
 - Subcommand argument details live in the guide pages linked from the [documentation index](../README.md).
 
 `/skill:<name> [request]` expands an enabled skill from the Skills page into a prompt; `/skill:` appears in the slash suggestion popover with the skill description. The popover also lists workspace custom commands, MCP prompts (`/mcp:<server>:<name>`) and all built-in commands filtered by the typed `/` prefix.

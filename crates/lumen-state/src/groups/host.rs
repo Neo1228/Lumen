@@ -11,10 +11,11 @@ use crate::tick::ExternalPollState;
 
 /// What the hosting process provides: data directory, clipboard, tasks and scene flags.
 pub(crate) struct Host {
+    /// The desktop app has not started in this data folder yet, and no release without the
+    /// marker has used it. Stored, because the command line may come first.
+    pub(crate) new_install: bool,
     /// A policy the settings only display, set by the `settings-managed` scene. It can add locks
     /// on screen; it never replaces or loosens the system policy.
-    /// This data folder was never used before this start.
-    pub(crate) new_install: bool,
     pub(crate) scene_policy: Option<Arc<lumen_common::admin_policy::AdminPolicy>>,
     pub(crate) clipboard: Box<dyn Clipboard>,
     /// Set once a named scene was applied: scrolls jump instead of gliding, so a scene renders

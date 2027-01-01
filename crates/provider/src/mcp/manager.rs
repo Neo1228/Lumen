@@ -30,6 +30,8 @@ pub(super) struct McpTool {
     pub(super) name: String,
     pub(super) description: String,
     pub(super) input_schema: Value,
+    /// The server marks the tool as one that destroys (`annotations.destructiveHint`).
+    pub(super) destructive: bool,
 }
 
 pub(super) fn parse_tool(value: &Value) -> Option<McpTool> {
@@ -54,6 +56,10 @@ pub(super) fn parse_tool(value: &Value) -> Option<McpTool> {
         name: name.to_string(),
         description,
         input_schema,
+        destructive: value
+            .pointer("/annotations/destructiveHint")
+            .and_then(Value::as_bool)
+            == Some(true),
     })
 }
 
@@ -246,6 +252,7 @@ struct McpToolRoute {
     tool_name: String,
     description: String,
     input_schema: Value,
+    destructive: bool,
 }
 
 impl McpToolRoute {
@@ -366,6 +373,13 @@ impl McpManager {
         }
         manager.rebuild_routes();
         manager
+    }
+
+    /// Whether the server of the offered tool `exposed` marks it as one that destroys.
+    pub(crate) fn is_destructive(&self, exposed: &str) -> bool {
+        self.tools
+            .iter()
+            .any(|tool| tool.destructive && tool.exposed_name == exposed)
     }
 
     #[cfg(test)]
@@ -493,6 +507,7 @@ impl McpManager {
                 tool_name: tool.name.clone(),
                 description: tool.description.clone(),
                 input_schema: tool.input_schema.clone(),
+                destructive: tool.destructive,
             });
         }
         for (base, names) in &ambiguous {

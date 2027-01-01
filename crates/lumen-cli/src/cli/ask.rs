@@ -4,9 +4,10 @@ use crate::error::CliError;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use lumen_state::{Permission, State};
+use lumen_state::State;
 
-use super::{invalid_argument, run_permission, spec, state_with_data_dir};
+use super::run_permission::{self, RunPermission};
+use super::{invalid_argument, spec, state_with_data_dir};
 
 /// Wall-clock limit for one headless prompt turn, in seconds.
 const ASK_TIMEOUT_SECS: u64 = 300;
@@ -52,16 +53,14 @@ pub(super) fn ask_once(
     prompt: &str,
     workspace: Option<&Path>,
     data_dir: Option<&Path>,
-    permission: impl FnOnce(Permission) -> Permission,
+    permission: RunPermission,
     new_session: bool,
 ) -> Result<AskAnswer, CliError> {
     lumen_core::scratch::sweep_in_background();
     let mut state = state_with_data_dir(data_dir);
     state.set_external_polling(false);
     state.set_session_only_writer(true);
-    let permission = permission(state.permission());
-    // A card would wait for nobody, but a paired phone may still answer what Auto leaves over.
-    state.set_run_permission(permission, permission != Permission::Auto);
+    permission.apply_unattended(&mut state);
     if let Some(workspace) = workspace {
         if !workspace.is_dir() {
             return Err(format!("workspace is not a directory: {}", workspace.display()).into());
@@ -146,7 +145,7 @@ pub(super) fn run_ask(args: &[String], data_dir: Option<&Path>) -> Result<i32, C
         &prompt,
         workspace_path.as_deref(),
         data_dir,
-        |stored| permission.apply(stored),
+        permission,
         new_session,
     )?;
     if json {

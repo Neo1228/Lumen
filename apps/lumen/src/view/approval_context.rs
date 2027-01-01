@@ -225,6 +225,9 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
     if let Some(text) = state.approval_reach(id).or_else(place) {
         paragraphs.push(plain(text, false));
     }
+    if state.approval_is_unknown(id) {
+        paragraphs.push(plain(tr("permission.card.unknown"), false));
+    }
     if let Some(text) = context.description.as_deref() {
         paragraphs.push(Paragraph {
             warn: false,

@@ -71,19 +71,9 @@ impl State {
         self.app.updates.settings.channel = self.update_channel_in_force();
     }
 
-    /// Take the stored permission, as far as the policy allows it. An older release writes a mode
-    /// and an approval policy instead: they are read once and the next save leaves them out.
-    /// Beside a permission they are the newer choice, since such a release carries the key it
-    /// does not know along unchanged.
-    pub(crate) fn restore_permission(&mut self, stored: &str, old_mode: &str, old_approval: &str) {
-        self.models.permission = if old_mode.is_empty() && old_approval.is_empty() {
-            Permission::parse(stored).unwrap_or_default()
-        } else {
-            Permission::from_old(
-                HarnessMode::parse(old_mode).unwrap_or(HarnessMode::Build),
-                ApprovalMode::parse(old_approval).unwrap_or(ApprovalMode::Ask),
-            )
-        };
+    /// Take the stored permission, as far as the policy allows it.
+    pub(crate) fn restore_permission(&mut self, stored: Permission) {
+        self.models.permission = stored;
         self.enforce_admin_mode();
     }
 

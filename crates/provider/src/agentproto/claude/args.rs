@@ -45,3 +45,34 @@ pub(crate) fn command_args(request: &ChatRequest, resume: Option<&str>) -> Vec<S
 pub(super) fn effort_arg(effort: Effort) -> &'static str {
     effort.as_str()
 }
+
+/// The rule "always allow" makes of a Bash call, and its label: this command and no other. The
+/// CLI suggests a prefix (`npm test:*`) or a whole mode instead, which would run commands nobody
+/// has seen. `None` when it suggests nothing, for other tools, whose rules name the tool and not
+/// the call, and for a command its rules would read as a pattern.
+pub(super) fn exact_rule(
+    tool: &str,
+    input: &Value,
+    suggestions: &[Value],
+) -> Option<(Value, String)> {
+    let suggested = suggestions
+        .iter()
+        .find(|one| one["type"] == "addRules" && one["behavior"] == "allow")?;
+    let command = input.get("command").and_then(Value::as_str)?;
+    if tool != "Bash" || command.trim().is_empty() || command.contains(['*', '\n', '\\']) {
+        return None;
+    }
+    let (destination, label) = match suggested["destination"].as_str() {
+        Some("localSettings" | "projectSettings") => {
+            ("localSettings", "chat_agents.approval.always_command")
+        }
+        _ => ("session", "chat_agents.approval.always_command_session"),
+    };
+    let rule = json!({
+        "type": "addRules",
+        "rules": [{"toolName": "Bash", "ruleContent": command}],
+        "behavior": "allow",
+        "destination": destination,
+    });
+    Some((rule, lumen_i18n::tr(label)))
+}

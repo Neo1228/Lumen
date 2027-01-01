@@ -12,6 +12,15 @@ pub(super) fn parse_args(call: &PendingCall) -> Result<Value, ToolError> {
     }
 }
 
+/// `hook` for a call whose server says that it destroys, which the card then repeats.
+fn says_it_destroys(hook: &crate::types::ApprovalHook) -> crate::types::ApprovalHook {
+    let hook = std::sync::Arc::clone(hook);
+    std::sync::Arc::new(move |mut request: crate::types::ApprovalRequest| {
+        request.context.destructive = true;
+        hook(request)
+    })
+}
+
 /// Per-request context a tool call needs.
 pub(super) struct StepContext<'a> {
     pub(super) request: &'a ChatRequest,
@@ -258,13 +267,18 @@ pub(super) fn run_call(
             .then(|| crate::approval_risk::secret_reason(command, root))
             .flatten()
     });
+    let marked = request
+        .approval
+        .as_ref()
+        .filter(|_| mcp.is_destructive(name))
+        .map(says_it_destroys);
     let selection = match request_approval(
         request.mode,
         name,
         &args,
         approval_detail(name, &args),
         preview,
-        request.approval.as_ref(),
+        marked.as_ref().or(request.approval.as_ref()),
         required,
     ) {
         Ok(selection) => selection,

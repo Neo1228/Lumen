@@ -38,11 +38,11 @@
 
 | Value | What happens |
 | --- | --- |
-| **Plan only** (`plan`) | Reads and makes a plan. Nothing changes unless you allow it |
+| **Plan only** (`plan`) | Reads and makes a plan. Nothing changes unless you allow it. An ACP agent without a plan mode does not start: nothing would hold it |
 | **Ask first** (`ask`, default) | Asks before edits and commands |
 | **Edit freely** (`edit`) | Edits project files without asking. Commands, deletions and secret files still ask |
-| **Run without asking** (`auto`) | Edits and commands run without asking. Only what a rule reserves for you still asks |
-| **Full access** (`full`) | Also edits outside the project, and Codex leaves its sandbox. An ACP agent without such a mode still asks |
+| **Run without asking** (`auto`) | Edits and commands run without asking. Rules, secrets and leaving the sandbox still ask |
+| **Full access** (`full`) | Edits and commands run without asking, also outside the project. Rules, secrets and leaving the sandbox still ask, and so does an ACP agent without such a mode |
 
 - Switch with `/permission plan|ask|edit|auto|full`; the default is `ask` and the choice is stored. A mode and an approval policy stored by an earlier release become the one value that allows no more than the two did.
 - `Stop` denies all pending approval requests.

@@ -15,6 +15,8 @@ mod control;
 mod control_tests;
 mod devices;
 mod emulator;
+#[cfg(test)]
+mod entry_tests;
 mod file;
 mod git;
 mod groups;

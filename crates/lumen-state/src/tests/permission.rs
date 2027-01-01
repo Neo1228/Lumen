@@ -4,52 +4,97 @@
 use lumen_provider::Permission;
 
 use super::support::*;
+use crate::State;
 
-/// Every pair of the two old settings and the value it is read as.
+/// A store with the keys given, and nothing else an older or newer release would write.
+fn store_with(data: &std::path::Path, keys: &[(&str, &str)]) {
+    let text = include_str!("golden/store_v4_two_settings.json");
+    let mut store: serde_json::Value = serde_json::from_str(text).expect("json");
+    let store_keys = store.as_object_mut().expect("an object");
+    store_keys.remove("mode");
+    store_keys.remove("approval");
+    for (key, value) in keys {
+        store_keys.insert((*key).to_owned(), (*value).into());
+    }
+    std::fs::create_dir_all(data).expect("data folder");
+    std::fs::write(data.join("sessions.json"), store.to_string()).expect("store");
+}
+
+/// Whatever a store holds, and however it gets there: the value of the next start is the same
+/// whether the desktop app or a session-only writer (`lumen ask`, the SSH session, the stdio
+/// server) saved last, and the two old keys are gone from the file and its journal.
 #[test]
-fn each_old_pair_is_read_as_the_stricter_value() {
-    let (mut state, _dir) = fresh_state("permission-pairs");
-    for (mode, auto, ask, deny) in [
-        ("plan", Permission::Plan, Permission::Plan, Permission::Plan),
-        (
-            "build",
-            Permission::Auto,
-            Permission::Ask,
-            Permission::Refuse,
-        ),
-        (
-            "accept-edits",
-            Permission::Auto,
-            Permission::Edit,
-            Permission::Refuse,
-        ),
-        (
-            "full",
-            Permission::Full,
-            Permission::Full,
-            Permission::Refuse,
-        ),
-    ] {
-        for (approval, expected) in [("auto", auto), ("ask", ask), ("deny", deny)] {
-            state.restore_permission("", mode, approval);
-            assert_eq!(state.permission(), expected, "{mode} + {approval}");
+fn no_writer_drops_or_passes_on_the_old_settings() {
+    let pair = |mode, approval| vec![("mode", mode), ("approval", approval)];
+    let mut stores = Vec::new();
+    for mode in ["plan", "build", "accept-edits", "full"] {
+        for approval in ["auto", "ask", "deny"] {
+            stores.push(pair(mode, approval));
+            for newer in ["auto", "plan", "full"] {
+                let mut both = pair(mode, approval);
+                both.push(("permission", newer));
+                stores.push(both);
+            }
+        }
+    }
+    stores.push(vec![("permission", "refuse")]);
+    stores.push(vec![("permission", "everything")]);
+    stores.push(vec![]);
+    for keys in stores {
+        let word = |key: &str| {
+            keys.iter()
+                .find(|(one, _)| *one == key)
+                .map_or("", |(_, value)| *value)
+        };
+        let expected = Permission::from_store(word("permission"), word("mode"), word("approval"));
+        for session_only in [true, false] {
+            for saves in [1, 2] {
+                let what = format!("{keys:?}, session only: {session_only}, {saves} saves");
+                let dir = fresh_dir("permission-writers");
+                let data = dir.join("data");
+                store_with(&data, &keys);
+                for run in 0..saves {
+                    let mut state = State::headless_with_data_dir(data.clone());
+                    assert_eq!(state.permission(), expected, "{what}: read {run}");
+                    state.set_session_only_writer(session_only);
+                    if session_only {
+                        // What one run was started with is not the stored choice.
+                        state.set_run_permission(Permission::Full, true);
+                    }
+                    state.new_session();
+                    state.save();
+                    state.flush_saves();
+                }
+                for file in ["sessions.json", "sessions.log.jsonl"] {
+                    let text = std::fs::read_to_string(data.join(file)).unwrap_or_default();
+                    for old in ["\"mode\":", "\"approval\":", "\"approval\" :"] {
+                        assert!(!text.contains(old), "{what}: {file} keeps {old}");
+                    }
+                }
+                let next = State::new_with_data_dir(data);
+                assert_eq!(next.permission(), expected, "{what}: the next start");
+            }
         }
     }
 }
 
+/// The first use of a data folder by the command line stores no permission of its own run.
 #[test]
-fn an_older_release_that_wrote_last_is_believed_and_a_future_word_asks() {
-    let dir = fresh_dir("permission-both");
-    let (mut state, _data) = fresh_state("permission-both");
-    state.restore_permission("full", "plan", "ask");
-    assert_eq!(state.permission(), Permission::Plan);
-    state.restore_permission("full", "", "deny");
-    assert_eq!(state.permission(), Permission::Refuse);
-    state.restore_permission("everything", "", "");
-    assert_eq!(state.permission(), Permission::Ask);
-    state.restore_permission("", "", "");
-    assert_eq!(state.permission(), Permission::Ask);
-    drop(dir);
+fn a_run_of_the_command_line_stores_no_permission_of_its_own() {
+    let dir = fresh_dir("permission-first-run");
+    let data = dir.join("data");
+    let mut state = State::headless_with_data_dir(data.clone());
+    state.set_session_only_writer(true);
+    state.set_run_permission(Permission::Auto, false);
+    // Nothing on disk to take the settings over from: the run writes the whole store.
+    for file in ["sessions.json", "sessions.log.jsonl"] {
+        let _ = std::fs::remove_file(data.join(file));
+    }
+    state.new_session();
+    state.save();
+    state.flush_saves();
+    drop(state);
+    assert_eq!(State::new_with_data_dir(data).permission(), Permission::Ask);
 }
 
 #[test]
@@ -165,17 +210,25 @@ mod agents {
     ) -> Seen {
         state.models.permission = permission;
         let hook = state.approval_hook(MAIN_TURN_OWNER).expect("a hook");
-        try_call(state, agent, call, permission.mode(), hook)
+        let provider = match agent {
+            ProbeAgent::Codex => "codex-cli",
+            _ => "another",
+        };
+        try_call(state, agent, call, permission.mode_on(provider), hook)
     }
 
     /// Read, edit, routine command, destructive command, network call.
     const fn expected(permission: Permission, agent: ProbeAgent) -> [Seen; 5] {
-        use ProbeAgent::{Acp, AcpPlain, Claude, Codex, Native};
+        use ProbeAgent::{Acp, AcpPlain, AcpSilent, Claude, Codex, Native};
         match (permission, agent) {
+            // Nothing would hold an agent without a plan mode: its turn does not start.
+            (Permission::Plan | Permission::Refuse, AcpPlain | AcpSilent) => [Refused; 5],
             // The built-in agent makes no change in Plan, asked or not.
             (Permission::Plan, Native) => [Ran, Refused, Refused, Refused, Refused],
             // A command stays inside Codex's read-only sandbox.
             (Permission::Plan, Codex) => [Ran, Asked, Ran, Asked, Asked],
+            // An agent that asks nothing does what it likes, as the sentence under Ask says.
+            (_, AcpSilent) => [Ran; 5],
             (Permission::Plan | Permission::Ask, Native | Claude | Acp | AcpPlain) => {
                 [Ran, Asked, Asked, Asked, Asked]
             }
@@ -195,7 +248,7 @@ mod agents {
     #[test]
     fn every_permission_does_for_every_agent_what_it_says() {
         let (mut state, _dir) = fresh_state("permission-matrix");
-        for permission in Permission::OFFERED.into_iter().chain([Permission::Refuse]) {
+        for permission in Permission::ALL {
             for agent in ProbeAgent::ALL {
                 let seen = ProbeCall::ALL.map(|call| under(&mut state, permission, agent, call));
                 assert_eq!(
@@ -287,7 +340,7 @@ mod agents {
                         assert!(after != Ran || before == Ran, "{what} runs unasked now");
                         // Blocking must not turn into asking.
                         assert!(
-                            before != Refused || after == Refused || mode == HarnessMode::Plan,
+                            before != Refused || after == Refused,
                             "{what} was refused and is {after:?} now"
                         );
                     }
@@ -308,7 +361,7 @@ mod agents {
     #[test]
     fn nothing_waits_for_a_person_in_a_process_nobody_watches() {
         let (mut state, _dir) = fresh_state("permission-unattended");
-        for permission in [Permission::Plan, Permission::Edit, Permission::Ask] {
+        for permission in Permission::ALL {
             state.set_run_permission(permission, true);
             for agent in ProbeAgent::ALL {
                 for call in ProbeCall::ALL {

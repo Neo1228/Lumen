@@ -72,6 +72,8 @@ fn populated() -> (State, TestDir) {
     state.layout.inspector_width = 333.25;
     state.layout.inspector_wide = true;
     state.models.permission = Permission::Refuse;
+    // The desktop app has started in this folder before.
+    state.host.new_install = false;
     state.set_focus(FocusArea::Viewer);
     state.code.vim_mode = true;
     state.code.format_on_save = true;

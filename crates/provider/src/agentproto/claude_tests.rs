@@ -115,7 +115,7 @@ fn permission_round_trip_streams_text_tools_and_usage() {
     assert_eq!(seen[0].detail, "npm test");
     assert_eq!(
         seen[0].always_label.as_deref(),
-        Some("Always allow npm commands")
+        Some("Always allow this exact command in this session")
     );
 }
 
@@ -272,4 +272,73 @@ fn a_missing_conversation_on_resume_asks_the_caller_to_start_fresh() {
     );
     assert!(matches!(outcome, Outcome::Finished(Err(_))));
     assert!(events.iter().any(|e| matches!(e, ChatEvent::Error(_))));
+}
+
+/// The CLI suggests a prefix, a whole tool or a mode; "always" grants the command on the card.
+#[test]
+fn always_grants_the_command_shown_not_what_the_cli_suggests() {
+    let rule = |tool: &str, content: &str| {
+        json!([{"type": "addRules", "behavior": "allow", "destination": "localSettings",
+            "rules": [{"toolName": tool, "ruleContent": content}]}])
+    };
+    let wire = connect(move |mut agent| {
+        read_user_message(&mut agent);
+        for (id, tool, input, suggested, granted) in [
+            (
+                "a",
+                "Bash",
+                json!({"command": "npm test"}),
+                rule("Bash", "npm:*"),
+                Some("npm test"),
+            ),
+            (
+                "b",
+                "Bash",
+                json!({"command": "ls *.rs"}),
+                rule("Bash", "ls:*"),
+                None,
+            ),
+            (
+                "c",
+                "WebFetch",
+                json!({"url": "https://a.test"}),
+                rule("WebFetch", "domain:a.test"),
+                None,
+            ),
+            (
+                "d",
+                "Bash",
+                json!({"command": "npm test"}),
+                json!([{"type": "setMode", "mode": "acceptEdits", "destination": "session"}]),
+                None,
+            ),
+        ] {
+            let reply = permission(
+                &mut agent,
+                id,
+                tool,
+                input,
+                json!({"permission_suggestions": suggested}),
+            );
+            let rules = &reply["response"]["updatedPermissions"];
+            match granted {
+                Some(command) => {
+                    assert_eq!(
+                        rules[0]["rules"],
+                        json!([{"toolName": "Bash", "ruleContent": command}]),
+                        "{id}"
+                    );
+                    assert_eq!(rules.as_array().map(Vec::len), Some(1), "{id}");
+                }
+                None => assert!(rules.is_null(), "{id}: {rules}"),
+            }
+        }
+        result(&mut agent, "ok");
+    });
+    let (hook, seen) = recording_hook(|_| ApprovalDecision::ApproveAlways);
+    let req = request(HarnessMode::Build, Some(hook));
+    run(wire, &req, false, &mut |_| {}).unwrap();
+    let seen = seen.lock().unwrap();
+    let labels: Vec<bool> = seen.iter().map(|one| one.always_label.is_some()).collect();
+    assert_eq!(labels, [true, false, false, false]);
 }

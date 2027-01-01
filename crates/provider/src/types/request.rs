@@ -137,6 +137,8 @@ pub struct ApprovalContext {
     pub explicit: bool,
     /// The command asks for the network, which the command sandbox closes.
     pub network: bool,
+    /// The MCP server itself marks the tool as one that destroys.
+    pub destructive: bool,
     /// How far the command reaches once it runs; `None` when Lumen does not know.
     pub reach: Option<Reach>,
     /// The command runs inside the sandbox and the user chose to be asked only to leave it:

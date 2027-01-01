@@ -19,7 +19,7 @@ use lumen_core::session::RoleKind;
 use lumen_remote::{
     RemoteChannel, RemoteConfig, ensure_host_key, ensure_password_file, load_authorized_keys,
 };
-use lumen_state::State;
+use lumen_state::{Permission, State};
 use sanitize::{plain, plain_line};
 
 /// Loopback host the SSH REPL listens on unless `--bind` says otherwise.
@@ -292,14 +292,12 @@ enum Route {
 /// Decide what `trimmed` is. The composer behind `State::submit` runs `!shell` lines and
 /// every slash command (`/run`, `/rm`, `/cd`, ...), so anything outside [`REMOTE_COMMANDS`]
 /// that looks like a command is refused here rather than forwarded.
-fn route(trimmed: &str) -> Route {
+/// `stored` is the permission of this machine, `current` the one in force in this session.
+fn route(trimmed: &str, stored: Permission, current: Permission) -> Route {
     if lumen_core::text::is_slash_command(trimmed) {
-        let mut words = trimmed.split_whitespace();
-        let word = words.next().unwrap_or("");
-        if permission::widens(word, words.next()) {
-            return Route::Refused(
-                "turning approvals off from a remote session is not allowed; change it on the desktop",
-            );
+        let word = trimmed.split_whitespace().next().unwrap_or("");
+        if permission::widens(trimmed, stored, current) {
+            return Route::Refused(permission::LOOSER);
         }
         if REMOTE_COMMANDS.contains(&word) {
             return Route::Command;
@@ -422,6 +420,8 @@ struct Repl {
     line: String,
     skip_lf: bool,
     session_id: String,
+    /// What this machine allows: nothing typed here goes beyond it.
+    stored: Permission,
     /// Bytes of each message of the active session already sent to the client.
     printed_lens: Vec<usize>,
     was_busy: bool,
@@ -459,7 +459,9 @@ impl Repl {
             .map(|session| session.messages.iter().map(|msg| msg.text.len()).collect())
             .unwrap_or_default();
         let was_busy = state.is_active();
+        let stored = state.permission();
         Self {
+            stored,
             state,
             channel,
             line: String::new(),
@@ -723,7 +725,7 @@ impl Repl {
             }
             _ => {}
         }
-        match route(trimmed) {
+        match route(trimmed, self.stored, self.state.permission()) {
             Route::Command => {
                 self.state.handle_command(trimmed);
                 self.settle();

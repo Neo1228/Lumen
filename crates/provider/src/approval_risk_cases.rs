@@ -24,7 +24,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-use super::{ApprovalRisk, classify};
+use std::path::Path;
+
+use super::{
+    ApprovalRisk, classify, classify_request, classify_request_in, is_irrevocable, is_routine,
+};
+use crate::types::ApprovalContext;
 
 fn bash(script: &str) -> Option<ApprovalRisk> {
     classify("Bash", script)
@@ -158,4 +163,148 @@ fn ordinary_commands_stay_quiet() {
     ] {
         assert_eq!(bash(script), None, "{script}");
     }
+}
+
+/// A command that takes something away for good says so, whatever runs it and whatever kind of
+/// thing it is.
+#[test]
+fn what_is_gone_for_good_is_said() {
+    let cwd = Path::new("/work/app");
+    let seen = |tool: &str, detail: &str| {
+        let risk = classify_request_in(tool, detail, None, &Default::default(), Some(cwd));
+        is_irrevocable(risk, tool, detail, Some(cwd))
+    };
+    for script in [
+        // Named by the review.
+        "sudo rm -rf /",
+        "psql -c 'DROP TABLE users'",
+        "mv notes.txt /etc/hosts",
+        "cp build/app /usr/local/bin/app",
+        "echo x > /etc/motd",
+        "rsync -a --delete src/ /mnt/backup/",
+        "sudo env A=1 rm -rf /var/lib/app",
+        "sh -c 'sudo rm -rf build'",
+        "env FOO=1 git push --force",
+        "git clean -fdx",
+        "git reset --hard HEAD~3",
+        "git push origin --delete feature",
+        "git branch -D feature",
+        "git tag -d v1.0",
+        "dd if=/dev/zero of=/dev/disk4",
+        "mkfs.ext4 /dev/sdb1",
+        // And others.
+        "sudo -u postgres psql -c 'truncate table audit'",
+        "mysql app -e 'DELETE FROM orders'",
+        "echo 'drop database app;' | psql",
+        "sqlite3 app.db 'update users set admin = 1'",
+        "docker exec db psql -U app -c 'DROP SCHEMA public CASCADE'",
+        "redis-cli FLUSHALL",
+        "mongosh app --eval 'db.dropDatabase()'",
+        "dropdb production",
+        "kubectl delete namespace staging",
+        "terraform destroy -auto-approve",
+        "docker system prune -af",
+        "docker compose down -v",
+        "aws s3 rm s3://bucket --recursive",
+        "aws ec2 terminate-instances --instance-ids i-1",
+        "gh repo delete owner/name --yes",
+        "helm uninstall api",
+        "npm unpublish package@1.0.0",
+        "git reflog expire --expire=now --all && git gc --prune=now",
+        "git filter-branch --tree-filter true HEAD",
+        "git worktree remove --force ../other",
+        "truncate -s 0 app.log",
+        "diskutil eraseDisk APFS Data disk4",
+        "crontab -r",
+        "sed -i 's/a/b/' ~/.zshrc",
+        "echo path | sudo tee /etc/paths",
+        "npx prisma migrate reset",
+        "find . -name '*.log' -exec sudo rm {} +",
+        "ssh host 'rm -rf /srv/app'",
+        "timeout 5 xargs -n 1 kubectl delete pod < pods",
+    ] {
+        for tool in ["Bash", "run_command", "execute"] {
+            assert!(seen(tool, script), "{tool}: {script}");
+        }
+    }
+    for tool in [
+        "mcp__github__delete_repository",
+        "mcp__db__dropTable",
+        "mcp__cloud__destroy-stack",
+        "mcp__store__purge_cache",
+        "delete_file",
+    ] {
+        assert!(seen(tool, "{}"), "{tool}");
+    }
+    // The server says so itself, whatever the tool is called.
+    let marked = ApprovalContext {
+        destructive: true,
+        ..Default::default()
+    };
+    let risk = classify_request_in("mcp__x__tidy", "{}", None, &marked, None);
+    assert_eq!(risk, Some(ApprovalRisk::Delete));
+    for (tool, detail) in [
+        ("Bash", "cargo test --workspace"),
+        ("Bash", "cp a.txt /work/app/b.txt"),
+        ("Bash", "mv src/a.rs src/b.rs"),
+        ("Bash", "cargo build > /dev/null 2>&1"),
+        ("Bash", "echo x > /tmp/out"),
+        ("Bash", "psql -c 'select name from users'"),
+        ("Bash", "git push origin main"),
+        ("Bash", "rsync -a src/ out/"),
+        ("Bash", "sudo make install"),
+        ("Bash", "docker ps"),
+        ("Bash", "git commit -m 'drop the old table with psql'"),
+        ("mcp__github__list_issues", "{}"),
+        ("mcp__db__query", "{}"),
+    ] {
+        assert!(!seen(tool, detail), "{tool}: {detail}");
+    }
+}
+
+#[test]
+fn a_rule_that_remembers_is_never_offered_for_a_write_outside() {
+    // Without the folder, as the gate asks, any path that may lie outside counts.
+    for script in ["cp a /work/app/b", "echo x > ~/notes", "mv a ../b"] {
+        assert_eq!(
+            classify_request("Bash", script, None, &Default::default()),
+            Some(ApprovalRisk::Overwrite),
+            "{script}"
+        );
+    }
+}
+
+#[test]
+fn only_everyday_commands_are_routine() {
+    for script in [
+        "cargo test --offline --workspace -- --nocapture",
+        "git status && git diff --stat",
+        "rg -n retry src | head -20",
+        "npm run test:unit",
+        "cargo build 2>&1 | tail -5",
+        "sudoers --version",
+        "ls -la",
+    ] {
+        assert!(is_routine("Bash", script), "{script}");
+    }
+    for script in [
+        "./deploy.sh",
+        "python migrate.py",
+        "make release",
+        "npm run deploy",
+        "npm install left-pad",
+        "cargo run",
+        "curl -X POST https://api.local/reset",
+        "ls $(./list.sh)",
+        "echo x > notes.txt",
+        "git push",
+        "git branch -f main HEAD~1",
+        "find . -exec ./run {} +",
+        "sed -i s/a/b/ x",
+        "ssh host ls",
+        "",
+    ] {
+        assert!(!is_routine("Bash", script), "{script}");
+    }
+    assert!(!is_routine("mcp__x__ls", "ls"), "no command");
 }

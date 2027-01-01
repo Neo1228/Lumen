@@ -1,3 +1,4 @@
+use super::args::exact_rule;
 use super::*;
 
 impl Turn<'_> {
@@ -110,9 +111,8 @@ impl Turn<'_> {
             }
             _ => {
                 let (edit, preview) = edit_preview(&self.request.cwd, &tool, &input);
-                let always_label = suggestions
-                    .first()
-                    .map(|_| format!("Always allow {}", tool_label(&tool, &input)));
+                let (suggestions, always_label) = exact_rule(&tool, &input, &suggestions).unzip();
+                let suggestions = suggestions.into_iter().collect();
                 (
                     PendingAsk::Tool {
                         request_id: request_id.clone(),
@@ -774,19 +774,5 @@ pub(super) fn approval_context(body: &Value) -> ApprovalContext {
         subagent: None,
         withdrawn: None,
         ..ApprovalContext::default()
-    }
-}
-
-pub(super) fn tool_label(tool: &str, input: &Value) -> String {
-    match tool {
-        "Bash" => input
-            .get("command")
-            .and_then(Value::as_str)
-            .and_then(|command| command.split_whitespace().next())
-            .map_or_else(
-                || "commands".to_string(),
-                |first| format!("{first} commands"),
-            ),
-        other => other.to_string(),
     }
 }

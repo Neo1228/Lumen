@@ -1,6 +1,7 @@
 //! On-disk schema of `sessions.json` and the per-session serialization cache.
 
 use lumen_core::session::ToolRound;
+use lumen_provider::Permission;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -77,12 +78,10 @@ pub(crate) struct Store<'a, S> {
     pub(crate) model: Cow<'a, str>,
     #[serde(default)]
     pub(crate) effort: Cow<'a, str>,
-    /// What agents may do without asking.
-    #[serde(default)]
-    pub(crate) permission: Cow<'a, str>,
-    /// The mode of a release that kept two settings; read once, never written.
-    #[serde(default, skip_serializing)]
-    pub(crate) mode: Cow<'a, str>,
+    /// What agents may do without asking. It reads and writes its own keys, so no writer of a
+    /// store can pass the older pair on unread or drop it.
+    #[serde(flatten)]
+    pub(crate) permission: StoredPermission,
     #[serde(default)]
     pub(crate) total_tokens: u64,
     #[serde(default)]
@@ -139,9 +138,6 @@ pub(crate) struct Store<'a, S> {
         deserialize_with = "lumen_core::lenient::or_default"
     )]
     pub(crate) split_editor: Option<crate::editor::SplitRecord>,
-    /// The approval policy of such a release; read once, never written.
-    #[serde(default, skip_serializing)]
-    pub(crate) approval: Cow<'a, str>,
     #[serde(default)]
     pub(crate) focus: Cow<'a, str>,
     #[serde(default)]
@@ -182,9 +178,58 @@ pub(crate) struct Store<'a, S> {
     /// Saved after plain entries stopped being the default: a plain choice now was picked.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) tool_models: bool,
+    /// Written by the process that first used this data folder, until the desktop app has started
+    /// in it: the folder is a new installation, whoever came first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) new_install: bool,
     /// What a newer build stored and this one does not know.
     #[serde(flatten)]
     pub(crate) extra: Cow<'a, lumen_core::lenient::Extra>,
+}
+
+/// The permission keys of a store: read from `permission` and the `mode` and `approval` of older
+/// releases together, by [`Permission::from_store`], and written as `permission` alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "PermissionWords", into = "PermissionWord")]
+pub(crate) struct StoredPermission(pub(crate) Permission);
+
+#[derive(Deserialize)]
+struct PermissionWords {
+    #[serde(default)]
+    permission: serde_json::Value,
+    #[serde(default)]
+    mode: serde_json::Value,
+    #[serde(default)]
+    approval: serde_json::Value,
+}
+
+#[derive(Serialize)]
+struct PermissionWord {
+    permission: &'static str,
+}
+
+impl From<PermissionWords> for StoredPermission {
+    fn from(words: PermissionWords) -> Self {
+        // Something that is no word is a choice that cannot be read, not a missing one.
+        let word = |value: serde_json::Value| match value {
+            serde_json::Value::Null => String::new(),
+            serde_json::Value::String(word) => word,
+            other => other.to_string(),
+        };
+        Self(Permission::from_store(
+            &word(words.permission),
+            &word(words.mode),
+            &word(words.approval),
+        ))
+    }
+}
+
+impl From<StoredPermission> for PermissionWord {
+    fn from(stored: StoredPermission) -> Self {
+        Self {
+            permission: stored.0.as_str(),
+        }
+    }
 }
 
 /// A store as read from disk or the log.

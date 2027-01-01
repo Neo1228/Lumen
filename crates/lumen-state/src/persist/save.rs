@@ -14,7 +14,7 @@ use crate::State;
 use crate::model::Session;
 use crate::types::FocusArea;
 
-use self::store::{PERSIST_VERSION, Store};
+use self::store::{PERSIST_VERSION, Store, StoredPermission};
 use super::writer::{self, SaveStatus};
 use super::*;
 use crate::status::{StatusKind, StatusMessage};
@@ -338,8 +338,12 @@ impl State {
             provider: Cow::Borrowed(&self.models.provider),
             model: Cow::Borrowed(&self.models.model),
             effort: Cow::Borrowed(self.models.effort.as_str()),
-            permission: Cow::Borrowed(self.models.permission.as_str()),
-            mode: Cow::Borrowed(""),
+            permission: StoredPermission(if self.store.session_only_writer {
+                self.store.stored_permission
+            } else {
+                self.models.permission
+            }),
+            new_install: self.host.new_install,
             total_tokens: self.chats.total_tokens,
             total_cost: self.chats.total_cost,
             cwd: self.ws.cwd.to_string_lossy(),
@@ -377,7 +381,6 @@ impl State {
             dock: Cow::Borrowed(self.dock()),
             split_diff: self.split_diff_record(),
             split_editor: self.split_editor_record(),
-            approval: Cow::Borrowed(""),
             focus: Cow::Borrowed(focus),
             viewer_path: Cow::Borrowed(viewer_path),
             viewer_scroll: self.preview.viewer_scroll,
@@ -663,6 +666,12 @@ impl State {
                         }
                         if let Some(risk) = self.approval_risk(item.id) {
                             card["risk"] = lumen_i18n::tr(risk.message_key()).into();
+                        }
+                        if let Some(reach) = self.approval_reach(item.id) {
+                            card["reach"] = reach.into();
+                        }
+                        if self.approval_is_unknown(item.id) {
+                            card["unknown"] = lumen_i18n::tr("permission.card.unknown").into();
                         }
                         if let Some(reason) = extra.context.reason {
                             card["reason"] = reason.into();

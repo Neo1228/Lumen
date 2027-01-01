@@ -9,7 +9,7 @@ use crate::State;
 use crate::approvals::Owner;
 use crate::checkpoints::MAX_OBJECT_BYTES;
 use lumen_i18n::{Arg, tr, tr_args};
-use lumen_provider::approval_risk::ApprovalRisk;
+use lumen_provider::approval_risk::{ApprovalRisk, is_irrevocable, is_routine, runs_command};
 
 /// What a tool call will do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,26 +132,6 @@ fn name_words(tool: &str) -> Vec<String> {
     words
 }
 
-fn is_command(tool: &str) -> bool {
-    matches!(
-        tool.to_ascii_lowercase().as_str(),
-        "bash"
-            | "shell"
-            | "powershell"
-            | "terminal"
-            | "exec"
-            | "execute"
-            | "local_shell"
-            | "shell_command"
-            | "exec_command"
-            | "run_command"
-            | "run_commands"
-            | "run_shell_command"
-            | "run_terminal_cmd"
-            | "run_terminal_command"
-    )
-}
-
 /// Words that say a call changes something; they outweigh any word that says it only looks.
 const CHANGES: &[&str] = &[
     "add",
@@ -189,8 +169,24 @@ const CHANGES: &[&str] = &[
 const READS: &[&str] = &["glob", "grep", "list", "ls", "read", "search", "view"];
 
 /// The headline and undo answer of a call that carries no diff. `snapshots` says whether the
-/// run's commands are checkpointed. Nothing is said of what is not known.
-fn call_summary(tool: &str, risk: Option<ApprovalRisk>, snapshots: bool) -> (String, Option<Undo>) {
+/// run's commands are checkpointed, `irrevocable` whether the call is known to take something away
+/// for good: that is said whatever kind of tool it is. Nothing is said of what is not known.
+fn call_summary(
+    tool: &str,
+    risk: Option<ApprovalRisk>,
+    irrevocable: bool,
+    snapshots: bool,
+) -> (String, Option<Undo>) {
+    let (headline, undo) = call_words(tool, risk, irrevocable, snapshots);
+    (headline, if irrevocable { Some(Undo::No) } else { undo })
+}
+
+fn call_words(
+    tool: &str,
+    risk: Option<ApprovalRisk>,
+    irrevocable: bool,
+    snapshots: bool,
+) -> (String, Option<Undo>) {
     if let Some((server, name)) = tool
         .strip_prefix("mcp__")
         .and_then(|rest| rest.split_once("__"))
@@ -201,18 +197,16 @@ fn call_summary(tool: &str, risk: Option<ApprovalRisk>, snapshots: bool) -> (Str
         );
         return (text, None);
     }
-    if is_command(tool) {
+    if runs_command(tool) {
         let id = match risk {
-            Some(ApprovalRisk::Delete) => "ui_polish.outcome.command_deletes",
             Some(ApprovalRisk::ForcePush) => "ui_polish.outcome.command_rewrites",
+            Some(ApprovalRisk::Delete) => "ui_polish.outcome.command_deletes",
             _ => "ui_polish.outcome.command",
         };
-        // A deletion may take ignored files or reach past the folder.
-        let undo = match risk {
-            Some(ApprovalRisk::Delete | ApprovalRisk::ForcePush) => Some(Undo::No),
-            None | Some(ApprovalRisk::SecretFile) if snapshots => Some(Undo::Files),
-            _ => None,
-        };
+        // What another risk does may reach past the folder a snapshot keeps.
+        let undo =
+            (snapshots && !irrevocable && matches!(risk, None | Some(ApprovalRisk::SecretFile)))
+                .then_some(Undo::Files);
         return (tr(id), undo);
     }
     let words = name_words(tool);
@@ -266,7 +260,7 @@ impl State {
             Owner::Turn(turn) => self.chat.turn.turn(turn),
             Owner::Agent(_) => None,
         };
-        let remote = turn.is_some_and(|(session, _)| self.remote_chat(session).is_some());
+        let remote = self.approval_is_remote(item);
         let (headline, undo) = match item.diff() {
             Some(preview) if !preview.files.is_empty() => {
                 let undo = if extra.context.blocked_path.is_some() {
@@ -282,7 +276,10 @@ impl State {
             _ => {
                 let snapshots =
                     !remote && turn.is_some_and(|(_, run)| snapshots_commands(&run.provider));
-                call_summary(&item.tool, self.approval_risk(id), snapshots)
+                let risk = self.approval_risk(id);
+                let cwd = (!remote).then(|| self.approval_cwd(item));
+                let irrevocable = is_irrevocable(risk, &item.tool, &item.detail, cwd.as_deref());
+                call_summary(&item.tool, risk, irrevocable, snapshots)
             }
         };
         Some(ApprovalSummary { headline, undo })
@@ -327,15 +324,8 @@ impl State {
         let item = pending.iter().find(|item| item.id == id)?;
         let context = self.chat.approval.gate.extra(id).context;
         // Another computer's folders have no name here.
-        let remote = match item.owner {
-            Owner::Turn(turn) => self
-                .chat
-                .turn
-                .turn(turn)
-                .is_some_and(|(session, _)| self.remote_chat(session).is_some()),
-            Owner::Agent(_) => false,
-        };
-        if remote || !is_command(&item.tool) {
+        let remote = self.approval_is_remote(item);
+        if remote || !runs_command(&item.tool) {
             return None;
         }
         let place = self
@@ -350,6 +340,26 @@ impl State {
         };
         let place = lumen_core::visible::reveal(&place);
         Some(tr_args(text, &[("place", Arg::Str(&place))]))
+    }
+
+    /// Whether request `id` runs a command Lumen can neither place nor take back: it is no
+    /// everyday command, shows no known risk, no sandbox holds it and no snapshot keeps the
+    /// files. The card then says so instead of looking like a routine one.
+    #[must_use]
+    pub fn approval_is_unknown(&self, id: u64) -> bool {
+        let extra = self.chat.approval.gate.extra(id);
+        let pending = self.chat.approval.gate.pending();
+        let Some(item) = pending.iter().find(|item| item.id == id) else {
+            return false;
+        };
+        extra.kind == ApprovalKind::Tool
+            && runs_command(&item.tool)
+            && self.approval_risk(id).is_none()
+            && !matches!(extra.context.reach, Some(Reach::Workspace | Reach::Offline))
+            && !is_routine(&item.tool, &item.detail)
+            && self
+                .approval_summary(id)
+                .is_some_and(|summary| summary.undo.is_none())
     }
 
     /// Why Lumen asks about tool call `id`, for a card that shows no risk, reason, network or
@@ -427,7 +437,7 @@ mod tests {
 
     #[test]
     fn approval_names_are_matched_by_whole_words_and_unknown_promises_nothing() {
-        let undo = |tool| call_summary(tool, None, true).1;
+        let undo = |tool| call_summary(tool, None, false, true).1;
         for tool in [
             "read_file",
             "ReadFile",
@@ -451,23 +461,32 @@ mod tests {
         ] {
             assert_eq!(undo(tool), None, "{tool}: not known, so not said");
         }
-        assert_eq!(call_summary("delete_url", None, true).0, "Uses delete_url");
-        assert_eq!(call_summary("write_file", None, true).0, "Changes files");
         assert_eq!(
-            call_summary("mcp__db__query", None, true).0,
+            call_summary("delete_url", None, false, true).0,
+            "Uses delete_url"
+        );
+        assert_eq!(
+            call_summary("write_file", None, false, true).0,
+            "Changes files"
+        );
+        assert_eq!(
+            call_summary("mcp__db__query", None, false, true).0,
             "Uses query from db"
         );
     }
 
     #[test]
     fn approval_command_undo_needs_a_snapshotting_run() {
-        assert_eq!(call_summary("run_command", None, true).1, Some(Undo::Files));
-        assert_eq!(call_summary("Bash", None, false).1, None);
+        assert_eq!(
+            call_summary("run_command", None, false, true).1,
+            Some(Undo::Files)
+        );
+        assert_eq!(call_summary("Bash", None, false, false).1, None);
         let elevated = Some(ApprovalRisk::Elevated);
-        assert_eq!(call_summary("run_command", elevated, true).1, None);
+        assert_eq!(call_summary("run_command", elevated, false, true).1, None);
         let push = Some(ApprovalRisk::ForcePush);
-        assert_eq!(call_summary("Bash", push, false).1, Some(Undo::No));
-        let delete = call_summary("run_command", Some(ApprovalRisk::Delete), true);
+        assert_eq!(call_summary("Bash", push, true, false).1, Some(Undo::No));
+        let delete = call_summary("run_command", Some(ApprovalRisk::Delete), true, true);
         assert_eq!(
             delete,
             (

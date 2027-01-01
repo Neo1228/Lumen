@@ -70,23 +70,36 @@ impl State {
             .unwrap_or(false)
     }
 
-    /// Whether the card of `id` shows a choice for each file and hunk: opened, or a part is
-    /// already left out.
+    /// Whether the card of `id` shows a choice for each file and hunk.
     pub fn approval_chooses_parts(&self, id: u64) -> bool {
-        let ui = &self.chat.approval.ui;
-        ui.choosing.contains(&id) || ui.denied.contains_key(&id)
+        self.chat.approval.ui.choosing.contains(&id)
     }
 
-    /// Show or hide the choices; hiding them takes every part again.
+    /// Show or hide the choices. What was skipped stays skipped.
     pub fn toggle_approval_parts(&mut self, id: u64) {
-        let open = self.approval_chooses_parts(id);
-        let ui = &mut self.chat.approval.ui;
-        if open {
-            ui.choosing.remove(&id);
-            ui.denied.remove(&id);
-        } else {
-            ui.choosing.insert(id);
+        let choosing = &mut self.chat.approval.ui.choosing;
+        if !choosing.remove(&id) {
+            choosing.insert(id);
         }
+    }
+
+    /// How many hunks of the diff of `id` Allow would approve, and how many it has.
+    pub fn approval_parts_kept(&self, id: u64) -> (usize, usize) {
+        let pending = self.chat.approval.gate.pending();
+        let hunks: Vec<String> = pending
+            .iter()
+            .find(|item| item.id == id)
+            .and_then(|item| item.diff())
+            .into_iter()
+            .flat_map(|preview| &preview.files)
+            .flat_map(|file| &file.hunks)
+            .map(|hunk| hunk.id.clone())
+            .collect();
+        let kept = hunks
+            .iter()
+            .filter(|hunk| !self.approval_hunk_denied(id, hunk))
+            .count();
+        (kept, hunks.len())
     }
 
     pub fn toggle_approval_layout(&mut self, id: u64) {

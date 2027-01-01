@@ -20,15 +20,15 @@ Drop an image file (PNG, JPEG, GIF or WebP) on the chat, paste its path into the
 
 | Value | What happens |
 | --- | --- |
-| **Plan only** (`plan`) | Reads and makes a plan. Nothing changes unless you allow it |
+| **Plan only** (`plan`) | Reads and makes a plan. Nothing changes unless you allow it. An ACP agent without a plan mode does not start: nothing would hold it |
 | **Ask first** (`ask`, default) | Asks before edits and commands |
 | **Edit freely** (`edit`) | Edits project files without asking. Commands, deletions and secret files still ask |
-| **Run without asking** (`auto`) | Edits and commands run without asking. Only what a rule reserves for you still asks |
-| **Full access** (`full`) | Also edits outside the project, and Codex leaves its sandbox. An ACP agent without such a mode still asks |
+| **Run without asking** (`auto`) | Edits and commands run without asking. Rules, secrets and leaving the sandbox still ask |
+| **Full access** (`full`) | Edits and commands run without asking, also outside the project. Rules, secrets and leaving the sandbox still ask, and so does an ACP agent without such a mode |
 
 Change it with the control beside the message box, `/permission <plan|ask|edit|auto|full>`, **Settings → Agents → Permission**, or `Tab`, which steps through the first three values only. While the desktop window is open, a pending approval waits for you. In headless, SSH and bot runs it is denied after 300 seconds, and a card for such a request shows the minutes left. **Stop**, closing the chat and quitting end waiting requests.
 
-Earlier releases had two settings, a mode and an approval policy. A stored pair becomes the one value that allows no more than the pair did. A chat that refused everything ("Block") keeps doing so as **Refuse without asking** (`/permission refuse`), which is shown only while it is in force. `/mode` and `/approvals <auto|ask|deny>` still work and say what replaces them.
+Earlier releases had two settings, a mode and an approval policy. A stored pair becomes the one value that allows no more than the pair did. A pair that refused everything ("Block"), in Plan mode too, becomes **Refuse without asking** (`/permission refuse`), which is shown only while it is in force. `/mode` and `/approvals <auto|ask|deny>` still work and say what replaces them.
 
 ## Providers and models
 
@@ -69,7 +69,7 @@ Claude Code, Codex and every ACP agent run behind their own machine protocols, s
 - **What ACP agents may report**: notices show as status lines; context compaction and plans get their own rows; a subagent session is listed with its work under its own row, and the turn stays open while one says it is still working (up to ten minutes without a message).
 - **Tokens of ACP turns** come from the agent's answer to the prompt. An agent that states none records no tokens; a cost it states is still recorded.
 - **Slash commands** that are not Lumen's go to the agent as typed (`/review`, your `~/.claude/commands`, plugin commands), and the suggestion list includes the commands the agent reports.
-- **Approvals** use the normal approval card. An agent that can remember a choice adds an **Always allow …** button; typing a reason in the composer and pressing **Deny** sends it to the agent (Claude Code and Codex). Under **Run without asking** the agent's tool calls are approved but questions and plan reviews still ask you. Under **Ask first** and **Edit freely**, Codex asks before each command and patch; Codex older than 0.149 still runs commands it considers safe without asking.
+- **Approvals** use the normal approval card. Where a choice can be remembered, **Always allow this exact command** covers the command on the card and no other; typing a reason in the composer and pressing **Deny** sends it to the agent (Claude Code and Codex). Under **Run without asking** the agent's tool calls are approved but questions and plan reviews still ask you. Under **Ask first** and **Edit freely**, Codex asks before each command and patch; Codex older than 0.149 still runs commands it considers safe without asking.
 - **Question card**: tabs per question, numbered options (press `1`–`9` while the composer is empty), multi-select, and a typed answer from the composer (Enter). A single choice moves to the next unanswered question; **Submit answers** (or Enter) sends them. Answered cards leave an `ask_user` row in the transcript.
 - **Plan review card**: the plan the agent proposes (Claude `ExitPlanMode`, ACP plan approval). **Approve plan** (Enter with an empty composer) lets it start; **Keep planning** sends the composer text back as feedback.
 - **Files and commands**: `fs/*` is confined to the workspace (no `..`, no symlink escapes, no writes inside `.git`); writes show a diff approval first unless you already approved an edit this turn, and are refused under **Plan only**. `terminal/*` runs the requested program with its arguments directly (never through a shell string), with bounded output, after an approval.
@@ -166,8 +166,8 @@ Runs nobody watches (headless, automations without an approval channel, bots) ge
 File-editing calls open an approval card with the real diff before anything is written:
 
 - One **Allow** and one **Deny** answer for the whole change, and both show their key. Write why, or what to do instead, in the field beside them to send it with the denial. **Stop run** ends the turn.
-- **Choose parts** shows **Deny file** / **Allow file** on each file, **Skip** / **Allow** on each hunk and the **Inline** / **Split** switch for a change with more than one part. The primary button then approves the current selection. Colours, gutters and syntax highlighting match the Source Control diff viewer.
-- A card says **Can't be undone** only when Lumen knows it: a deletion, a force push, or a change outside what checkpoints cover.
+- **Choose parts** shows **Deny file** / **Allow file** on each file, **Skip** / **Allow** on each hunk and the **Inline** / **Split** switch for a change with more than one part. Skipped parts stay skipped when the choices are hidden again, and the primary button says how many parts it approves. Colours, gutters and syntax highlighting match the Source Control diff viewer.
+- A card says **Can't be undone** only when Lumen knows it: a deletion of files, data or history, a force push, or a change outside what checkpoints cover, also behind `sudo` and the like. For a command that Lumen does not know, that no sandbox holds and no checkpoint keeps, the card says so and does not highlight **Allow**.
 - When the selection is partial, only the approved preview hunks are applied. A file that changed after the preview is rejected so the model can re-read it.
 - A truncated preview (very large patch) is decided as a whole.
 

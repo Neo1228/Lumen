@@ -599,6 +599,26 @@ fn permission_modes_read_the_same_in_the_composer_the_picker_and_settings() {
     }
 }
 
+/// The sentence of each permission stands alone in Settings and in `/permission`: it has to name
+/// what runs unasked, and what still asks.
+#[test]
+fn the_wide_permissions_say_that_things_run_without_asking() {
+    for id in ["permission.value.auto_desc", "permission.value.full_desc"] {
+        let said = text(Language::En, id);
+        for part in [
+            "Edits and commands run without asking",
+            "Rules, secrets and leaving the sandbox still ask",
+        ] {
+            assert!(said.contains(part), "{id}: {said}");
+        }
+        for language in Language::ALL {
+            assert!(text(language, id).len() > 30, "{id} {}", language.code());
+        }
+    }
+    let full = text(Language::En, "permission.value.full_desc");
+    assert!(full.contains("outside the project"), "{full}");
+}
+
 #[test]
 fn locale_tags_resolve() {
     assert_eq!(Language::from_tag("ko_KR.UTF-8"), Some(Language::Ko));

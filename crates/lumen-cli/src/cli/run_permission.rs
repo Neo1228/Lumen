@@ -1,6 +1,6 @@
 //! `--permission` of `ask` and `serve`, and the `--approvals` of earlier releases.
 
-use lumen_state::{ApprovalMode, Permission};
+use lumen_state::{ApprovalMode, Permission, State};
 
 use super::{invalid_argument, spec};
 use crate::error::CliError;
@@ -8,9 +8,11 @@ use crate::error::CliError;
 /// Printed on standard error when the older flag is used.
 const OLD_FLAG_NOTE: &str = "note: --approvals is replaced by --permission <plan|ask|edit|auto|full|refuse> and goes away after the next release";
 
-/// What the flags ask for.
+/// What the flags ask for, which the stored value then bounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RunPermission {
+    /// No flag: as stored, but nothing runs unasked that a person would be asked about.
+    Stored,
     Named(Permission),
     /// The older flag says only how to treat what would ask; the rest comes from the stored
     /// value, and never makes the run do more than the two together did.
@@ -18,36 +20,45 @@ pub(super) enum RunPermission {
 }
 
 impl RunPermission {
-    pub(super) const fn apply(self, stored: Permission) -> Permission {
+    pub(super) fn apply(self, stored: Permission) -> Permission {
         match self {
+            Self::Stored => stored.min(Permission::Ask),
             Self::Named(permission) => permission,
+            Self::Old(ApprovalMode::Ask) => {
+                stored.with_approval(ApprovalMode::Ask).min(Permission::Ask)
+            }
             Self::Old(approval) => stored.with_approval(approval),
         }
     }
+
+    /// Nobody is there to answer a card of `lumen ask`, so what would ask is refused at once.
+    /// Only under Auto may a paired phone still answer what a rule reserves for a person.
+    pub(super) fn apply_unattended(self, state: &mut State) {
+        let permission = self.apply(state.permission());
+        state.set_run_permission(permission, permission != Permission::Auto);
+    }
 }
 
-/// Nobody is there to answer a card of `lumen ask`, so what would ask is refused, and that is
-/// the default. Nothing the desktop stored lets such a run do more.
 pub(super) fn for_ask(parsed: &spec::Parsed) -> Result<RunPermission, CliError> {
     let run = parse(parsed, "refuse, plan, edit, auto or full", "auto or deny")?;
     let asks = match run {
         Some(RunPermission::Named(Permission::Ask)) => "--permission ask",
         Some(RunPermission::Old(ApprovalMode::Ask)) => "--approvals ask",
-        other => return Ok(other.unwrap_or(RunPermission::Old(ApprovalMode::Deny))),
+        other => return Ok(other.unwrap_or(RunPermission::Stored)),
     };
     Err(invalid_argument(format!(
-        "{asks} cannot work headlessly (nobody can answer); use --permission refuse or auto"
+        "{asks} cannot work headlessly (nobody can answer); leave it out to refuse what would ask, or use --permission auto"
     )))
 }
 
-/// A paired device answers the cards of `lumen serve`, so asking is the default.
+/// A paired device answers the cards of `lumen serve`.
 pub(super) fn for_serve(parsed: &spec::Parsed) -> Result<RunPermission, CliError> {
     let run = parse(
         parsed,
         "ask, plan, edit, auto, full or refuse",
         "ask, auto or deny",
     )?;
-    Ok(run.unwrap_or(RunPermission::Old(ApprovalMode::Ask)))
+    Ok(run.unwrap_or(RunPermission::Stored))
 }
 
 fn parse(

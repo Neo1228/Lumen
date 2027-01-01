@@ -222,9 +222,47 @@ fn a_waiting_card_carries_the_summary_the_computer_shows() {
         assert_eq!(card["headline"], summary.headline.as_str(), "{card}");
         assert_eq!(card["undo"].as_str(), undo, "{card}");
         assert_eq!(
+            card["reach"].as_str(),
+            state.approval_reach(1).as_deref(),
+            "{card}"
+        );
+        assert!(
+            card["reach"]
+                .as_str()
+                .is_some_and(|text| text.contains("Runs in"))
+        );
+        assert!(card["unknown"].is_null(), "{card}");
+        assert_eq!(
             card["why"].as_str(),
             state.approval_default_why(1).as_deref(),
             "{card}"
         );
+    }
+}
+
+/// The phone is told what the computer's card says: the sandbox a command runs in, and that
+/// Lumen does not know a command.
+#[test]
+fn a_phone_sees_the_sandbox_line_and_an_unknown_command() {
+    use lumen_provider::Reach;
+    for (reach, said, unknown) in [
+        (Some(Reach::Workspace), "inside the sandbox", false),
+        (Some(Reach::Offline), "no network", false),
+        (Some(Reach::Open), "without a sandbox", true),
+        (None, "Runs in", true),
+    ] {
+        let root = TestDir::with_prefix("lumen-companion-reach", "card");
+        let data = folder(&root, "data");
+        let mut state = State::new_with_data_dir(data.clone());
+        raise(&state, 1, "./scripts/migrate.sh", None);
+        {
+            let mut inner = state.chat.approval.gate.inner.lock().expect("gate");
+            inner.extras.entry(1).or_default().context.reach = reach;
+        }
+        state.save();
+        let card = &snapshot(&data)["approvals"][0];
+        let line = card["reach"].as_str().unwrap_or_default();
+        assert!(line.contains(said), "{reach:?}: {card}");
+        assert_eq!(card["unknown"].is_string(), unknown, "{reach:?}: {card}");
     }
 }

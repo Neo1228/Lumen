@@ -598,3 +598,145 @@ fn reading_a_secret_path_asks_first() {
             .all(|r| r.detail == ".env" && r.context.explicit)
     );
 }
+
+/// "Always" on a command is that command: the next one of the same kind is a card again, in a
+/// permission request as in a terminal the agent opens, and the agent hears "once".
+#[test]
+fn always_covers_the_approved_command_and_no_other() {
+    let root = lumen_common::testutil::temp_dir("acp-always");
+    let wire = connect(move |mut agent| {
+        let session = handshake(&mut agent, json!({}));
+        let prompt = agent.expect_method("session/prompt");
+        let mut reply_to = |id: u64, method: &str, params: Value| {
+            agent.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+            loop {
+                let message = agent.read().unwrap();
+                if message.get("id") == Some(&json!(id)) {
+                    return message;
+                }
+            }
+        };
+        let ask = |raw: Value| {
+            json!({"sessionId": session,
+                "toolCall": {"toolCallId": "c", "kind": "execute", "title": "Run", "rawInput": raw},
+                "options": [
+                    {"optionId": "yes", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "always", "name": "Always allow npm test", "kind": "allow_always"},
+                    {"optionId": "no", "name": "Reject", "kind": "reject_once"}]})
+        };
+        for (id, raw, expected) in [
+            (1, json!({"command": "npm test"}), "yes"),
+            (2, json!({"command": "npm test"}), "yes"),
+            (3, json!({"command": "rm -rf build"}), "no"),
+            (
+                4,
+                json!({"command": "npm test", "args": ["--force"]}),
+                "yes",
+            ),
+        ] {
+            let reply = reply_to(id, "session/request_permission", ask(raw));
+            assert_eq!(reply["result"]["outcome"]["optionId"], expected, "{id}");
+        }
+        for (id, command, args, runs) in [
+            (11, "rm", json!(["-rf", "build"]), false),
+            (12, "rm", json!(["npm test"]), false),
+            (13, "sh", json!(["-c", "npm test; rm -rf build"]), false),
+            (14, "sh", json!(["-c", "npm test"]), true),
+        ] {
+            let reply = reply_to(
+                id,
+                "terminal/create",
+                json!({"sessionId": session, "command": command, "args": args}),
+            );
+            assert_eq!(reply.get("result").is_some(), runs, "{id}: {reply}");
+        }
+        end_turn(&mut agent, &prompt, "end_turn");
+    });
+    let (hook, seen) = recording_hook(|request| {
+        if request.detail == "npm test" {
+            ApprovalDecision::ApproveAlways
+        } else {
+            ApprovalDecision::Deny
+        }
+    });
+    let mut req = request(HarnessMode::Build, Some(hook));
+    req.cwd = root.to_path_buf();
+    let mut events = Vec::new();
+    run(wire, "Fake", &req, &mut collect(&mut events)).unwrap();
+    let seen = seen.lock().unwrap();
+    let asked: Vec<&str> = seen.iter().map(|one| one.detail.as_str()).collect();
+    assert_eq!(
+        asked[..3],
+        ["npm test", "rm -rf build", "npm test"],
+        "the second identical call is no card; the one with arguments is"
+    );
+    assert_eq!(asked.len(), 6);
+    assert_eq!(
+        seen[0].always_label.as_deref(),
+        Some("Always allow this exact command in this turn")
+    );
+    assert_eq!(seen[2].always_label, None, "its words do not say it all");
+}
+
+/// Only its plan mode keeps an agent that asks about nothing from changing files.
+#[test]
+fn a_plan_turn_needs_an_agent_that_takes_a_plan_mode() {
+    let option = json!([{"id": "level", "category": "mode", "type": "select",
+        "currentValue": "normal",
+        "options": [{"value": "normal"}, {"value": "plan"}]}]);
+    let modes = json!({"currentModeId": "ask", "availableModes": [
+        {"id": "ask", "name": "Ask"}, {"id": "plan", "name": "Plan"}]});
+    for (session, takes_it, starts) in [
+        (json!({}), true, false),
+        (
+            json!({"modes": {"currentModeId": "ask", "availableModes": [{"id": "ask"}]}}),
+            true,
+            false,
+        ),
+        (json!({"modes": modes}), true, true),
+        (json!({"modes": modes}), false, false),
+        (json!({"configOptions": option}), true, true),
+        (json!({"configOptions": option}), false, false),
+    ] {
+        let what = format!("{session} taken: {takes_it}");
+        let wire = connect(move |mut agent| {
+            let init = agent.expect_method("initialize");
+            answer(
+                &mut agent,
+                &init["id"],
+                json!({"protocolVersion": 1, "agentCapabilities": {}}),
+            );
+            let new = agent.expect_method("session/new");
+            let mut opened = session.clone();
+            opened["sessionId"] = json!("s");
+            answer(&mut agent, &new["id"], opened);
+            while let Some(message) = agent.read() {
+                match message["method"].as_str() {
+                    Some("session/prompt") => end_turn(&mut agent, &message, "end_turn"),
+                    Some("session/set_mode" | "session/set_config_option") if !takes_it => {
+                        agent.send(json!({"jsonrpc": "2.0", "id": message["id"],
+                            "error": {"code": -32600, "message": "no"}}));
+                    }
+                    Some(_) if message.get("id").is_some() => {
+                        answer(&mut agent, &message["id"], json!({}));
+                    }
+                    _ => {}
+                }
+            }
+        });
+        let (hook, _) = recording_hook(|_| ApprovalDecision::Deny);
+        let req = request(HarnessMode::Plan, Some(hook));
+        let ended = run(wire, "Fake", &req, &mut |_| {});
+        match ended {
+            Ok(()) => assert!(starts, "{what}"),
+            Err(err) => {
+                assert!(!starts, "{what}: {err}");
+                let text = err.to_string();
+                assert!(
+                    text.contains("Fake has no plan mode") && text.contains("Choose Ask first"),
+                    "{text}"
+                );
+            }
+        }
+    }
+}

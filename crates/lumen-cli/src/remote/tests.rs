@@ -37,11 +37,27 @@ fn remote_cannot_switch_approvals_off_and_other_modes_still_work() {
         "/permission  FULL",
         "/permission edit",
     ] {
-        assert!(matches!(route(line), Route::Refused(_)), "{line}");
+        for current in Permission::ALL
+            .into_iter()
+            .filter(|one| *one <= Permission::Ask)
+        {
+            let routed = route(line, Permission::Full, current);
+            assert!(matches!(routed, Route::Refused(_)), "{line} {current:?}");
+        }
     }
-    assert_eq!(route("/approvals ask"), Route::Command);
-    assert_eq!(route("/approvals deny"), Route::Command);
-    assert_eq!(route("/permission plan"), Route::Command);
+    let ask = |line| route(line, Permission::Ask, Permission::Ask);
+    assert_eq!(ask("/approvals ask"), Route::Command);
+    assert_eq!(ask("/approvals deny"), Route::Command);
+    assert_eq!(ask("/permission plan"), Route::Command);
+    assert!(
+        matches!(ask("/mode plan"), Route::Refused(_)),
+        "never offered"
+    );
+    // The value this machine stores is the widest a remote session gets.
+    let plan = |line| route(line, Permission::Plan, Permission::Plan);
+    assert!(matches!(plan("/permission ask"), Route::Refused(_)));
+    assert!(matches!(plan("/approvals auto"), Route::Refused(_)));
+    assert_eq!(plan("/permission refuse"), Route::Command);
 }
 
 #[test]

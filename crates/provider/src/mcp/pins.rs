@@ -520,6 +520,7 @@ mod tests {
             name: "echo".to_string(),
             description: description.to_string(),
             input_schema: schema,
+            destructive: false,
         }
     }
 

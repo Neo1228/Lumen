@@ -249,14 +249,17 @@ impl State {
     pub(crate) fn arm_first_run_onboarding(&mut self) {
         let headless = std::env::args()
             .any(|arg| matches!(arg.as_str(), "--scene" | "--script" | "--snap" | "--tree"));
-        if headless
-            || self.app.onboarding.seen
+        if headless {
+            return;
+        }
+        let new_install = std::mem::take(&mut self.host.new_install);
+        if self.app.onboarding.seen
             || self.host.sample_data
             || self.app.onboarding.dir != self.host.data_dir
         {
             return;
         }
-        if self.host.new_install {
+        if new_install {
             self.sandbox_new_install();
         }
         self.open_onboarding();
@@ -545,6 +548,55 @@ mod tests {
         again.onboarding_skip();
         assert!(!again.onboarding_visible());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The command line may be the first to use a data folder; the sandbox default of a new
+    /// installation then still waits for the desktop app, which settles it once.
+    #[test]
+    fn a_folder_the_command_line_used_first_is_still_a_new_installation() {
+        use lumen_common::sandbox::{Level, enforces_ask_to_leave, has_choice};
+        let dir = temp_dir("cli-first");
+        for session_only in [true, false] {
+            let data = dir.join(format!("data-{session_only}"));
+            for _ in 0..2 {
+                let mut cli = State::headless_with_data_dir(data.clone());
+                cli.set_session_only_writer(session_only);
+                cli.new_session();
+                cli.save();
+                cli.flush_saves();
+            }
+            assert!(data.join(lumen_core::paths::SESSIONS_FILE).exists());
+            assert!(!has_choice(&data), "the command line settles nothing");
+            let mut desktop = State::new_with_data_dir(data.clone());
+            desktop.arm_first_run_onboarding();
+            let confined = desktop.command_sandbox_level() == Level::Workspace;
+            assert_eq!(confined, enforces_ask_to_leave(), "{session_only}");
+            desktop.set_command_sandbox_choice((Level::Off, false));
+            desktop.save();
+            desktop.flush_saves();
+            drop(desktop);
+            // The marker is gone with the first start, and with it the default.
+            fs::remove_file(data.join("command-sandbox.json")).expect("the stored choice");
+            let mut again = State::new_with_data_dir(data);
+            again.arm_first_run_onboarding();
+            assert_eq!(again.command_sandbox_level(), Level::Off, "{session_only}");
+        }
+    }
+
+    /// A store without the marker was made by an earlier release: nothing changes there.
+    #[test]
+    fn a_folder_an_earlier_release_used_is_not_a_new_installation() {
+        let dir = temp_dir("old-install");
+        let data = dir.join("data");
+        fs::create_dir_all(&data).expect("data dir");
+        fs::write(
+            data.join(lumen_core::paths::SESSIONS_FILE),
+            include_str!("tests/golden/store_v4_two_settings.json"),
+        )
+        .expect("store");
+        let mut state = State::new_with_data_dir(data.clone());
+        state.arm_first_run_onboarding();
+        assert!(!lumen_common::sandbox::has_choice(&data));
     }
 
     #[test]

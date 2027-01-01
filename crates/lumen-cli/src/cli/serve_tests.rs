@@ -21,7 +21,7 @@ fn args(list: &[&str]) -> Vec<String> {
 fn defaults_are_loopback_with_approvals_asked() -> Result<(), String> {
     let options = parse(&[])?;
     assert_eq!(options.bind, "127.0.0.1:7341");
-    assert_eq!(options.permission, RunPermission::Old(ApprovalMode::Ask));
+    assert_eq!(options.permission, RunPermission::Stored);
     assert!(!options.insecure_http && !options.tls_proxy);
     let dir = scratch("parse")?;
     let ws = dir.join("workspace");

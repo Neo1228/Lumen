@@ -115,6 +115,34 @@ fn answers(text: &str) -> usize {
         .sum()
 }
 
+/// Folding the choices away changes nothing of them, and the button says what it will do.
+#[test]
+fn skipped_parts_stay_skipped_when_the_choices_are_folded_away() {
+    let (_dir, mut runtime) = scene_sized("approval-diff", WINDOW);
+    let item = runtime.state().pending_approvals().remove(0);
+    let (id, hunks) = (item.id, {
+        let diff = item.diff().expect("a diff");
+        diff.files
+            .iter()
+            .flat_map(|file| &file.hunks)
+            .map(|hunk| hunk.id.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(hunks.len(), 2);
+    runtime.state_mut().toggle_approval_parts(id);
+    runtime
+        .state_mut()
+        .set_approval_hunk_denied(id, &hunks[0], true);
+    runtime.state_mut().toggle_approval_parts(id);
+    runtime.frame(0.0);
+    let text = runtime.tree_text().to_owned();
+    assert!(text.contains("Allow 1 of 2 parts"), "{text}");
+    assert!(text.contains("Skipped"), "{text}");
+    assert!(!text.contains(".skip"), "the choices are folded away");
+    assert!(runtime.state().approval_hunk_denied(id, &hunks[0]));
+    assert_eq!(runtime.state().approval_parts_kept(id), (1, 2));
+}
+
 /// Only what Lumen knows is said, and only a known risk warns.
 #[test]
 fn a_routine_command_looks_routine_and_a_risky_one_does_not() {
@@ -129,6 +157,16 @@ fn a_routine_command_looks_routine_and_a_risky_one_does_not() {
     assert!(text.contains("Runs in"), "{text}");
     for claim in ["undone", "sandbox"] {
         assert!(!text.contains(claim), "{claim}: {text}");
+    }
+    // A script nothing confines or snapshots: no warning, but it does not look routine either.
+    for (scene, unknown) in [("approval-unknown", true), ("approval", false)] {
+        let (_dir, runtime) = scene_sized(scene, WINDOW);
+        let text = runtime.tree_text();
+        let says = text.contains("Lumen does not know what this command changes");
+        assert_eq!(says, unknown, "{scene}: {text}");
+        let id = runtime.state().pending_approvals()[0].id;
+        assert_eq!(runtime.state().approval_is_unknown(id), unknown, "{scene}");
+        assert!(!text.contains("undone"), "{scene}: nothing is claimed");
     }
     let (_dir, runtime) = scene_sized("approval-outside", WINDOW);
     let text = runtime.tree_text();

@@ -65,6 +65,7 @@ pub(crate) fn classify_error(err: &ProviderError) -> FailureKind {
         | ProviderError::Json(_)
         | ProviderError::Utf8(_)
         | ProviderError::Parse(_)
+        | ProviderError::NoPlanMode(_)
         | ProviderError::Other(_) => FailureKind::Permanent,
     }
 }
