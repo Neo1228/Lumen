@@ -112,6 +112,11 @@ Same machine, 3 runs of each build, load average 5 to 8; medians of one run.
 
 An idle window with a blinking caret used about 0.6% of one core before and after.
 
+The scroll-file frame count depends on the run, not on the build: three later interleaved runs of
+each (load 3 to 7) presented 373, 379 and 589 frames before and 376, 372 and 687 after, every one
+of the 360 wheel events with a frame of its own. An event waited a median of 0.02 to 0.04 ms
+(after) and 0.10 to 0.18 ms (before) for its redraw to start.
+
 ## GPU settings
 
 Each setting is switched on by `--compare`, which reads `LUMEN_FRAME_TRY` in `window/gpu.rs` only
