@@ -69,7 +69,7 @@ Create `.lumen/hooks.json` in the workspace. Both forms are accepted:
 | `on_turn_complete` | A turn finishes |
 | `on_agent_complete` | A subagent finishes |
 | `on_worktree_checkpoint` | Checkpoint metadata changes |
-| `on_git_output` | A Git command completes |
+| `on_git_output` | A push you start with Lumen's Git command fails; the payload has `operation` and `error` |
 | `on_worktree_created` | A new workspace worktree is created |
 | `on_pre_tool_use` | Before an agent's tool call; may deny it or require your approval |
 | `on_post_tool_use` | After an agent's tool call; may report a failed check to the agent |
