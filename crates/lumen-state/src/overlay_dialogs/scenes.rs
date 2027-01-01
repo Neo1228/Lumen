@@ -13,12 +13,8 @@ impl State {
     }
 
     pub(crate) fn scene_update_dialog(&mut self) {
-        self.app.updates.status = crate::UpdateStatus::Available {
-            current: env!("CARGO_PKG_VERSION").to_owned(),
-            latest: "0.2.0".to_owned(),
-            url: "https://releases.lumen.dev/0.2.0".to_owned(),
-        };
-        self.open_update_dialog();
+        // A signed release, as a check leaves it.
+        self.scene_update_release("0.2.0", crate::UpdateStage::None);
     }
 
     pub(crate) fn scene_trust_dialog(&mut self) {

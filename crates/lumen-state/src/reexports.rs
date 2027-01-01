@@ -206,7 +206,7 @@ pub use crate::pane_prefs::{
 pub use crate::panes::PeekView;
 pub use crate::persist::SaveStatus;
 pub use crate::pet::PetMood;
-pub use crate::platform::{CrashDialog, PILL_ROW_H, TelemetryPane, UpdatePill, UpdateStage};
+pub use crate::platform::{CrashDialog, PILL_ROW_H, TelemetryPane, UpdateAction, UpdatePill, UpdateStage};
 pub use crate::reads::{
     ComposerView, ExtensionsView, InputView, InspectorView, PanelsView, PickerView, ScrollView,
     SettingsView, TabDragView,

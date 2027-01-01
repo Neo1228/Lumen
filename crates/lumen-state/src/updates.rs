@@ -290,6 +290,7 @@ impl State {
                     url: release.page_url.clone(),
                 };
                 self.app.platform.flow.offer(*release);
+                self.refresh_update_blocker();
                 if automatic
                     && self.app.updates.settings.mode == lumen_platform::updater::Mode::Download
                 {

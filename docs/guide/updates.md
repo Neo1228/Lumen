@@ -14,7 +14,7 @@ Settings > About > Updates:
 
 Failed background checks back off 1, 2, 4 ... minutes up to 6 hours. A feed that is unreachable never makes Lumen retry every frame.
 
-The sidebar shows a pill under the session list while an update is available, downloading, ready or needs attention. It opens the update dialog, which also has the release notes, how the release is vouched for, and the buttons Download, Cancel download, Install and relaunch, Try again, and Roll back.
+The sidebar shows a pill under the session list while an update is available, downloading, ready or needs attention. It opens the update dialog, which says how the release is vouched for and links to the release notes of that version. It has one main button for the furthest step that works on this install: **Download** (or **Try again**), **Cancel download**, then **Install and relaunch**; **Roll back** is there when a previous version is kept. Where Lumen cannot install the release at all (a development build, a package-managed install, an older system, no file for this platform, an unsigned release you have not accepted), there is no download button: the dialog says why, and the release notes page has the files.
 
 ## Where releases come from
 
