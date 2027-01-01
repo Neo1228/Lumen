@@ -87,6 +87,7 @@ macro_rules! msg {
 mod agents;
 mod browser;
 mod chat;
+mod documents;
 mod editor;
 mod errors;
 mod git;
@@ -111,6 +112,7 @@ pub(super) const PARTS: &[(&str, &[PartMessage])] = &[
     ("browser", browser::MESSAGES),
     ("platform", platform::MESSAGES),
     ("shell", shell::MESSAGES),
+    ("documents", documents::MESSAGES),
 ];
 
 /// The merged catalog: base messages and every part message, sorted by id.

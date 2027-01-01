@@ -24,6 +24,7 @@ lumen-core.workspace = true
 lumen-share.workspace = true
 lumen-terminal.workspace = true
 lumen-editor.workspace = true
+lumen-documents.workspace = true
 lumen-workspace.workspace = true
 lumen-orchestration.workspace = true
 lumen-integrations.workspace = true

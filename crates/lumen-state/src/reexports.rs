@@ -265,7 +265,7 @@ pub use crate::types::{JumpEntry, JumpKind, JumpMeta, JumpStatus, PickerKind};
 pub use crate::updates::{UpdateSettings, UpdateStatus};
 pub use crate::usage_limit::{UsageLimitKind, UsageLimitPhase, UsageLimitView};
 pub use crate::viewer_ext::{
-    MediaSnapshot, MermaidBlockView, PdfSnapshot, PdfZoom, notebook_image_bytes,
+    MediaSnapshot, MermaidBlockView, PdfSnapshot, PdfZoom, SvgSnapshot, notebook_image_bytes,
 };
 pub use crate::workspace_info::is_detached_head;
 pub use crate::workspace_search::{
@@ -295,6 +295,8 @@ pub use lumen_companion::pwa::TlsMode;
 pub use lumen_companion::tailnet::{Diagnosis as TailnetDiagnosis, TailnetPeer};
 pub use lumen_companion::tailscale::TailscaleStatus;
 pub use lumen_dictation::detect::{DictationBackends, Recorder, RecorderKind};
+pub use lumen_documents::set_font_source as set_document_fonts;
+pub use lumen_documents::{Bitmap as DocumentBitmap, Error as DocumentError};
 pub use lumen_editor::code_scan::{Carry, Syntax, indent_guides, indent_unit};
 pub use lumen_editor::debug::store::{BpMark, BpSpec, FunctionBp};
 pub use lumen_editor::image_info::ImageInfo;

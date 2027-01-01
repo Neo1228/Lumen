@@ -44,6 +44,7 @@ use lumen_i18n::Arg;
 mod access;
 mod banners;
 mod code;
+mod document;
 mod image;
 mod row_marks;
 mod split;
@@ -53,11 +54,11 @@ use access::EditorText;
 pub(in crate::view) use banners::viewer_prompt_and_body;
 use code::debug_height;
 pub(super) use code::viewer_code_body;
+pub(in crate::view) use document::{document_error_text, document_image};
+use image::viewer_image_body;
 pub(super) use image::{
     IMAGE_BAR_H, IMAGE_TOOL_H, checker_image, image_tool, image_tool_icon, image_tool_row,
-    unpremultiply,
 };
-use image::{image_fingerprint, viewer_image_body};
 use row_marks::{RowGeom, editor_row_marks};
 pub(super) use split::split_code_body;
 #[cfg(test)]

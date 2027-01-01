@@ -1,0 +1,26 @@
+[package]
+name = "lumen-documents"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Draws SVG files, PDF pages and Mermaid diagrams in process, under limits."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "svg", "pdf", "mermaid"]
+categories = ["rendering", "graphics"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fontdb.workspace = true
+imagesize.workspace = true
+resvg.workspace = true
+tiny-skia.workspace = true
+ttf-parser.workspace = true
+usvg.workspace = true
+
+[dev-dependencies]
+lumen-render.workspace = true

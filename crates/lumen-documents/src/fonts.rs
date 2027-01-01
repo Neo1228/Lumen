@@ -1,0 +1,122 @@
+//! Lumen's own fonts for text inside SVG documents and diagrams.
+//!
+//! The host hands in the database it draws its interface with ([`set_font_source`]): the bundled
+//! faces and the installed ones, already scanned. Without one, documents are drawn without text.
+
+use std::sync::{Arc, OnceLock};
+
+use fontdb::{Database, Family, ID, Query, Source, Stretch, Style, Weight};
+use usvg::{FontData, FontKey, FontResolver, FontStretch, FontStyle};
+
+/// The proportional, monospaced and Korean faces Lumen ships, in fallback order.
+pub(crate) const SANS: &str = "Geist";
+const MONO: &str = "JetBrains Mono";
+const FALLBACKS: [&str; 3] = ["Pretendard Variable", "Pretendard", "Noto Sans SC"];
+
+static SOURCE: OnceLock<fn() -> Database> = OnceLock::new();
+static FACES: OnceLock<Faces> = OnceLock::new();
+
+/// Where the fonts come from; the first caller wins. `source` runs once, on the first document
+/// that has text.
+pub fn set_font_source(source: fn() -> Database) {
+    let _ = SOURCE.set(source);
+}
+
+struct Faces {
+    db: Database,
+    ids: Vec<ID>,
+}
+
+fn faces() -> &'static Faces {
+    FACES.get_or_init(|| {
+        let db = SOURCE.get().map_or_else(Database::new, |source| source());
+        let ids = db.faces().map(|face| face.id).collect();
+        Faces { db, ids }
+    })
+}
+
+impl Faces {
+    fn key(&self, id: ID) -> Option<FontKey> {
+        let at = self.ids.iter().position(|known| *known == id)?;
+        u64::try_from(at).ok().map(FontKey)
+    }
+
+    fn id(&self, key: FontKey) -> Option<ID> {
+        self.ids.get(usize::try_from(key.0).ok()?).copied()
+    }
+
+    fn covers(&self, id: ID, c: char) -> bool {
+        self.db
+            .with_face_data(id, |data, index| {
+                ttf_parser::Face::parse(data, index).is_ok_and(|face| face.glyph_index(c).is_some())
+            })
+            .unwrap_or(false)
+    }
+}
+
+pub(crate) struct LumenFonts;
+
+impl FontResolver for LumenFonts {
+    fn select_font(&self, font: &usvg::Font) -> Option<FontKey> {
+        let faces = faces();
+        let mut families: Vec<Family<'_>> = font
+            .families()
+            .iter()
+            .map(|family| match family {
+                usvg::FontFamily::Named(name) => Family::Name(name),
+                usvg::FontFamily::Monospace => Family::Name(MONO),
+                _ => Family::Name(SANS),
+            })
+            .collect();
+        families.push(Family::Name(SANS));
+        families.extend(FALLBACKS.map(Family::Name));
+        let query = Query {
+            families: &families,
+            weight: Weight(font.weight()),
+            stretch: match font.stretch() {
+                FontStretch::UltraCondensed => Stretch::UltraCondensed,
+                FontStretch::ExtraCondensed => Stretch::ExtraCondensed,
+                FontStretch::Condensed => Stretch::Condensed,
+                FontStretch::SemiCondensed => Stretch::SemiCondensed,
+                FontStretch::Normal => Stretch::Normal,
+                FontStretch::SemiExpanded => Stretch::SemiExpanded,
+                FontStretch::Expanded => Stretch::Expanded,
+                FontStretch::ExtraExpanded => Stretch::ExtraExpanded,
+                FontStretch::UltraExpanded => Stretch::UltraExpanded,
+            },
+            style: match font.style() {
+                FontStyle::Normal => Style::Normal,
+                FontStyle::Italic => Style::Italic,
+                FontStyle::Oblique => Style::Oblique,
+            },
+        };
+        faces.db.query(&query).and_then(|id| faces.key(id))
+    }
+
+    fn select_fallback(&self, c: char, _: &usvg::Font, used: &[FontKey]) -> Option<FontKey> {
+        let faces = faces();
+        let named = FALLBACKS.iter().filter_map(|name| {
+            faces.db.query(&Query {
+                families: &[Family::Name(name)],
+                ..Query::default()
+            })
+        });
+        named.chain(faces.ids.iter().copied()).find_map(|id| {
+            let key = faces.key(id)?;
+            (!used.contains(&key) && faces.covers(id, c)).then_some(key)
+        })
+    }
+
+    fn load(&self, key: FontKey) -> Option<FontData> {
+        let faces = faces();
+        let face = faces.db.face(faces.id(key)?)?;
+        let data: Arc<dyn AsRef<[u8]> + Send + Sync> = match &face.source {
+            Source::Binary(data) => Arc::clone(data),
+            _ => Arc::new(faces.db.with_face_data(face.id, |data, _| data.to_vec())?),
+        };
+        Some(FontData {
+            data,
+            index: face.index,
+        })
+    }
+}

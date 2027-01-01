@@ -1,6 +1,6 @@
 # Crate layout
 
-The workspace contains 29 members from `Cargo.toml`. Rust edition 2024, MSRV 1.100, version 0.1.0, `publish = false`. Dependencies point strictly downward.
+The workspace contains 30 members from `Cargo.toml`. Rust edition 2024, MSRV 1.100, version 0.1.0, `publish = false`. Dependencies point strictly downward.
 
 ## Dependency graph
 
@@ -68,6 +68,7 @@ flowchart LR
   STORE["lumen-store"]
   KEYMAP["lumen-keymap"]
   DICT["lumen-dictation"]
+  DOCS["lumen-documents"]
   STATE --> HISTORY
   STATE --> AGENTS
   STATE --> BOTS
@@ -90,6 +91,7 @@ flowchart LR
   STATE --> STORE
   STATE --> KEYMAP
   STATE --> DICT
+  STATE --> DOCS
 ```
 
 ### Focused state libraries
@@ -272,6 +274,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-store` | `crates/lumen-store` | Session-store IO: streamed snapshot encoding and purge scrubbing; record types stay with their owners | `stream`, `scrub` |
 | `lumen-keymap` | `crates/lumen-keymap` | Action table, chord resolution, `keybindings.json`, menu keys, hold-to-talk shortcuts | `table`, `keymap`, `hold_key`, `menu_nav` |
 | `lumen-dictation` | `crates/lumen-dictation` | Microphone capture, voice activity detection, WAV, recorder detection, transcription worker | `worker`, `native`, `detect`, `vad`, `wav` |
+| `lumen-documents` | `crates/lumen-documents` | SVG files, PDF pages and Mermaid diagrams drawn in process under limits | `svg`, `guard`, `fonts` |
 | `lumen-agent-history` | `crates/lumen-agent-history` | Read-only scanners for external agent CLI session history and usage, bounded search index, token/cost rollups and rate-limit readers | `scanners`, `index`, `usage`, `pricing`, `ratelimit`, `transcript` |
 | `lumen-agents` | `crates/lumen-agents` | Agent CLI catalog (47 launch modes as const data), PATH detection, launch planning, composer readiness, folder-trust writers, failure classification, hibernation planner, install/update command plans, latest-release lookup, ACP registry, pins of started agent programs | `catalog`, `detect`, `launch`, `ready`, `trust`, `failure`, `sleep`, `maintain`, `release`, `registry`, `pins` |
 | `lumen-cli` | `crates/lumen-cli` | Headless subcommands (`status`, `sessions`, `ask`, `session send`, `file open`, `open`, `workspaces`, `approvals`, `ipc`, `mcp serve`, `update`, `telemetry`, `crash`, `worktree`, `remote`, `companion`, `serve`, `completions`) and SSH REPL | `cli`, `remote` |

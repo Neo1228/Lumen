@@ -18,6 +18,7 @@ mod media;
 mod mermaid;
 mod notebook;
 mod pdf;
+mod svg;
 
 pub use media::MediaSnapshot;
 pub use mermaid::MermaidBlockView;
@@ -25,6 +26,7 @@ pub use notebook::notebook_image_bytes;
 pub(crate) use pdf::PDF_THUMB_STRIP_W;
 pub(crate) use pdf::THUMB_DPI;
 pub use pdf::{PdfSnapshot, PdfZoom};
+pub use svg::SvgSnapshot;
 
 /// One unit of background work.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +47,16 @@ pub(crate) enum Request {
     },
     Mermaid {
         source: String,
+    },
+    Svg {
+        path: PathBuf,
+        key: String,
+        foreground: [u8; 3],
+    },
+    SvgRaster {
+        key: String,
+        width: u32,
+        height: u32,
     },
 }
 
@@ -68,6 +80,15 @@ pub(crate) enum Outcome {
         source: String,
         result: Result<Option<Vec<u8>>, String>,
     },
+    Svg {
+        key: String,
+        document: Result<lumen_documents::SvgDocument, lumen_documents::Error>,
+    },
+    SvgRaster {
+        key: String,
+        size: (u32, u32),
+        raster: Result<lumen_documents::Bitmap, lumen_documents::Error>,
+    },
 }
 
 /// A request running on the worker.
@@ -82,6 +103,7 @@ pub(crate) struct ViewerExt {
     pub(crate) pdf: pdf::PdfUi,
     pub(crate) media: media::MediaUi,
     pub(crate) mermaid: mermaid::MermaidUi,
+    pub(crate) svg: svg::SvgUi,
     pub(crate) kernel: kernel::KernelUi,
     /// Requests views made while drawing, served one at a time.
     pub(crate) queue: RefCell<VecDeque<Request>>,
@@ -113,6 +135,7 @@ impl Default for ViewerExt {
             pdf: pdf::PdfUi::default(),
             media: media::MediaUi::default(),
             mermaid: mermaid::MermaidUi::default(),
+            svg: svg::SvgUi::default(),
             kernel: kernel::KernelUi::default(),
             queue: RefCell::new(VecDeque::new()),
             job: None,
@@ -199,6 +222,10 @@ impl State {
             }
             Request::Media { key, .. } => self.code.tools.ext.media.has(key),
             Request::Mermaid { source } => self.code.tools.ext.mermaid.known(source),
+            Request::Svg { key, .. } => self.code.tools.ext.svg.has_document(key),
+            Request::SvgRaster { key, width, height } => {
+                self.code.tools.ext.svg.has_raster(key, (*width, *height))
+            }
         }
     }
 
@@ -249,6 +276,29 @@ impl State {
                     })),
                 });
             }
+            Request::Svg {
+                path,
+                key,
+                foreground,
+            } => {
+                self.code.tools.ext.job = Some(ExtJob {
+                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::Svg {
+                        document: svg::load(&path, foreground),
+                        key,
+                    })),
+                });
+            }
+            Request::SvgRaster { key, width, height } => {
+                if let Some(document) = self.code.tools.ext.svg.document(&key) {
+                    self.code.tools.ext.job = Some(ExtJob {
+                        job: Job::spawn(lumen_i18n::inherit(move || Outcome::SvgRaster {
+                            raster: document.render(width, height),
+                            key,
+                            size: (width, height),
+                        })),
+                    });
+                }
+            }
         }
     }
 
@@ -265,6 +315,10 @@ impl State {
             }
             Outcome::Media { key, info } => self.code.tools.ext.media.set(&key, info),
             Outcome::Mermaid { source, result } => self.code.tools.ext.mermaid.set(&source, result),
+            Outcome::Svg { key, document } => self.code.tools.ext.svg.set_document(key, document),
+            Outcome::SvgRaster { key, size, raster } => {
+                self.code.tools.ext.svg.set_raster(&key, size, raster);
+            }
         }
     }
 
