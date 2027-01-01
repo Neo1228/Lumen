@@ -1,6 +1,7 @@
 //! The unsaved-change and on-disk conflict banners above the editor.
 
 use super::*;
+use crate::state::ToolNotice;
 use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::view::widgets::warning_strip::{StripAction, warning_strip};
 
@@ -19,6 +20,13 @@ pub(in crate::view) fn viewer_prompt_and_body(state: &State, width: f32, body_h:
             .size(Size::Grow(1.0), Size::Fixed(body_h))
             .child(banner)
             .child(limits_and_body(state, width, inner_h));
+    }
+    if let Some(notice) = state.tool_notice() {
+        let (banner_h, banner) = tool_notice_banner(state, &notice, width);
+        return col()
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .child(banner)
+            .child(limits_and_body(state, width, (body_h - banner_h).max(40.0)));
     }
     limits_and_body(state, width, body_h)
 }
@@ -83,6 +91,27 @@ fn prompt_and_body(state: &State, width: f32, body_h: f32) -> El {
         ));
     }
     viewer_body_inner(state, width, body_h)
+}
+
+/// That dependencies are being downloaded, or what kept a program from working.
+fn tool_notice_banner(state: &State, notice: &ToolNotice, width: f32) -> (f32, El) {
+    let label = if notice.running {
+        tr("git.forge.pr.edit.cancel")
+    } else {
+        tr("surfaces.attention.dismiss")
+    };
+    warning_strip(
+        state,
+        width,
+        &notice.text,
+        ("editor.tool_notice", notice.text.clone()),
+        vec![StripAction {
+            label,
+            key: "tool.notice_close",
+            ghost: true,
+            press: |s| s.tool_notice_close(),
+        }],
+    )
 }
 
 /// Why a program of the project was not started, and the answers. Returns its height and the

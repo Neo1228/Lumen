@@ -218,7 +218,7 @@ fn questions_about_writes_wait_their_turn() {
             path,
             folder: false,
         };
-        state.tool_was_refused(refused, plan());
+        state.tool_was_refused(refused, Some(plan()));
     };
     let asks = |state: &State, name: &str| {
         let question = state.tool_question();
@@ -246,4 +246,17 @@ fn questions_about_writes_wait_their_turn() {
     refuse(&mut state, root.join("one.lock"));
     state.tool_not_now();
     assert_eq!(state.tool_question(), None);
+
+    // A server that asks without end is not asked about without end, and that is said.
+    for at in 0..50 {
+        refuse(&mut state, root.join(format!("more{at}.lock")));
+    }
+    let mut asked = 4;
+    while state.tool_question().is_some() {
+        state.tool_not_now();
+        asked += 1;
+    }
+    assert_eq!(asked, lumen_editor::lsp::MAX_REFUSED);
+    let notice = state.tool_notice().expect("a line");
+    assert!(notice.text.contains("sh") && !notice.running);
 }

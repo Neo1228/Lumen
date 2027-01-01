@@ -170,7 +170,7 @@ impl State {
                     ),
                     Event::Exited(reason) => lost.push((index, reason)),
                     // It is asked about when its language is edited.
-                    Event::Response { .. } | Event::Refused(_) => {}
+                    Event::Response { .. } | Event::Refused(_) | Event::RefusedElsewhere(_) => {}
                 }
             }
         }

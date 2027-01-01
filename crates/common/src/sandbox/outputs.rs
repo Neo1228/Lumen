@@ -146,19 +146,8 @@ const NEAR: usize = 600;
 /// sent, in the order it says so.
 #[must_use]
 pub fn refused_writes(said: &str, workspace: &Path) -> Vec<RefusedWrite> {
-    let lower = said.to_lowercase();
-    // Lower case can change the length of a text; then the places do not fit.
-    let lower = if lower.len() == said.len() {
-        lower
-    } else {
-        said.to_owned()
-    };
     let real = crate::paths::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
-    let mut reasons: Vec<usize> = REFUSED
-        .iter()
-        .flat_map(|words| lower.match_indices(words).map(|(at, _)| at))
-        .collect();
-    reasons.sort_unstable();
+    let (lower, reasons) = reasons(said);
     let mut found: Vec<RefusedWrite> = Vec::new();
     for reason in reasons {
         let roots = [workspace, real.as_path()];
@@ -182,6 +171,69 @@ pub fn refused_writes(said: &str, workspace: &Path) -> Vec<RefusedWrite> {
         found.push(RefusedWrite { path, folder });
     }
     found
+}
+
+/// `said` in lower case, and where in it a refusal is named.
+fn reasons(said: &str) -> (String, Vec<usize>) {
+    let lower = said.to_lowercase();
+    // Lower case can change the length of a text; then the places do not fit.
+    let lower = if lower.len() == said.len() {
+        lower
+    } else {
+        said.to_owned()
+    };
+    let mut places: Vec<usize> = REFUSED
+        .iter()
+        .flat_map(|words| lower.match_indices(words).map(|(at, _)| at))
+        .collect();
+    places.sort_unstable();
+    (lower, places)
+}
+
+/// Like [`refused_writes`], the paths outside `workspace`: caches and settings of the program.
+#[must_use]
+pub fn refused_elsewhere(said: &str, workspace: &Path) -> Vec<PathBuf> {
+    let real = crate::paths::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
+    let mut found: Vec<PathBuf> = Vec::new();
+    for reason in reasons(said).1 {
+        let line = line_start(said, reason);
+        let end = line + line_at(said, reason).len();
+        let first = reason.saturating_sub(NEAR);
+        let starts: Vec<usize> = absolute_paths(said)
+            .filter(|at| (first..reason + NEAR).contains(at))
+            .collect();
+        let before = |from: usize| starts.iter().rfind(|at| (from..reason).contains(*at));
+        let behind = |to: usize| starts.iter().find(|at| (reason..to).contains(*at));
+        let at = before(line)
+            .or_else(|| behind(end))
+            .or_else(|| before(0))
+            .or_else(|| behind(said.len()));
+        let Some(path) = at.and_then(|at| path_at(said, *at, 1)) else {
+            continue;
+        };
+        let inside = path.starts_with(workspace) || path.starts_with(&real);
+        if !inside && path.parent().is_some() && !found.contains(&path) {
+            found.push(path);
+        }
+    }
+    found
+}
+
+/// Where in `said` an absolute path starts: at the front of a word.
+fn absolute_paths(said: &str) -> impl Iterator<Item = usize> + '_ {
+    let fronts = said.char_indices().scan(' ', |last, (at, c)| {
+        let front = last.is_whitespace() || "\"'`(=".contains(*last);
+        *last = c;
+        Some((at, front))
+    });
+    fronts.filter(|(_, front)| *front).filter_map(|(at, _)| {
+        let word = said.get(at..)?;
+        let mut chars = word.chars();
+        let (one, two, three) = (chars.next()?, chars.next()?, chars.next()?);
+        let unix = one == '/' && two.is_alphanumeric() || one == '/' && two == '.';
+        let drive = one.is_ascii_alphabetic() && two == ':' && matches!(three, '\\' | '/');
+        (unix || cfg!(windows) && drive).then_some(at)
+    })
 }
 
 /// The path below `root` that belongs to the reason at `reason`: in the same line before it or
@@ -304,6 +356,27 @@ mod tests {
         );
         let folders: Vec<bool> = found.iter().map(|one| one.folder).collect();
         assert_eq!(folders, [false, false, false, false, true, false]);
+    }
+
+    #[test]
+    fn refusals_outside_the_project_are_found() {
+        let ws = Path::new("/w");
+        for (said, paths) in [
+            (
+                "error: failed to open `/h/my cargo/registry/a.crate`\n\nCaused by:\n  Operation not permitted (os error 1)",
+                &["/h/my cargo/registry/a.crate"][..],
+            ),
+            (
+                "mkdir /h/go/pkg/mod: read-only file system\nopen /h/x: permission denied",
+                &["/h/go/pkg/mod", "/h/x"][..],
+            ),
+            ("open /w/go.sum: read-only file system", &[][..]),
+            ("see https://a.test/x: permission denied", &[][..]),
+            ("loaded /h/x", &[][..]),
+        ] {
+            let paths: Vec<&Path> = paths.iter().map(Path::new).collect();
+            assert_eq!(refused_elsewhere(said, ws), paths, "{said}");
+        }
     }
 
     #[test]

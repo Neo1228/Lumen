@@ -32,7 +32,7 @@ pub use env_policy::{
     withhold_lumen_secrets,
 };
 pub use git::{LOCATION_ENV, clear_location_env, run_git_bounded};
-pub(crate) use git_guard::named_files;
+pub(crate) use git_guard::{FileMark, marks_of_git, named_files};
 pub use git_guard::{
     GitUse, REFUSAL, blocked_by, engine_git, git_guard_env, git_guard_exports, git_in,
     git_read_exports, guard_tool, guarded_args, is_read_unfiltered, with_filter,

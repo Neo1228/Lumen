@@ -27,7 +27,7 @@ pub use position::{
 };
 pub use results::apply_edits;
 pub use servers::{Detection, ServerSpec, detect, language_id, spec_for, specs_for};
-pub use session::{Event, Kind, Session, SessionState, is_transient_error};
+pub use session::{Event, Kind, MAX_REFUSED, Session, SessionState, is_transient_error};
 
 #[cfg(all(test, unix))]
 mod real_server_tests;

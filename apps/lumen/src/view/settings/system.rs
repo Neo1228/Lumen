@@ -581,7 +581,9 @@ fn proxy_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<
 
 pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let doctor = state.settings_ui().doctor();
-    let diagnostics = if state.diagnostics_has_run() {
+    let diagnostics = if let Some(why) = state.diagnostics_failure() {
+        tr_args("editor_files.check.failed", &[("why", Arg::Str(why))])
+    } else if state.diagnostics_has_run() {
         tr_args(
             "settings.n_plural_one_finding_other_findings_cargo_check",
             &[("n", Arg::Usize(state.inspector().diagnostics.len()))],

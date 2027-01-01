@@ -39,6 +39,8 @@ pub struct Operation {
     pub contents: Vec<String>,
     /// Why Lumen does not go on with it, whoever started it.
     pub problem: Option<String>,
+    /// Why Lumen does not even end it.
+    stops_abort: Option<String>,
     /// Lumen has no record of it.
     pub unknown: bool,
 }
@@ -52,6 +54,7 @@ impl Operation {
             start: String::new(),
             contents: Vec::new(),
             problem: None,
+            stops_abort: None,
             unknown: false,
         }
     }
@@ -76,11 +79,28 @@ pub fn operation_in(git_dir: &Path, head: &str, data_dir: &Path) -> Option<Opera
         label,
         start: files.start(label).unwrap_or_else(|| head.to_owned()),
         contents: summary_of(&files, label),
-        problem: problem_of(&files),
+        problem: problem_of(&files, false).map(|why| with_commands(&why, label)),
+        stops_abort: problem_of(&files, true).map(|why| with_commands(&why, label)),
         unknown: true,
     };
     found.unknown = !is_known(data_dir, git_dir, &found);
     Some(found)
+}
+
+/// `why` and what the person can run in a terminal instead.
+fn with_commands(why: &str, label: &str) -> String {
+    let (go_on, end) = match label {
+        files::MERGE => ("git merge --continue", "git merge --abort"),
+        files::REBASE => ("git rebase --continue", "git rebase --abort"),
+        files::CHERRY_PICK => ("git cherry-pick --continue", "git cherry-pick --abort"),
+        files::REVERT => ("git revert --continue", "git revert --abort"),
+        _ => ("git bisect next", "git bisect reset"),
+    };
+    let commands = lumen_i18n::tr_with(
+        "git.op.in_terminal",
+        &[("continue", &go_on), ("abort", &end)],
+    );
+    format!("{why} {commands}")
 }
 
 fn git_dir_and_head(root: &Path) -> Result<(PathBuf, String), GitError> {
@@ -137,6 +157,14 @@ fn goes_on(args: &[&str]) -> bool {
     }
 }
 
+/// Whether `git <args>` gives the operation up, which runs no step of it.
+fn ends(args: &[&str]) -> bool {
+    verb(args).is_some_and(|(verb, rest)| match verb {
+        "bisect" => rest.first() == Some(&"reset"),
+        _ => rest.first() == Some(&"--abort"),
+    })
+}
+
 /// Before `git <args>` in `root`: refuse to go on with an operation nobody is known to have
 /// started or that could start a program, and write down one that this command starts.
 ///
@@ -162,7 +190,11 @@ pub fn before(root: &Path, args: &[&str], data_dir: &Path) -> Result<Started, Gi
         }
         // A commit concludes a merge, with the other side as a parent, and nothing else.
         (Some(found), None) if commits && found.label != files::MERGE => Ok(Started(None)),
-        (Some(found), None) => match found.problem {
+        (Some(found), None) => match if ends(args) {
+            found.stops_abort
+        } else {
+            found.problem
+        } {
             _ if found.unknown => Err(GitError::Local(lumen_i18n::tr("git.op.confirm_first"))),
             Some(problem) => Err(GitError::Local(problem)),
             None => Ok(Started(None)),

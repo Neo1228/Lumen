@@ -109,6 +109,8 @@ pub enum Event {
     },
     /// The sandbox refused it a write in the project, as it says itself.
     Refused(lumen_common::sandbox::RefusedWrite),
+    /// The sandbox refused it a write outside the project; told once.
+    RefusedElsewhere(PathBuf),
     /// The server died.
     Exited(String),
 }

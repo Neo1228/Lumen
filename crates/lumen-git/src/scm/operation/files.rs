@@ -91,6 +91,87 @@ const PLAIN_OPTIONS: [&str; 15] = [
     "commit-use-reference",
 ];
 
+/// What git keeps in the folder of a rebase (`sequencer.c`, `builtin/rebase.c`). Another name is
+/// not its own: older versions run a script from a folder `rewritten` there.
+const REBASE_FILES: [&str; 38] = [
+    "allow_rerere_autoupdate",
+    "amend",
+    "author-script",
+    "autostash",
+    "cdate_is_adate",
+    "current-fixups",
+    "done",
+    "drop_redundant_commits",
+    "dropped",
+    "end",
+    "git-rebase-todo",
+    "git-rebase-todo.backup",
+    "gpg_sign_opt",
+    "head-name",
+    "ignore_date",
+    "interactive",
+    "keep_redundant_commits",
+    "message",
+    "message-fixup",
+    "message-squash",
+    "msgnum",
+    "no-reschedule-failed-exec",
+    "onto",
+    "orig-head",
+    "patch",
+    "quiet",
+    "refs-to-delete",
+    "reschedule-failed-exec",
+    "rewritten-list",
+    "rewritten-pending",
+    "signoff",
+    "squash-onto",
+    "stopped-sha",
+    "strategy",
+    "strategy_opts",
+    "trailer",
+    "update-refs",
+    "verbose",
+];
+
+/// The same for a rebase with patches (`builtin/am.c`), besides the numbered patches.
+const APPLY_FILES: [&str; 32] = [
+    "abort-safety",
+    "amend",
+    "apply-opt",
+    "applying",
+    "author-script",
+    "autostash",
+    "dirtyindex",
+    "final-commit",
+    "gpg_sign_opt",
+    "head-name",
+    "info",
+    "keep",
+    "last",
+    "message-id",
+    "messageid",
+    "msg",
+    "msg-clean",
+    "next",
+    "no-verify",
+    "onto",
+    "orig-head",
+    "original-commit",
+    "patch",
+    "patch-merge-index",
+    "quiet",
+    "quoted-cr",
+    "rebasing",
+    "rewritten",
+    "scissors",
+    "sign",
+    "threeway",
+    "utf8",
+];
+
+const PICK_FILES: [&str; 5] = ["abort-safety", "head", "opts", "todo", "todo.backup"];
+
 /// The git directory of a repository.
 pub(super) struct Files {
     dir: PathBuf,
@@ -239,8 +320,11 @@ fn is_commit(text: &str) -> bool {
 
 /// Why git could start a program, or do something nobody can foresee, when it goes on with any of
 /// the operations in the git directory. Each is looked at, whichever one the panel names.
-pub(super) fn problem_of(files: &Files) -> Option<String> {
-    let found = rebase_problem(files)
+///
+/// Ending an operation runs no line of a list: then a command in it is no problem (`ending`).
+pub(super) fn problem_of(files: &Files, ending: bool) -> Option<String> {
+    let found = known_files(files)
+        .and_then(|()| rebase_problem(files, ending))
         .and_then(|()| apply_problem(files))
         .and_then(|()| pick_problem(files))
         .and_then(|()| bisect_problem(files));
@@ -248,6 +332,28 @@ pub(super) fn problem_of(files: &Files) -> Option<String> {
 }
 
 type Checked = Result<(), String>;
+
+/// Refuse a folder of git's with something in it that git does not write.
+fn known_files(files: &Files) -> Checked {
+    for (folder, names) in [
+        ("rebase-merge", &REBASE_FILES[..]),
+        ("rebase-apply", &APPLY_FILES[..]),
+        ("sequencer", &PICK_FILES[..]),
+    ] {
+        let Ok(entries) = std::fs::read_dir(files.dir.join(folder)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let patch = folder == "rebase-apply" && name.chars().all(|c| c.is_ascii_digit());
+            let plain = entry.file_type().is_ok_and(|kind| kind.is_file());
+            if !plain || !(patch || names.contains(&name.as_str())) {
+                return Err(unknown(folder, &name));
+            }
+        }
+    }
+    Ok(())
+}
 
 /// The sentence about `value` in `file`.
 fn unknown(file: &str, value: &str) -> String {
@@ -265,7 +371,7 @@ fn each(files: &Files, name: &str, check: impl FnOnce(&str) -> Checked) -> Check
     }
 }
 
-fn commands(name: &str, list: &str, allowed: &[&str]) -> Checked {
+fn commands(name: &str, list: &str, allowed: &[&str], ending: bool) -> Checked {
     let mut runs = Vec::new();
     for line in steps(list) {
         let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
@@ -275,7 +381,7 @@ fn commands(name: &str, list: &str, allowed: &[&str]) -> Checked {
             return Err(unknown(name, line));
         }
     }
-    if runs.is_empty() {
+    if runs.is_empty() || ending {
         return Ok(());
     }
     Err(tr_with(
@@ -325,12 +431,14 @@ fn commit(name: &str, value: &str) -> Checked {
     }
 }
 
-fn rebase_problem(files: &Files) -> Checked {
+fn rebase_problem(files: &Files, ending: bool) -> Checked {
     if files.has("rebase-merge") && files.text("rebase-merge/head-name").is_err() {
         return Err(tr_with("git.op.not_readable", &[("file", &"rebase-merge")]));
     }
     let list = "rebase-merge/git-rebase-todo";
-    each(files, list, |text| commands(list, text, &REBASE_COMMANDS))?;
+    each(files, list, |text| {
+        commands(list, text, &REBASE_COMMANDS, ending)
+    })?;
     let name = "rebase-merge/strategy";
     each(files, name, |text| strategy(name, text))?;
     let name = "rebase-merge/strategy_opts";
@@ -394,7 +502,9 @@ fn apply_problem(files: &Files) -> Checked {
 /// A series of cherry-picks or reverts.
 fn pick_problem(files: &Files) -> Checked {
     let list = "sequencer/todo";
-    each(files, list, |text| commands(list, text, &PICK_COMMANDS))?;
+    each(files, list, |text| {
+        commands(list, text, &PICK_COMMANDS, false)
+    })?;
     for name in ["sequencer/head", "sequencer/abort-safety"] {
         each(files, name, |text| commit(name, text))?;
     }

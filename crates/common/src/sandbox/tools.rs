@@ -14,14 +14,14 @@ use super::{Hold, Level, Policy, confine, load_level, refusal, secret_root};
 
 /// Variables that name a cache, and the folder below the temporary one they are given in the
 /// sandbox when the person set none: `gopls` and others stop where they cannot write theirs.
-const CACHES: [&str; 3] = ["GOCACHE", "GOPLSCACHE", "XDG_CACHE_HOME"];
+pub(super) const CACHES: [&str; 3] = ["GOCACHE", "GOPLSCACHE", "XDG_CACHE_HOME"];
 
 /// Where such programs run, and how far they are confined there.
 #[derive(Clone, Debug)]
 pub struct Tools {
-    workspace: PathBuf,
-    data_dir: PathBuf,
-    level: Level,
+    pub(super) workspace: PathBuf,
+    pub(super) data_dir: PathBuf,
+    pub(super) level: Level,
 }
 
 /// A program ready to start.
@@ -137,13 +137,18 @@ impl Tools {
         if !builds {
             private.push(CARGO_TARGET);
         }
-        let kind = Kind::Reads { outputs, private };
+        let cwd = None;
+        let kind = Kind::Reads {
+            outputs,
+            private,
+            cwd,
+        };
         confined_as(command, &self.workspace, self.level, &self.data_dir, kind)
     }
 }
 
 /// What a confined program may write.
-enum Kind<'a> {
+pub(super) enum Kind<'a> {
     /// The workspace, as a command of an agent. Each of the names that is not set is given a
     /// folder it may write.
     Works { caches: &'a [&'a str] },
@@ -152,6 +157,8 @@ enum Kind<'a> {
     Reads {
         outputs: Vec<PathBuf>,
         private: Vec<&'a str>,
+        /// Where it starts when that is not the project.
+        cwd: Option<PathBuf>,
     },
 }
 
@@ -172,7 +179,7 @@ pub fn confined(
     confined_as(command, workspace, level, data_dir, Kind::Works { caches })
 }
 
-fn confined_as(
+pub(super) fn confined_as(
     command: &Command,
     workspace: &Path,
     level: Level,
@@ -187,8 +194,13 @@ fn confined_as(
             let unset = |name: &&&str| crate::proc::login_env::var_os(name).is_none();
             caches.iter().filter(unset).copied().collect()
         }
-        Kind::Reads { outputs, private } => {
+        Kind::Reads {
+            outputs,
+            private,
+            cwd,
+        } => {
             policy.only_read_but(outputs);
+            policy.cwd = cwd.unwrap_or(policy.cwd);
             private
         }
     };

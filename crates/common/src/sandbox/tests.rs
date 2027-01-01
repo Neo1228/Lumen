@@ -304,6 +304,8 @@ mod enforced {
 
     /// A confined command sets the trap, then something outside the sandbox acts.
     mod attacks;
+    mod fetching;
+    mod filters;
     /// Programs that run for hours and only read the project.
     mod readers;
 

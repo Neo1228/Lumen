@@ -120,6 +120,7 @@ mod terminal_park;
 mod terminal_restore;
 mod text_input;
 mod tick_turn;
+mod tool_fetch;
 #[cfg(unix)]
 mod tool_trust;
 mod transcript_cold;

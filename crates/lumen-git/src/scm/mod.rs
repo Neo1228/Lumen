@@ -115,6 +115,9 @@ pub struct ScmSnapshot {
     /// Changed files the repository has a filter for that did not run for this reading: what is
     /// shown of them is the file as it lies on the disk, not what git would store.
     pub unfiltered: BTreeSet<String>,
+    /// Files that are not listed because only content their filter removes was added. An action
+    /// on everything must leave them alone: git has no copy of that content.
+    pub held_by_filter: BTreeSet<String>,
 }
 
 /// The `S<c><m><u>` field of a porcelain status line.

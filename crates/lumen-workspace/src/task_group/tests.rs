@@ -287,6 +287,18 @@ fn a_branch_with_unmerged_commits_survives_removal() {
     assert!(fs::write(group.members[0].path.join("new.txt"), "n\n").is_ok());
     assert_eq!(commit_all(&group.members[0], "add"), Ok(true));
     assert_eq!(commit_all(&group.members[1], "add"), Ok(false));
+    // Only what a filter of the repository takes out was added: there is nothing to commit.
+    let member = &group.members[1].path;
+    sh(member, &["config", "filter.strip.clean", "sed '/LOCAL/d'"]);
+    let tracked = sh(member, &["ls-files"]);
+    let tracked = tracked.lines().next().unwrap_or_default();
+    let text = fs::read_to_string(member.join(tracked)).unwrap_or_default();
+    let attributes = b.join(".git/info/attributes");
+    assert!(fs::write(attributes, format!("{tracked} filter=strip\n")).is_ok());
+    assert!(fs::write(member.join(tracked), format!("{text}LOCAL\n")).is_ok());
+    assert_eq!(commit_all(&group.members[1], "add"), Ok(false));
+    assert!(fs::write(member.join(tracked), text).is_ok());
+    sh(member, &["add", "-A"]);
     let status = inspect(&group.members[0]);
     assert_eq!(status.commits, 1);
     assert!(status.files.is_empty());

@@ -14,6 +14,8 @@
 //! * not change what git takes configuration and programs from in the repository, which run
 //!   later outside the sandbox.
 
+mod fetch;
+mod filtered;
 #[cfg(target_os = "linux")]
 pub(crate) mod handoff;
 mod holds;
@@ -38,10 +40,12 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::LazyLock;
 
+pub use fetch::{Fetch, Fetched, Manager};
+pub use filtered::unchanged_when_filtered;
 pub use holds::Hold;
 pub use linux::{bwrap, bwrap_args};
 pub use macos::{profile, sbpl_quote};
-pub use outputs::{RefusedWrite, make_allowed, may_open, refused_writes};
+pub use outputs::{RefusedWrite, make_allowed, may_open, refused_elsewhere, refused_writes};
 pub use policy::Policy;
 pub use proxy::Proxy;
 pub use settings::{

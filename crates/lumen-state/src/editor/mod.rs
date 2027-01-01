@@ -622,6 +622,7 @@ pub(crate) struct EditorToolsState {
     pub(crate) lsp_note: Option<String>,
     /// Programs of the project that wait for the user's trust.
     pub(crate) trust: crate::tool_trust::ToolTrust,
+    pub(crate) fetch: crate::tool_fetch::ToolFetch,
     pub(crate) lsp_caps: Option<lumen_editor::lsp::ServerCaps>,
     /// Whether the server is still loading its workspace, judged from its answers.
     pub(crate) lsp_load: intel::LspLoad,
@@ -718,6 +719,7 @@ impl EditorToolsState {
             lsp_disabled: false,
             lsp_note: None,
             trust: Default::default(),
+            fetch: Default::default(),
             lsp_caps: None,
             lsp_load: intel::LspLoad::default(),
             lsp_reopen: Vec::new(),

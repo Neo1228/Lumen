@@ -34,6 +34,8 @@ fn only_what_is_known_to_start_no_program_passes() {
         &[
             ("rebase-apply/apply-opt", " '-C3' --whitespace=fix\n"),
             ("rebase-apply/orig-head", "0123456789abcdef\n"),
+            ("rebase-apply/0001", "a patch\n"),
+            ("rebase-apply/next", "1\n"),
         ],
         &[
             ("sequencer/todo", "pick 1234 a\npick 2345 b\n"),
@@ -71,6 +73,11 @@ fn only_what_is_known_to_start_no_program_passes() {
         ("sequencer/opts", "[options]\n\tstrategy = or\\\nt\n"),
         ("sequencer/opts", "[options]\n\tunheard-of = 1\n"),
         ("BISECT_START", "--evil\n"),
+        // Git before 2.34 runs a script when it finds this folder.
+        ("rebase-merge/rewritten/x", "1234\n"),
+        ("rebase-merge/unheard-of", ""),
+        ("rebase-apply/unheard-of", ""),
+        ("sequencer/unheard-of", ""),
     ] {
         let dir = TestDir::with_prefix("lumen-operation", "harmful");
         // Also when the panel names another operation.
@@ -151,5 +158,52 @@ fn the_record_covers_one_operation_from_its_start_to_its_end() {
         assert!(confirm(&repo, &other, &data).is_err(), "not what was shown");
         confirm(&repo, &found, &data).expect("confirmed");
         assert!(run(&end).is_ok(), "{end:?}");
+    }
+}
+
+/// The folders of operations git itself stopped in hold no name Lumen does not know.
+#[test]
+fn what_git_itself_writes_is_known() {
+    for args in [
+        &["rebase", "--merge", "main"][..],
+        &["rebase", "--apply", "main"],
+        &[
+            "rebase",
+            "--merge",
+            "--autosquash",
+            "-i",
+            "--update-refs",
+            "--signoff",
+            "main",
+        ],
+        &["cherry-pick", "main~1", "main"],
+    ] {
+        let dir = TestDir::with_prefix("lumen-operation", "real").canonical();
+        let repo = dir.join("repo");
+        std::fs::create_dir(&repo).expect("folder");
+        init_repo(&repo);
+        let save = |text: &str| {
+            std::fs::write(repo.join("a"), text).expect("file");
+            git(&repo, &["add", "a"]);
+            git(&repo, &["commit", "-qm", text]);
+        };
+        save("one");
+        git(&repo, &["checkout", "-q", "-b", "side"]);
+        save("side");
+        save("side more");
+        git(&repo, &["checkout", "-q", "main"]);
+        save("main");
+        save("main more");
+        git(&repo, &["checkout", "-q", "side"]);
+        let stopped = lumen_common::proc::git_command()
+            .args(["-c", "sequence.editor=true", "-c", "core.editor=true"])
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(&repo)
+            .output()
+            .expect("git");
+        assert!(!stopped.status.success(), "{args:?} went through");
+        let found = operation_in(&repo.join(".git"), "", &dir.join("data")).expect("stopped");
+        assert_eq!(found.problem, None, "{args:?}");
     }
 }

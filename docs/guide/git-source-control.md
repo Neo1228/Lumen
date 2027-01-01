@@ -34,11 +34,21 @@ Hovering a changed file shows a checkbox where its icon is. Click it, or Cmd/Ctr
 
 The commit menu adds **Stash changes**, **Undo last commit**, **Rebase onto base** and **Create pull request…**. Undo asks first, then soft-resets: the commit's changes stay staged and its message returns to the commit box. Rebase replays the branch onto the comparison base; if it stops, a banner names the operation (merge, rebase, cherry-pick or revert) with **Continue** (blocked while conflicts remain), **Skip** and **Abort**. A bisect has only **Abort**, which ends it.
 
-An operation that Lumen did not start shows as **found, not started here**, with the steps and options it holds. An agent's command can leave such files behind, so the buttons appear only after you press **I started this**. If you did not, delete its files in `.git`: `rebase-merge`, `rebase-apply`, `sequencer`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD` or `BISECT_LOG` and `BISECT_START`. An operation that could make git start a program (`exec` lines, a merge strategy that is not git's own) is refused in any case: the message names what it found, and you go on in a terminal.
+An operation that Lumen did not start shows as **found, not started here**, with the steps and options it holds. An agent's command can leave such files behind, so the buttons appear only after you press **I started this**. If you did not, delete its files in `.git`: `rebase-merge`, `rebase-apply`, `sequencer`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD` or `BISECT_LOG` and `BISECT_START`. An operation that could make git start a program (`exec` lines, a merge strategy that is not git's own, a file git does not write there) is refused in any case: the message names what it found and the commands for a terminal. **Abort** works also with `exec` lines, because it runs none of them.
 
 ## Files with a filter
 
-When only the repository's own configuration defines the filter of a file (git-crypt, nbstripout), Lumen does not run it to show changes, since a program would start with every look. The row says **filter not applied**, and the file can show as changed although git would store the same. Stage or discard the whole file: that runs the filter. Single hunks are not offered, because they would bring what the filter removes into the commit.
+When only the repository's own configuration defines the filter of a file (git-crypt, nbstripout), Lumen does not run it to show changes, since a program would start with every look. Where the [command sandbox](agent-chat.md#command-sandbox) is available, the filter runs in there to see whether the file is changed at all, and a file that is not is left out of the list. The row of another one says **filter not applied**, and its diff shows also what the filter would remove.
+
+Git has no copy of what a filter removes, such as the outputs of a notebook or a local password:
+
+- **Stage** and **Commit** of the whole file run the filter. Single hunks are not offered, because they would bring what the filter removes into the commit.
+- **Discarding** the file loses that content for good. The question says so and offers **Open file**.
+- Discarding a section, a folder or a selection, and **Stash changes**, leave these files alone.
+
+## Nested repositories
+
+Before it stages, commits or switches, Lumen looks at every repository nested in yours (submodules included), because git would run programs their settings name. It remembers the answer until one changes. With more than 300 of them, or when the looks take longer than 20 seconds together, the action is refused; run git in a terminal then.
 
 ## Failed push or pull
 

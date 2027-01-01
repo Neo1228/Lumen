@@ -175,6 +175,7 @@ mod terminal;
 mod test_explorer;
 mod tick;
 mod todos;
+mod tool_fetch;
 mod tool_trust;
 mod turn_machine;
 mod turn_stall;

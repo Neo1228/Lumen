@@ -13,6 +13,9 @@ pub(super) const MAX_NESTED: usize = 300;
 /// Longest all looks before one command take together.
 const LOOK_TIME: Duration = Duration::from_secs(20);
 
+/// Nested repositories looked at together.
+const AT_ONCE: usize = 8;
+
 /// Largest output read: the index of a very large repository.
 const MAX_OUTPUT: usize = 512 * 1024 * 1024;
 
@@ -67,9 +70,69 @@ impl Refused {
     }
 }
 
+/// What tells that a file is as it was. The change time is the system's own: a command can set
+/// the others back after it wrote something.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FileMark {
+    path: PathBuf,
+    /// Nothing where there is no file.
+    about: Option<(u64, u64, i64, i64)>,
+}
+
+impl FileMark {
+    /// Only where the system keeps a change time.
+    pub(crate) fn of(path: &Path) -> Option<Self> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            let about = match std::fs::symlink_metadata(path) {
+                Ok(meta) if meta.is_symlink() => return None,
+                Ok(meta) => Some((meta.ino(), meta.size(), meta.ctime(), meta.ctime_nsec())),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+                Err(_) => return None,
+            };
+            Some(Self {
+                path: path.to_path_buf(),
+                about,
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = path;
+            None
+        }
+    }
+}
+
+/// The marks of what decides about the repository at `root`: which git directory it has, its
+/// settings and its index. `None` when they cannot be told, and then nothing is remembered.
+pub(crate) fn marks_of_git(root: &Path) -> Option<Vec<FileMark>> {
+    let own = git_dir(root)?;
+    let shared = small_text(&own.join("commondir")).map(|text| own.join(text.trim_end()));
+    let mut marks = vec![
+        FileMark::of(&root.join(".git"))?,
+        FileMark::of(&root.join(".gitattributes"))?,
+    ];
+    for dir in std::iter::once(own).chain(shared) {
+        for name in [
+            "commondir",
+            "config",
+            "config.worktree",
+            "index",
+            "info/attributes",
+        ] {
+            marks.push(FileMark::of(&dir.join(name))?);
+        }
+    }
+    Some(marks)
+}
+
 /// The looks before one command, which share one deadline.
 pub(super) struct Look {
     end: Instant,
+    /// How often git was asked.
+    #[cfg(test)]
+    asked: std::sync::atomic::AtomicUsize,
 }
 
 impl Look {
@@ -77,7 +140,49 @@ impl Look {
         let now = Instant::now();
         Self {
             end: now.checked_add(LOOK_TIME).unwrap_or(now),
+            #[cfg(test)]
+            asked: Default::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn asked(&self) -> usize {
+        self.asked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// `look` at each of `paths`, some at a time, in their order.
+    pub(super) fn at_each<T: Send>(
+        &self,
+        paths: &[PathBuf],
+        look: impl Fn(&Path) -> Result<T, Refused> + Sync,
+    ) -> Vec<Result<T, Refused>> {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let work = || {
+            let mut found = Vec::new();
+            loop {
+                let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(path) = paths.get(at) else {
+                    return found;
+                };
+                found.push((at, look(path)));
+            }
+        };
+        let mut all: Vec<(usize, Result<T, Refused>)> = std::thread::scope(|scope| {
+            let others = (1..paths.len().min(AT_ONCE)).map(|_| scope.spawn(work));
+            let others: Vec<_> = others.collect();
+            let mut all = work();
+            for other in others {
+                // One that panicked found nothing; the gap below refuses the command.
+                all.extend(other.join().unwrap_or_default());
+            }
+            all
+        });
+        if all.len() < paths.len() {
+            let at = paths.first().map_or(Path::new(""), PathBuf::as_path);
+            return vec![Err(Refused::new(Why::Unreadable, at))];
+        }
+        all.sort_by_key(|(at, _)| *at);
+        all.into_iter().map(|(_, found)| found).collect()
     }
 
     /// Output of a git command that runs nothing of the repository at `dir`.
@@ -87,6 +192,8 @@ impl Look {
         if left.is_zero() {
             return Err(refused(Why::Slow));
         }
+        #[cfg(test)]
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut command = git_command();
         command
             .args(["-c", "core.fsmonitor=false"])

@@ -10,10 +10,13 @@ use crate::State;
 use crate::git::scm::{NoticeKind, ScmBusy, ScmNotice};
 use crate::status::StatusMessage;
 use lumen_git::GitError;
-use lumen_git::scm::ScmArea;
 use lumen_git::scm::git_text;
 use lumen_git::scm::history::{BranchEdit, DepthConfirm, ScmView};
+use lumen_git::scm::{ScmArea, ScmEntry};
 use lumen_i18n::tr;
+
+/// Most files a stash is told to leave out; their names go into one command line.
+const MAX_LEFT_OUT: usize = 200;
 
 /// Fast-forward `origin`'s copy of `upstream`'s default branch without touching the
 /// working tree. Refused when the fork has commits of its own on that branch.
@@ -107,11 +110,26 @@ impl State {
 
     /// Stash the working changes (untracked files included) with the text of the field as name.
     pub fn scm_stash_push(&mut self) {
-        let changes = self.scm.snapshot.as_ref().map_or(0, |s| {
-            s.count(ScmArea::Changes) + s.count(ScmArea::Staged) + s.count(ScmArea::Untracked)
+        let (changes, held) = self.scm.snapshot.as_ref().map_or((0, Vec::new()), |s| {
+            let held = s.held_by_filter.iter().chain(&s.unfiltered);
+            let tracked = |path: &&String| {
+                let untracked = |e: &ScmEntry| e.area == ScmArea::Untracked && e.path == **path;
+                !s.entries.iter().any(untracked)
+            };
+            let changed = |e: &&ScmEntry| match e.area {
+                ScmArea::Changes => !s.unfiltered.contains(&e.path),
+                area => matches!(area, ScmArea::Staged | ScmArea::Untracked),
+            };
+            let held: Vec<String> = held.filter(tracked).cloned().collect();
+            (s.entries.iter().filter(changed).count(), held)
         });
-        if changes == 0 {
-            self.depth_notice(NoticeKind::Info, tr("git.depth.nothing_to_stash"));
+        if changes == 0 || held.len() > MAX_LEFT_OUT {
+            let id = if held.is_empty() {
+                "git.depth.nothing_to_stash"
+            } else {
+                "git.filter.kept"
+            };
+            self.depth_notice(NoticeKind::Info, tr(id));
             return;
         }
         let message = self.scm.filter.text().trim().to_owned();
@@ -124,6 +142,15 @@ impl State {
         ];
         if !message.is_empty() {
             args.extend(["-m", &message]);
+        }
+        // Git takes a stashed file back to what it stored, without what the filter removed.
+        let left_out: Vec<String> = held
+            .iter()
+            .map(|path| format!(":(top,exclude,literal){path}"))
+            .collect();
+        if !left_out.is_empty() {
+            args.extend(["--", ":/"]);
+            args.extend(left_out.iter().map(String::as_str));
         }
         let steps = vec![git_step("Stash", &args)];
         self.scm.filter.set_text("");
@@ -620,7 +647,7 @@ impl State {
 
     /// A press on a file row: Cmd/Ctrl toggles it in the selection, Shift selects the range from
     /// the last one, a plain press opens its diff.
-    pub fn scm_entry_press(&mut self, entry: &lumen_git::scm::ScmEntry) {
+    pub fn scm_entry_press(&mut self, entry: &ScmEntry) {
         let (shift, cmd) = self
             .scm
             .depth
@@ -771,20 +798,25 @@ impl State {
 
     /// Ask before discarding every selected unstaged file.
     pub fn scm_bulk_request_discard(&mut self) {
-        if self
-            .selected_in(&[ScmArea::Changes, ScmArea::Untracked])
-            .is_empty()
-        {
+        let tracked = self.selected_in(&[ScmArea::Changes]);
+        let mut paths = self.selected_in(&[ScmArea::Untracked]);
+        if let Some(tracked) = self.scm_without_filtered(ScmArea::Changes, tracked) {
+            paths.extend(tracked);
+        }
+        if paths.is_empty() {
             return;
         }
-        let paths = self.selected_in(&[ScmArea::Changes, ScmArea::Untracked]);
         self.scm.depth.confirm_files = self.scm_file_marks(&paths);
         self.scm.confirm = None;
         self.scm.depth.confirm = Some(DepthConfirm::DiscardSelection);
     }
 
     fn scm_bulk_discard_now(&mut self) {
-        let paths = self.selected_in(&[ScmArea::Changes, ScmArea::Untracked]);
+        let tracked = self.selected_in(&[ScmArea::Changes]);
+        let tracked = self.scm_without_filtered(ScmArea::Changes, tracked);
+        let tracked = tracked.unwrap_or_default();
+        let untracked = self.selected_in(&[ScmArea::Untracked]);
+        let paths = [untracked.as_slice(), &tracked].concat();
         let marks = self.scm_file_marks(&paths);
         if marks != self.scm.depth.confirm_files {
             // Written while the question was up: ask again about what is there now.
@@ -793,8 +825,6 @@ impl State {
             self.depth_notice(NoticeKind::Error, tr("git.depth.changed_since_confirm"));
             return;
         }
-        let tracked = self.selected_in(&[ScmArea::Changes]);
-        let untracked = self.selected_in(&[ScmArea::Untracked]);
         let total = tracked.len() + untracked.len();
         let mut steps = Vec::new();
         if !tracked.is_empty() {

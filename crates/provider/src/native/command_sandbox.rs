@@ -122,6 +122,14 @@ pub(super) fn advertise_network(definitions: &mut [Value]) {
     }
 }
 
+/// What an agent does with a command that cannot work in the sandbox.
+macro_rules! way_out {
+    () => {
+        "For a command that must write those (git init, git config, git worktree add, git \
+         submodule add) or needs Unix sockets or containers, ask the user to run it in a terminal."
+    };
+}
+
 /// What a failed command is told about the sandbox it ran in, so a refusal is not mistaken for
 /// a fault of the machine.
 pub(super) fn failure_note(level: Level, network_granted: bool) -> Option<&'static str> {
@@ -136,17 +144,21 @@ pub(super) fn failure_note(level: Level, network_granted: bool) -> Option<&'stat
     }
     match level {
         Level::Off => None,
-        Level::Offline if !network_granted => Some(
+        Level::Offline if !network_granted => Some(concat!(
             "[command sandbox: network is off, writes are limited to the workspace and temporary \
              folders, settings that other programs run (.git/config, .git/rebase-merge, .cargo, \
-             .vscode and the like) are read-only, and credentials are hidden. If the command needs the network, call \
-             run_command again with \"network\": true; the user is asked first.]",
-        ),
-        Level::Workspace | Level::Offline => Some(
+             .vscode and the like) are read-only, and credentials are hidden. If the command needs \
+             the network, call run_command again with \"network\": true; the user is asked first. ",
+            way_out!(),
+            "]"
+        )),
+        Level::Workspace | Level::Offline => Some(concat!(
             "[command sandbox: writes are limited to the workspace and temporary folders, \
              settings that other programs run (.git/config, .git/rebase-merge, .cargo, .vscode \
-             and the like) are read-only, and credentials are hidden]",
-        ),
+             and the like) are read-only, and credentials are hidden. ",
+            way_out!(),
+            "]"
+        )),
     }
 }
 
@@ -249,6 +261,21 @@ mod tests {
     fn run(root: &Path, command: &str) -> String {
         match tool_run_command(root, &json!({"command": command})) {
             ToolOutcome::Done(text) | ToolOutcome::Error(text) | ToolOutcome::Denied(text) => text,
+        }
+    }
+
+    /// An agent must not try the same command again and again: the note names the way out.
+    #[test]
+    fn the_note_after_a_failure_names_the_way_out() {
+        assert_eq!(failure_note(Level::Off, false), None);
+        for (level, network) in [
+            (Level::Workspace, false),
+            (Level::Offline, false),
+            (Level::Offline, true),
+        ] {
+            let note = failure_note(level, network).expect("a note");
+            let named = ["git worktree add", "Unix sockets", "in a terminal"];
+            assert!(named.iter().all(|what| note.contains(what)), "{note}");
         }
     }
 

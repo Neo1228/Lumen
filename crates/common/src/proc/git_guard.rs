@@ -30,9 +30,11 @@ use super::git_command;
 
 mod filters;
 mod look;
+mod nested;
 
 use filters::filters_left_out;
 pub use filters::{is_read_unfiltered, with_filter};
+pub(crate) use look::{FileMark, marks_of_git};
 use look::{Look, MAX_NESTED, Refused, Why, check_files, named_modules, repository_root};
 
 /// How the name of the setting starts that stands for a refusal, before the reason and the path.
@@ -414,6 +416,16 @@ pub(crate) fn named_files(dir: &Path, home: &Path) -> Result<Named, PathBuf> {
 
 /// The repositories the index of the one at `dir` records, `.git` present.
 fn nested_in(dir: &Path, look: &Look) -> Result<Vec<PathBuf>, Refused> {
+    Ok(present(links_in(dir, look)?))
+}
+
+fn present(mut links: Vec<PathBuf>) -> Vec<PathBuf> {
+    links.retain(|path| std::fs::symlink_metadata(path.join(".git")).is_ok());
+    links
+}
+
+/// The places for repositories the index of the one at `dir` records.
+fn links_in(dir: &Path, look: &Look) -> Result<Vec<PathBuf>, Refused> {
     let dir = crate::paths::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let Some(top) = repository_root(&dir) else {
         return Ok(Vec::new());
@@ -425,7 +437,6 @@ fn nested_in(dir: &Path, look: &Look) -> Result<Vec<PathBuf>, Refused> {
         .filter(|entry| entry.starts_with(b"160000 "))
         .filter_map(|entry| entry.splitn(2, |byte| *byte == b'\t').nth(1))
         .map(|name| top.join(String::from_utf8_lossy(name).as_ref()))
-        .filter(|path| std::fs::symlink_metadata(path.join(".git")).is_ok())
         .collect();
     found.dedup();
     Ok(found)
@@ -440,22 +451,19 @@ fn nested_overrides(
 ) -> Result<Vec<(String, String)>, Refused> {
     let mut seen = BTreeSet::new();
     let mut keys = BTreeSet::new();
-    while let Some(next) = waiting.pop() {
-        if !seen.insert(next.clone()) {
-            continue;
-        }
+    while !waiting.is_empty() {
+        let next: Vec<PathBuf> = std::mem::take(&mut waiting)
+            .into_iter()
+            .filter(|path| seen.insert(path.clone()))
+            .collect();
         if seen.len() > MAX_NESTED {
             return Err(Refused::new(Why::TooMany, dir));
         }
-        check_files(&next)?;
-        let names = look.git(&next, &["config", "--list", "-z", "--name-only"])?;
-        keys.extend(
-            String::from_utf8_lossy(&names)
-                .split_terminator('\0')
-                .filter(|key| names_a_program(key))
-                .map(str::to_owned),
-        );
-        waiting.extend(nested_in(&next, look)?);
+        for found in look.at_each(&next, |path| nested::look_at(path, look)) {
+            let found = found?;
+            keys.extend(found.keys);
+            waiting.extend(found.nested);
+        }
     }
     let mut all = vec![("core.hooksPath".to_owned(), hooks_dir(dir, top, look)?)];
     for key in keys.iter().filter(|key| *key != "core.hookspath") {
@@ -950,6 +958,63 @@ mod tests {
     }
 
     /// Git would wait for ever on a pipe in the place of a file it reads.
+    /// A project with many nested repositories: each is asked about once, and again as soon as a
+    /// command changed its settings, also when it set the time of the file back.
+    #[test]
+    fn nested_repositories_are_remembered_until_they_change() {
+        let dir = TestDir::with_prefix("lumen-git-guard", "many");
+        let (top, marker) = (dir.join("top"), dir.join("marker"));
+        std::fs::create_dir(&top).expect("folder");
+        git(&top, &["init", "-q", "-b", "main"]);
+        let sub = top.join("sub0");
+        for at in 0..20 {
+            let sub = top.join(format!("sub{at}"));
+            std::fs::create_dir(&sub).expect("folder");
+            git(&sub, &["init", "-q", "-b", "main"]);
+            std::fs::write(sub.join(".gitattributes"), "* filter=x\n").expect("attributes");
+            git(&sub, &["add", "-A"]);
+            git(&sub, &["commit", "-qm", "sub"]);
+        }
+        git(&top, &["add", "-A"]);
+        let asked = || {
+            let look = Look::new();
+            let real = crate::paths::canonicalize(&top).expect("top");
+            let nested = nested_in(&real, &look).expect("nested");
+            assert_eq!(nested.len(), 20);
+            let before = look.asked();
+            let found = nested_overrides(&real, &[], nested, &look).expect("overrides");
+            (look.asked() - before, found)
+        };
+        // Two questions for each, and one about the hooks folder.
+        let (first, plain) = asked();
+        assert_eq!(first, 41);
+        let (second, same) = asked();
+        assert_eq!((second, &same), (1, &plain));
+
+        let config = sub.join(".git/config");
+        let was = std::fs::metadata(&config).and_then(|meta| meta.modified());
+        let text = std::fs::read_to_string(&config).expect("config");
+        let run = format!("touch '{}'; cat", marker.display());
+        std::fs::write(&config, format!("{text}[filter \"x\"]\n\tclean = {run}\n"))
+            .expect("config");
+        let file = std::fs::File::options().write(true).open(&config);
+        let file = file.expect("open");
+        file.set_modified(was.expect("time")).expect("time");
+        let (third, now) = asked();
+        assert_eq!(third, 3, "one repository changed");
+        assert!(
+            now.iter().any(|(key, _)| key == "filter.x.clean"),
+            "{now:?}"
+        );
+        std::fs::write(sub.join("f"), "y\n").expect("file");
+        let (ok, text) = run_in(&top);
+        assert!(ok && !marker.exists(), "{text}");
+    }
+
+    fn run_in(top: &Path) -> (bool, String) {
+        run(top, &["add", "-A"])
+    }
+
     #[test]
     fn a_pipe_in_the_place_of_a_git_file_is_refused_at_once() {
         let pipe = |path: &Path| {

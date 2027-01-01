@@ -217,6 +217,7 @@ pub fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmReadError
         .map(|entry| entry.path.as_str())
         .collect();
     snapshot.unfiltered = lumen_common::proc::with_filter(&root, &left_out, &changed);
+    hold_by_filter(&root, &mut snapshot, &request.data_dir);
     let base = part(5)
         .map(|text| text.trim().to_owned())
         .filter(|name| !name.is_empty());
@@ -233,6 +234,25 @@ pub fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmReadError
         base,
         notes,
     })
+}
+
+/// Take the files off the list that are not changed once their filter ran, in the sandbox.
+fn hold_by_filter(root: &Path, snapshot: &mut ScmSnapshot, data_dir: &Path) {
+    let listed = |entry: &&ScmEntry| {
+        entry.area == ScmArea::Changes && snapshot.unfiltered.contains(&entry.path)
+    };
+    let paths: Vec<&str> = snapshot
+        .entries
+        .iter()
+        .filter(listed)
+        .map(|entry| entry.path.as_str())
+        .collect();
+    let held = lumen_common::sandbox::unchanged_when_filtered(root, data_dir, &paths);
+    snapshot
+        .entries
+        .retain(|entry| entry.area != ScmArea::Changes || !held.contains(&entry.path));
+    snapshot.unfiltered.retain(|path| !held.contains(path));
+    snapshot.held_by_filter = held;
 }
 
 /// The full name of the commit `HEAD` is on, from the headers of a status.

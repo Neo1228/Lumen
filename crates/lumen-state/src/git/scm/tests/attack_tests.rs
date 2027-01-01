@@ -156,8 +156,16 @@ fn a_rebase_with_commands_lumen_did_not_write_is_not_continued() {
             "{notice}"
         );
         assert!(!marker.exists(), "{step:?} ran a command of the list");
+        assert!(notice.contains("git rebase --abort"), "{notice}");
         assert_eq!(state.scm_operation(), Some(OperationKind::Rebase));
     }
+    // Giving it up runs no line of the list.
+    state.scm_operation_step(OperationStep::Abort);
+    state.scm_depth_confirm();
+    settle(&mut state);
+    assert_eq!(state.scm_operation(), None, "{:?}", state.scm.notice);
+    assert!(!marker.exists(), "the end ran a command of the list");
+    assert_eq!(git(&repo.0, &["branch", "--show-current"]).trim(), "topic");
 }
 
 /// Files that make git believe in an unfinished operation, whose next step starts `evil`.
@@ -324,6 +332,12 @@ fn an_operation_nobody_started_runs_nothing() {
                 let notice = state.scm.notice.as_ref().map(|notice| notice.text.clone());
                 let notice = notice.unwrap_or_default();
                 assert!(!notice.is_empty(), "{name}: {step:?} says why not");
+                if step == OperationStep::Abort && owned && state.scm_operation().is_none() {
+                    // Ending it runs no command of the list, so that alone does not stop it.
+                    assert!(trap.name.contains("a command of"), "{name}");
+                    assert!(!marker.exists(), "{name}: the end started a program");
+                    continue;
+                }
                 let told = notice.contains("evil") || notice.contains("touch");
                 assert!(!owned || told, "{name}: {step:?}: {notice}");
                 assert!(!marker.exists(), "{name}: {step:?} started a program");
@@ -423,6 +437,100 @@ fn with_secret_filter(repo: &Path) {
 
 fn stored(repo: &Path) -> String {
     git(repo, &["show", ":app.env"])
+}
+
+/// Discarding, stashing and the like take a file back to what git stored, without what the filter
+/// removed: git by itself does that. Nothing that is about more than this one file touches it.
+#[test]
+fn what_a_filter_removes_survives_actions_on_everything() {
+    let (repo, data, mut state) = seeded();
+    with_secret_filter(&repo.0);
+    write(&repo.0, "dir/only.env", "kept\n");
+    git(&repo.0, &["add", "-A"]);
+    git(&repo.0, &["commit", "-qm", "another"]);
+    // One file also has a change git would store, the other only what the filter removes.
+    git(
+        &repo.0,
+        &["config", "filter.strip.clean", "sed '/hunter2/d'"],
+    );
+    git(&repo.0, &["config", "--unset", "filter.strip.smudge"]);
+    let only = "kept\npassword=hunter2\n";
+    let both = "password=hunter2\nother\n";
+    let fill = || {
+        write(&repo.0, "dir/only.env", only);
+        write(&repo.0, "app.env", both);
+        write(&repo.0, "a.txt", "changed\n");
+        write(&repo.0, "new.txt", "new\n");
+    };
+    let whole = |what: &str| {
+        let read = |name: &str| fs::read_to_string(repo.0.join(name)).expect("file");
+        assert_eq!(read("dir/only.env"), only, "{what}");
+        assert_eq!(read("app.env"), both, "{what}");
+    };
+    fill();
+    open_panel(&mut state);
+    let listed = |state: &State, path: &str| {
+        let snapshot = state.scm_snapshot().expect("snapshot");
+        snapshot.entries.iter().any(|entry| entry.path == path)
+    };
+    assert!(listed(&state, "app.env") && listed(&state, "a.txt"));
+    // With a sandbox the filter tells that the other is not changed.
+    if confined(&repo.0, &data.0.join("state"), "true") == Some(true) {
+        assert!(!listed(&state, "dir/only.env"));
+    }
+
+    state.scm_request_discard_area(ScmArea::Changes);
+    assert!(state.scm_discard_note().is_some(), "it says what stays");
+    assert_eq!(state.scm_discard_opens(), None);
+    state.scm_confirm();
+    settle(&mut state);
+    whole("discarding the section");
+    assert_ne!(
+        fs::read_to_string(repo.0.join("a.txt")).expect("a"),
+        "changed\n"
+    );
+
+    fill();
+    state.scm_refresh_now();
+    settle(&mut state);
+    state.scm_request_discard_dir(ScmArea::Changes, "dir");
+    assert!(state.scm.confirm.is_none(), "nothing else is in there");
+
+    for path in ["app.env", "a.txt"] {
+        state.scm_select_toggle(ScmArea::Changes, path);
+    }
+    state.scm_bulk_request_discard();
+    state.scm_depth_confirm();
+    settle(&mut state);
+    whole("discarding a selection");
+    assert_ne!(
+        fs::read_to_string(repo.0.join("a.txt")).expect("a"),
+        "changed\n"
+    );
+
+    fill();
+    state.scm_refresh_now();
+    settle(&mut state);
+    state.scm_stash_push();
+    settle(&mut state);
+    whole("a stash");
+    assert!(!repo.0.join("new.txt").exists(), "{:?}", state.scm.notice);
+    assert!(git(&repo.0, &["stash", "list"]).contains("stash@{0}"));
+
+    // By itself it can be discarded, after a question that says what is lost.
+    state.scm_refresh_now();
+    settle(&mut state);
+    state.scm_request_discard(ScmArea::Changes, "app.env");
+    assert_eq!(state.scm_discard_opens(), Some("app.env"));
+    assert!(state.scm_discard_note().is_some());
+    state.scm_discard_open();
+    assert!(state.scm.confirm.is_none());
+    whole("opening it instead");
+    state.scm_request_discard(ScmArea::Changes, "app.env");
+    state.scm_confirm();
+    settle(&mut state);
+    let now = fs::read_to_string(repo.0.join("app.env")).expect("file");
+    assert!(now != both && !now.contains("hunter2"), "{now}");
 }
 
 /// The panel reads without the filter, so it shows the secret. Nothing it offers may put what it

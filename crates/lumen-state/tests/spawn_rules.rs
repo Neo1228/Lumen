@@ -4,155 +4,10 @@
 //! trusted it. That holds only where every start goes through the function that sees to it, so
 //! another way to start git, a sandbox helper or a tool of the project fails here.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
+#![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-
-/// The functions all others go through, with the looks of their own at processes and the sandbox.
-const STARTERS: [&str; 16] = [
-    "crates/common/src/isolate/mod.rs",
-    "crates/common/src/proc/detach.rs",
-    "crates/common/src/proc/git_guard.rs",
-    "crates/common/src/proc/git_guard/look.rs",
-    "crates/common/src/proc/identity.rs",
-    "crates/common/src/proc/launcher.rs",
-    "crates/common/src/proc/login_env.rs",
-    "crates/common/src/proc/mod.rs",
-    "crates/common/src/proc/posix.rs",
-    "crates/common/src/proc/shell_env.rs",
-    "crates/common/src/proc/tree.rs",
-    "crates/common/src/sandbox/handoff.rs",
-    "crates/common/src/sandbox/linux.rs",
-    "crates/common/src/sandbox/macos.rs",
-    "crates/common/src/sandbox/tools.rs",
-    "crates/common/src/sandbox/windows.rs",
-];
-
-/// `gh` and `glab`, which start git by themselves: each goes through `guard_tool`.
-const FORGE_TOOLS: [&str; 3] = [
-    "crates/lumen-integrations/src/forge/process.rs",
-    "crates/lumen-integrations/src/links/mod.rs",
-    "crates/lumen-share/src/destinations.rs",
-];
-
-/// Git without a repository of the project: a clone or `git init` into a new folder.
-const NEW_FOLDERS: [&str; 5] = [
-    "crates/lumen-share/src/skills/fetch.rs",
-    "crates/lumen-state/src/skills/install.rs",
-    "crates/lumen-state/src/workspaces/add_repo/worker.rs",
-    "crates/lumen-state/src/workspaces/scene_workspace.rs",
-    "crates/lumen-workspace/src/plugins/v2/install.rs",
-];
-
-/// What the editor starts over the files of a project ([`tools_of_the_editor_are_trusted_and_confined`]).
-const TOOLS: [&str; 8] = [
-    "crates/lumen-editor/src/debug.rs",
-    "crates/lumen-editor/src/diagnostics.rs",
-    "crates/lumen-editor/src/editor_tools/format.rs",
-    "crates/lumen-editor/src/env_probe.rs",
-    "crates/lumen-editor/src/lsp/servers.rs",
-    "crates/lumen-editor/src/lsp/session/mod.rs",
-    "crates/lumen-editor/src/mermaid.rs",
-    "crates/lumen-editor/src/notebook_kernel.rs",
-];
-
-/// What the person chose, set up or allowed, and what runs as they would run it in a terminal: agents,
-/// MCP servers, hooks, automations, plugins, other editors. These start git by themselves, as the
-/// person's own commands; `docs/architecture/security.md` says so.
-const OF_THE_PERSON: [&str; 25] = [
-    "crates/lumen-agents/src/detect.rs",
-    "crates/lumen-cli/src/cli/accounts.rs",
-    "crates/lumen-orchestration/src/agent.rs",
-    "crates/lumen-orchestration/src/check.rs",
-    "crates/lumen-terminal/src/daemon/pipe.rs",
-    "crates/lumen-terminal/src/terminal/integration.rs",
-    "crates/lumen-workspace/src/automations/run.rs",
-    "crates/lumen-workspace/src/hooks.rs",
-    "crates/lumen-workspace/src/open_in.rs",
-    "crates/lumen-workspace/src/plugins/v2/hostproc.rs",
-    "crates/lumen-workspace/src/plugins/v2/process.rs",
-    "crates/lumen-workspace/src/plugins/v2/sandbox.rs",
-    "crates/provider/src/agentproto/acp.rs",
-    "crates/provider/src/agentproto/acp/out_of_turn.rs",
-    "crates/provider/src/agentproto/acp_host.rs",
-    "crates/provider/src/agentproto/claude/turn.rs",
-    "crates/provider/src/agentproto/codex.rs",
-    "crates/provider/src/claude.rs",
-    "crates/provider/src/codex.rs",
-    "crates/provider/src/discovery.rs",
-    "crates/provider/src/mcp/client.rs",
-    "crates/provider/src/mcp/proxy/upstream_stdio.rs",
-    "crates/provider/src/native/command_sandbox.rs",
-    "crates/provider/src/native/shell.rs",
-    "crates/provider/src/process.rs",
-];
-
-/// Fixed tools of the system and Lumen itself. None starts git or a program of the project.
-const SYSTEM_TOOLS: [&str; 63] = [
-    "apps/lumen/build.rs",
-    "apps/lumen/src/main.rs",
-    "crates/common/src/admin_policy/load.rs",
-    "crates/common/src/admin_policy/mod.rs",
-    "crates/common/src/secrets/native.rs",
-    "crates/framework/src/startup_alert.rs",
-    "crates/framework/src/window/vibrancy_windows.rs",
-    "crates/lumen-agent-history/src/ratelimit.rs",
-    "crates/lumen-agent-status/src/presence.rs",
-    "crates/lumen-agents/src/launch.rs",
-    "crates/lumen-bots/src/connector/imessage.rs",
-    "crates/lumen-cli/src/cli/groups/artifacts.rs",
-    "crates/lumen-cli/src/cli/groups/terminal.rs",
-    "crates/lumen-cli/src/open.rs",
-    "crates/lumen-cli/src/remote/stdio.rs",
-    "crates/lumen-companion/src/mdns.rs",
-    "crates/lumen-companion/src/tailscale.rs",
-    "crates/lumen-companion/src/window_registry.rs",
-    "crates/lumen-computer/src/backend.rs",
-    "crates/lumen-computer/src/backend/apps.rs",
-    "crates/lumen-computer/src/linux_live.rs",
-    "crates/lumen-computer/src/windows_hotkey.rs",
-    "crates/lumen-dictation/src/detect.rs",
-    "crates/lumen-documents/src/work.rs",
-    "crates/lumen-integrations/src/browser/clipboard.rs",
-    "crates/lumen-integrations/src/browser/launch.rs",
-    "crates/lumen-orchestration/src/model/config.rs",
-    "crates/lumen-platform/src/desktop_notify.rs",
-    "crates/lumen-platform/src/emulator/runner.rs",
-    "crates/lumen-platform/src/notifier.rs",
-    "crates/lumen-platform/src/os_ui.rs",
-    "crates/lumen-platform/src/process.rs",
-    "crates/lumen-platform/src/updater/install.rs",
-    "crates/lumen-platform/src/url_scheme.rs",
-    "crates/lumen-state/src/clipboard_image.rs",
-    "crates/lumen-state/src/crash.rs",
-    "crates/lumen-state/src/editor/media.rs",
-    "crates/lumen-state/src/i18n/detect.rs",
-    "crates/lumen-state/src/menus/file_ops.rs",
-    "crates/lumen-state/src/os.rs",
-    "crates/lumen-state/src/perf_notices.rs",
-    "crates/lumen-state/src/platform/ipc_calls.rs",
-    "crates/lumen-state/src/platform/ipc_calls/events.rs",
-    "crates/lumen-state/src/remote_hosts/link.rs",
-    "crates/lumen-state/src/remote_hosts/state.rs",
-    "crates/lumen-state/src/status_bar.rs",
-    "crates/lumen-state/src/viewer_ext/media.rs",
-    "crates/lumen-state/src/viewer_ext/mod.rs",
-    "crates/lumen-state/src/workspace_info.rs",
-    "crates/lumen-state/src/workspaces/port_forward.rs",
-    "crates/lumen-state/src/workspaces/ports.rs",
-    "crates/lumen-terminal/src/daemon/client.rs",
-    "crates/lumen-terminal/src/terminal/cwd.rs",
-    "crates/lumen-terminal/src/terminal/shell.rs",
-    "crates/lumen-workspace/src/automations/zone/mod.rs",
-    "crates/lumen-workspace/src/build_cache.rs",
-    "crates/lumen-workspace/src/clipboard_files.rs",
-    "crates/lumen-workspace/src/command_binding.rs",
-    "crates/lumen-workspace/src/file_trash.rs",
-    "crates/lumen-workspace/src/ports.rs",
-    "crates/lumen-workspace/src/quick/mod.rs",
-    "crates/lumen-workspace/src/search/rg.rs",
-    "crates/lumen-workspace/src/watch/native.rs",
-];
 
 /// Every Rust file of the product with its text up to the first test module.
 fn sources() -> Vec<(String, String)> {
@@ -225,6 +80,8 @@ fn git_is_started_by_the_guarded_functions_only() {
             "crates/common/src/proc/git_guard.rs",
             "crates/common/src/proc/git_guard/look.rs",
             "crates/common/src/proc/mod.rs",
+            // In the sandbox, to run the filter of a repository there.
+            "crates/common/src/sandbox/filtered.rs",
             "crates/lumen-share/src/skills/fetch.rs",
             "crates/lumen-state/src/skills/install.rs",
             "crates/lumen-state/src/workspaces/add_repo/worker.rs",
@@ -245,36 +102,86 @@ fn git_is_started_by_the_guarded_functions_only() {
     assert_eq!(by_name, ["crates/common/src/proc/mod.rs"]);
 }
 
-/// Each file that starts a program was looked at and stands in one of the lists. A new one does
-/// not, and somebody has to say which it is.
+/// What starts a program, or hands its name to something that does.
+const STARTS: [&str; 15] = [
+    "proc::command(",
+    "git_command()",
+    "::agent_command(",
+    "script_command(",
+    "proc::shell_command(",
+    "agent_shell_command(",
+    "system_command(",
+    "powershell(",
+    "confined_command(",
+    "Command::new(",
+    "run_bounded(",
+    "run_cli(",
+    "run_program(",
+    "stdout_of(",
+    "host::program(",
+];
+
+/// The program a line starts, `-` when the name is not fixed there.
+fn program_of(line: &str, next: &str) -> Option<String> {
+    if line.starts_with("//") || line.contains("fn ") {
+        return None;
+    }
+    let found = STARTS
+        .iter()
+        .filter_map(|word| Some((line.find(word)?, *word)));
+    let (at, word) = found.min_by_key(|(at, word)| (*at, std::cmp::Reverse(word.len())))?;
+    let rest = &line[at + word.len()..];
+    let rest = if rest.is_empty() { next } else { rest };
+    let named = rest.strip_prefix('"').and_then(|name| name.split_once('"'));
+    let name = named.map(|(name, _)| name.split(' ').next().unwrap_or_default());
+    let fixed = if word == "git_command()" { "git" } else { "-" };
+    Some(name.unwrap_or(fixed).to_owned())
+}
+
+/// Each place that starts a program was looked at and stands in `spawn_sites.tsv`, with the
+/// program and how often. Another one does not, and somebody has to say which kind it is.
 #[test]
 fn every_place_that_starts_a_program_is_known() {
-    let started = users(&[
-        "proc::command(",
-        "git_command()",
-        "::agent_command(",
-        "script_command(",
-        "proc::shell_command(",
-        "agent_shell_command(",
-        "system_command(",
-        "powershell(",
-        "confined_command(",
-        "Command::new(",
-    ]);
-    let lists: [&[&str]; 6] = [
-        &STARTERS,
-        &FORGE_TOOLS,
-        &NEW_FOLDERS,
-        &TOOLS,
-        &OF_THE_PERSON,
-        &SYSTEM_TOOLS,
-    ];
-    let mut known: Vec<&str> = lists.concat();
-    known.sort_unstable();
+    let mut started: BTreeMap<(String, String), usize> = BTreeMap::new();
+    for (path, text) in sources() {
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        for (at, line) in lines.iter().enumerate() {
+            let next = lines.get(at + 1).copied().unwrap_or_default();
+            if let Some(program) = program_of(line, next) {
+                *started.entry((path.clone(), program)).or_default() += 1;
+            }
+        }
+    }
+    let mut known = BTreeMap::new();
+    let mut forge = Vec::new();
+    for row in include_str!("spawn_sites.tsv").lines() {
+        if row.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<&str> = row.split('\t').collect();
+        let [path, program, kind, count] = parts.as_slice() else {
+            panic!("{row}");
+        };
+        let kinds = [
+            "starter",
+            "forge",
+            "new-folder",
+            "editor-tool",
+            "person",
+            "system",
+        ];
+        assert!(kinds.contains(kind), "{row}");
+        if *kind == "forge" {
+            forge.push((*path).to_owned());
+        }
+        let count: usize = count.parse().expect("a number");
+        known.insert(((*path).to_owned(), (*program).to_owned()), count);
+    }
     assert_eq!(started, known);
-    let guarded = users(&["guard_tool("]);
-    for path in FORGE_TOOLS {
-        assert!(guarded.contains(&path.to_owned()), "{path}");
+    // `gh` and `glab` start git: each place guards them or hands them to the one that does.
+    let guarded = users(&["guard_tool(", "run_bounded(", "run_cli("]);
+    for path in forge {
+        assert!(guarded.contains(&path), "{path}");
     }
 }
 

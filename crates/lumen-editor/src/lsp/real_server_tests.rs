@@ -149,6 +149,9 @@ fn use_server(project: &Project, command: &str, root: &Path, data: &Path) -> (us
                     result: Ok(result), ..
                 } => offered = result.to_string(),
                 Event::Refused(refused) => eprintln!("{}: refused {refused:?}", project.server),
+                Event::RefusedElsewhere(path) => {
+                    eprintln!("{}: refused {}", project.server, path.display());
+                }
                 Event::Exited(why) => panic!("{}: {why}", project.server),
                 _ => {}
             }
@@ -202,4 +205,38 @@ fn common_servers_work_although_they_only_read_the_project() {
         used += 1;
     }
     assert!(used > 0, "no server was used");
+}
+
+/// `LUMEN_TEST_CLONE` is a module of Go whose `main.go` uses `new.One`, from a dependency that
+/// `GOPROXY` offers and the cache in `GOPATH` lacks.
+#[test]
+#[ignore = "uses the language servers of this computer"]
+fn gopls_knows_a_dependency_once_it_was_fetched() {
+    let var = |name: &str| lumen_common::proc::login_env::var(name).expect(name);
+    let (path, root) = (
+        var("LUMEN_TEST_PATH"),
+        PathBuf::from(var("LUMEN_TEST_CLONE")),
+    );
+    let data = TestDir::with_prefix("lumen-lsp-real", "clone").canonical();
+    save_level(&data, Level::Workspace).expect("level");
+    let text = std::fs::read_to_string(root.join("main.go")).expect("main.go");
+    let files: [(&'static str, &'static str); 1] = [("main.go", text.leak())];
+    let project = Project {
+        server: "gopls",
+        language: "go",
+        files: files.to_vec().leak(),
+        complete_after: "new.On",
+        offers: "func() int",
+    };
+    let command = format!("PATH='{path}':\"$PATH\" exec gopls");
+    let (reported, offered) = use_server(&project, &command, &root, &data);
+    eprintln!("before: {reported} reported, offered {offered}");
+    assert!(reported > 0 && !offered.contains(project.offers));
+
+    let tools = Tools::of(&root, &data);
+    let fetch = tools.fetch_for("gopls".as_ref(), &root).expect("go.mod");
+    let fetched = tools.fetch(&fetch, &|| eprintln!("downloads"), &|| false);
+    assert_eq!(fetched, lumen_common::sandbox::Fetched::Changed);
+    let (_, offered) = use_server(&project, &command, &root, &data);
+    assert!(offered.contains(project.offers), "{offered}");
 }

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use lumen_common::sandbox::{Level, RefusedWrite, Tools, load_level, make_allowed, may_open};
 use lumen_common::trust::{PendingTool, grant_tool, grant_write};
+use lumen_editor::lsp::MAX_REFUSED;
 
 use crate::State;
 use crate::lsp::LspPlan;
@@ -33,9 +34,10 @@ pub(crate) enum ToolAsk {
         then: ToolThen,
     },
     /// A language server may write something in the project.
+    /// The download for the compiler check has no server to start again.
     Write {
         refused: RefusedWrite,
-        plan: LspPlan,
+        plan: Option<LspPlan>,
     },
 }
 
@@ -47,7 +49,15 @@ pub(crate) struct ToolTrust {
     /// Writes the person was asked about in this session, whatever the answer.
     writes: Vec<PathBuf>,
     /// More of them, to ask about when the question on screen is answered.
-    waiting: VecDeque<(RefusedWrite, LspPlan)>,
+    waiting: VecDeque<(RefusedWrite, Option<LspPlan>)>,
+}
+
+/// The name the person allows a write for.
+fn write_name(plan: Option<&LspPlan>) -> String {
+    plan.map_or_else(
+        || "cargo".to_owned(),
+        |plan| Tools::name_of(plan.binary.as_os_str()),
+    )
 }
 
 impl State {
@@ -121,27 +131,32 @@ impl State {
     pub fn tool_question(&self) -> Option<String> {
         match self.code.tools.trust.ask.as_ref()? {
             ToolAsk::Start { pending, then } => Some(self.tool_text(pending, then)),
-            ToolAsk::Write { refused, plan } => Some(self.write_text(refused, plan)),
+            ToolAsk::Write { refused, plan } => Some(self.write_text(refused, plan.as_ref())),
         }
     }
 
-    fn write_text(&self, refused: &RefusedWrite, plan: &LspPlan) -> String {
+    fn write_text(&self, refused: &RefusedWrite, plan: Option<&LspPlan>) -> String {
         let real = lumen_common::paths::canonicalize(&self.ws.cwd);
         let real = real.unwrap_or_else(|_err| self.ws.cwd.clone());
         let shown = refused.path.strip_prefix(&real).unwrap_or(&refused.path);
         let shown = shown.display().to_string();
         let shown = lumen_core::visible::reveal(&shown);
-        lumen_i18n::tr_with(
+        let question = lumen_i18n::tr_with(
             "editor_files.tool.write",
-            &[
-                ("program", &Tools::name_of(plan.binary.as_os_str())),
-                ("path", &shown),
-            ],
-        )
+            &[("program", &write_name(plan)), ("path", &shown)],
+        );
+        let covers = if refused.folder || refused.path.is_dir() {
+            "editor_files.tool.write_folder"
+        } else {
+            "editor_files.tool.write_file"
+        };
+        let forget = lumen_i18n::tr("settings.forget_workspace_trust");
+        let covers = lumen_i18n::tr_with(covers, &[("forget", &forget)]);
+        format!("{question} {covers}")
     }
 
     /// The sandbox refused the server of `plan` a write in the project: ask about it once.
-    pub(crate) fn tool_was_refused(&mut self, refused: RefusedWrite, plan: LspPlan) {
+    pub(crate) fn tool_was_refused(&mut self, refused: RefusedWrite, plan: Option<LspPlan>) {
         let real = lumen_common::paths::canonicalize(&self.ws.cwd);
         let Some(real) = real.ok().filter(|real| refused.path.starts_with(real)) else {
             // The project was changed since.
@@ -149,6 +164,15 @@ impl State {
         };
         let trust = &mut self.code.tools.trust;
         if trust.writes.contains(&refused.path) {
+            return;
+        }
+        if trust.writes.len() + trust.waiting.len() >= MAX_REFUSED {
+            let program = write_name(plan.as_ref());
+            let id = "editor_files.tool.write_more";
+            self.code
+                .tools
+                .fetch
+                .say(lumen_i18n::tr_with(id, &[("program", &program)]));
             return;
         }
         if trust.ask.is_some() {
@@ -162,7 +186,7 @@ impl State {
             return;
         }
         trust.writes.push(refused.path.clone());
-        let text = self.write_text(&refused, &plan);
+        let text = self.write_text(&refused, plan.as_ref());
         if !may_open(&real, &refused.path) {
             // What starts programs later stays closed, whoever asks.
             self.code.tools.lsp_note = Some(text);
@@ -213,17 +237,19 @@ impl State {
     }
 
     /// The server gets the path when it starts, so it starts again.
-    fn allow_write(&mut self, refused: &RefusedWrite, plan: LspPlan) {
-        let tool = Tools::name_of(plan.binary.as_os_str());
+    fn allow_write(&mut self, refused: &RefusedWrite, plan: Option<LspPlan>) {
+        let tool = write_name(plan.as_ref());
         let allowed = make_allowed(&self.ws.cwd, refused)
             .and_then(|()| grant_write(&self.host.data_dir, &self.ws.cwd, &tool, &refused.path));
         if let Err(why) = allowed {
             self.status = StatusMessage::error(why);
             return;
         }
-        match self.editor_abs_path() {
-            Some(open) => self.lsp_start(plan, &open),
-            None => self.lsp_open_editor(),
+        self.code.tools.fetch.again();
+        match (plan, self.editor_abs_path()) {
+            (Some(plan), Some(open)) => self.lsp_start(plan, &open),
+            (Some(_), None) => self.lsp_open_editor(),
+            (None, _) => self.run_diagnostics(false),
         }
     }
 

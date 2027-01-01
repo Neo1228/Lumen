@@ -343,6 +343,12 @@ fn hidden(home: &Path, data_dir: &Path) -> Vec<PathBuf> {
             );
         }
     }
+    if let Some(cargo) = crate::proc::login_env::var_os("CARGO_HOME") {
+        let cargo = PathBuf::from(cargo);
+        if cargo.is_absolute() && crate::host::allows(&cargo) {
+            found.extend(["credentials", "credentials.toml"].map(|name| cargo.join(name)));
+        }
+    }
     found.push(data_dir.to_path_buf());
     // The copies that judging plugins run from, those of other Lumen processes too: closed by
     // name, so that they stay closed where the data folder itself cannot be.

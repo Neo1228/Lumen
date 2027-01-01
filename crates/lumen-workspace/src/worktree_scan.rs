@@ -626,6 +626,15 @@ fn fetch_base_with(root: &Path, base: &str, run: GitOk) -> Result<String, Worksp
     }
 }
 
+/// Whether every entry of `status` is a file that was read without its filter: then it may not
+/// be changed at all.
+fn only_unfiltered(dir: &Path, status: &str) -> bool {
+    status.split_terminator('\0').all(|entry| {
+        let on_disk = entry.strip_prefix(" M ");
+        on_disk.is_some_and(|path| proc::is_read_unfiltered(dir, path))
+    })
+}
+
 /// Fetch `base` and fast-forward the local branch of the same name. A branch with local-only
 /// commits, or checked out with uncommitted changes, is left alone.
 ///
@@ -657,11 +666,13 @@ pub fn update_local_base(root: &Path, base: &str) -> Result<(), WorkspaceError> 
         .find(|entry| entry.branch.as_deref() == Some(local.as_str()));
     match checkout {
         Some(entry) => {
-            if git_ok(&entry.path, &["status", "--porcelain"])?
-                .trim()
-                .is_empty()
-            {
-                git_ok(&entry.path, &["merge", "--ff-only", "--quiet", &fetched])?;
+            let status = git_ok(&entry.path, &["status", "--porcelain", "-z"])?;
+            let forward = ["merge", "--ff-only", "--quiet", &fetched];
+            if status.is_empty() {
+                git_ok(&entry.path, &forward)?;
+            } else if only_unfiltered(&entry.path, &status) {
+                // Git refuses this when it would have to write one of the files.
+                let _ = git_ok(&entry.path, &forward);
             }
         }
         None => {
@@ -985,6 +996,22 @@ mod tests {
         assert_eq!(behind_counts(&origin).get("main"), None);
         assert!(has_remote(&root));
         assert!(!has_remote(&origin));
+
+        // A file the repository has a filter for, where only what that takes out was added, is
+        // no change that holds the update back, and what was added stays.
+        run_git(&root, &["checkout", "-q", "--", "a.txt"]);
+        run_git(&root, &["config", "filter.strip.clean", "sed '/LOCAL/d'"]);
+        let attributes = root.join(".git/info/attributes");
+        assert!(fs::write(attributes, "a.txt filter=strip\n").is_ok());
+        assert!(fs::write(root.join("a.txt"), "a\nLOCAL\n").is_ok());
+        assert!(update_local_base(&root, "main").is_ok());
+        assert!(root.join("b.txt").exists());
+        let kept = fs::read_to_string(root.join("a.txt")).unwrap_or_default();
+        assert!(kept.contains("LOCAL"));
+        commit_file(&origin, "a.txt", "a\nmore\n", "change a");
+        assert!(update_local_base(&root, "main").is_ok());
+        let kept = fs::read_to_string(root.join("a.txt")).unwrap_or_default();
+        assert!(kept.contains("LOCAL"), "git would have to write it");
     }
 
     #[test]

@@ -64,6 +64,7 @@ pub use crate::sidebar_plan::{
 };
 pub use crate::starter_tasks::Starter;
 pub use crate::test_explorer::{TestRow, TestStatus};
+pub use crate::tool_fetch::ToolNotice;
 pub use crate::user_input_cards::{MIN_SECRET_CHARS, secret_field_key};
 pub use crate::workspaces::port_forward::{
     ForwardError, ForwardField, ForwardForm, PortForward, PortsDialog, parse_forward,

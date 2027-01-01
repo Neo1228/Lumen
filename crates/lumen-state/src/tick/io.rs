@@ -2,6 +2,8 @@
 
 use std::sync::mpsc::TryRecvError;
 
+use lumen_editor::diagnostics::Checked;
+
 use crate::State;
 use crate::lsp::diagnostics_summary;
 use crate::status::StatusMessage;
@@ -203,29 +205,41 @@ impl State {
             return false;
         };
         match rx.try_recv() {
-            Ok(diagnostics) => {
+            Ok(Checked {
+                diagnostics,
+                failure,
+            }) => {
                 self.code.diag.running = false;
                 self.code.diag.completed = true;
                 let count = diagnostics.len();
                 let print = self.code.diag.requested;
                 let summary = diagnostics_summary(&diagnostics);
                 self.code.diagnostics = diagnostics;
-                self.status = StatusMessage::from(if count == 0 {
-                    lumen_i18n::tr("state.msg.no_diagnostics")
-                } else {
-                    lumen_i18n::tr_args(
+                let failed = failure.as_ref().map(|why| {
+                    let why = lumen_core::visible::reveal(why);
+                    lumen_i18n::tr_with("editor_files.check.failed", &[("why", &why)])
+                });
+                self.code.diag.failure = failure;
+                self.status = match &failed {
+                    Some(failed) => StatusMessage::error(failed.clone()),
+                    None if count == 0 => {
+                        StatusMessage::from(lumen_i18n::tr("state.msg.no_diagnostics"))
+                    }
+                    None => StatusMessage::from(lumen_i18n::tr_args(
                         "a11y_i18n.plural.state.msg.count_diagnostics",
                         &[(
                             "count",
                             lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                         )],
-                    )
-                });
+                    )),
+                };
                 if print {
-                    self.push_system(if count == 0 {
+                    let found = (count > 0).then(|| format!("Diagnostics ({count}):\n{summary}"));
+                    let lines: Vec<String> = failed.into_iter().chain(found).collect();
+                    self.push_system(if lines.is_empty() {
                         lumen_i18n::tr("korean.msg.diagnostics_clean_0_findings")
                     } else {
-                        format!("Diagnostics ({count}):\n{summary}")
+                        lines.join("\n")
                     });
                     self.code.diag.requested = false;
                 }

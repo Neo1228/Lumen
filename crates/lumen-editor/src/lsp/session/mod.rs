@@ -24,6 +24,7 @@ mod answers;
 mod refusals;
 mod types;
 pub(super) use answers::server_request_result;
+pub use refusals::MAX_REFUSED;
 use types::{Doc, Pending, is_ignored};
 pub use types::{Event, Kind, SessionState, is_transient_error};
 
@@ -129,9 +130,9 @@ impl Session {
             }
         });
         let (tx, rx) = mpsc::sync_channel::<Value>(MAX_INBOX_MESSAGES);
-        let project = root.to_path_buf();
+        let refusals = refusals::Refusals::new(root.to_path_buf(), tx.clone());
         let errors = child.stderr.take();
-        let errors = errors.map(|pipe| refusals::listen(pipe, project.clone(), tx.clone()));
+        let errors = errors.map(|pipe| refusals.clone().listen(pipe));
         let reader = thread::spawn(move || {
             let mut buffer: Vec<u8> = Vec::new();
             let mut chunk = [0u8; crate::READ_CHUNK_BYTES];
@@ -145,10 +146,7 @@ impl Session {
                             match decode_lsp_buffer(&mut buffer) {
                                 Some(value) => {
                                     if confined {
-                                        refusals::pass_on(&value, &project, &tx);
-                                    }
-                                    if confined {
-                                        refusals::pass_on(&value, &project, &tx);
+                                        refusals.message(&value);
                                     }
                                     if is_ignored(&value) {
                                         continue;
@@ -672,8 +670,8 @@ impl Session {
             self.die(note);
             return;
         }
-        if let Some(refused) = refusals::read(&message) {
-            events.push(Event::Refused(refused));
+        if let Some(event) = refusals::read(&message) {
+            events.push(event);
             return;
         }
         let method = message.get("method").and_then(Value::as_str);
