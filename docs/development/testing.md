@@ -210,6 +210,19 @@ On macOS the helper needs Accessibility permission for the terminal that runs it
 
 Timing runs are ignored tests; run them in release with `-- --ignored --nocapture`. The app budgets are the `perf_budget` tests (see [Benchmarks and size budget](benchmarks.md)). Others: `editor_latency_on_a_large_file`, `session_position_time`, `workspace_list_view_time` and `refresh_fingerprint_time` in `lumen-state`, `measure_cache_bench` in `lumen-render`, and the `perf_stream` and `perf_snapshot` runs in `lumen-provider`.
 
+## Checks by hand
+
+No test covers these. Run them when the code they name changes.
+
+**Ctrl+C stops a run on Windows** (`lumen orchestrate`, quitting):
+
+1. In a console on Windows, set an orchestration worker that runs for several minutes.
+2. Run `lumen orchestrate run` with a goal and wait until the task is running.
+3. Press Ctrl+C once.
+4. The command exits within about 5 s and `echo %ERRORLEVEL%` prints `130`.
+5. Task Manager shows no worker process left.
+6. `lumen orchestrate recover` shows the task ready with 0 attempts.
+
 ## Continuous integration
 
 Pull requests have five required checks. Four run on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (the tests, plus `linux-smoke` with the doctests and a launch smoke). The `windows` check passes when `windows-lint` (clippy), `windows-smoke` (launch smoke) and `windows-tests` pass (profile `ci-windows`, 20 minute global timeout; the `fit_*` sweeps, which can fail on macOS only, are left out). It is required too. A skipped job counts as passed only when the path filter found no code in the change. `macos-lint` (clippy on macOS) also runs on pull requests and is not required.

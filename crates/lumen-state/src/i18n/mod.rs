@@ -11,6 +11,18 @@ pub(crate) use detect::first_supported_quoted_tag;
 pub(crate) use detect::seed_os_language;
 pub use detect::{detect_system_language, preference, resolve};
 
+/// What an agent's `git` or `ssh` is told instead of an answer, in the language of the
+/// settings; `{question}` stands for what it asked. For `lumen_common::proc::launcher_main`.
+#[must_use]
+pub fn agent_prompt_refusal() -> String {
+    let prefs = crate::settings::Prefs::load(&crate::default_data_dir());
+    lumen_i18n::text_args(
+        resolve(prefs.lang),
+        "agents.no_terminal_prompt",
+        &[("question", Arg::Str("{question}"))],
+    )
+}
+
 use lumen_i18n::{Arg, Language, current, format_datetime_at, settings_path, tr_args, tr_source};
 
 /// The pane `text` sends the reader to as `Settings > Pane`, in the interface language or in

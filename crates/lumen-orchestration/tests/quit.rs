@@ -439,6 +439,44 @@ fn a_worker_that_left_cleanly_without_a_status_during_a_quit_is_not_done() {
     fixture.resume();
 }
 
+/// Says what it did and nothing else, as a provider's turn does.
+struct Told;
+
+impl ProviderHost for Told {
+    fn run(&self, _task: &ProviderTask) -> AgentOutput {
+        AgentOutput {
+            code: Some(0),
+            stdout: "did it".to_owned(),
+            stderr: String::new(),
+            timed_out: false,
+            usage: None,
+            session: None,
+            blocked: None,
+        }
+    }
+
+    fn append_ledger(&self, _path: &Path, _lines: &str) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_providers_turn_that_ended_before_a_quit_is_not_paid_for_again() {
+    let mut config = settings("exit 9");
+    config.worker_kind = AgentKind::Provider;
+    let fixture = Fixture::with("quit-turn", config, vec![spec("a", Vec::new())]);
+    let mut orch = fixture
+        .engine()
+        .with_provider_host(Arc::new(Told), Duration::from_secs(5));
+    orch.tick(&fixture.run).expect("tick");
+    // Queued for the driver: it finished, and the quit has nothing to ask.
+    wait_for("the turn to end", || quit::running(&fixture.data) == 0);
+    quit::begin(&fixture.data).wait();
+    orch.tick(&fixture.run).expect("tick");
+    let task = fixture.load().tasks[0].clone();
+    assert_eq!(task.state, TaskState::Passed, "{:?}", task.error);
+}
+
 #[test]
 fn a_gate_command_that_left_cleanly_during_a_quit_runs_again() {
     let gate = GateSpec::Tests {

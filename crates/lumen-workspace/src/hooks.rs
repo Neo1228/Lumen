@@ -352,7 +352,7 @@ fn scrub_secrets(command: &mut Command) {
 }
 
 fn build_shell_command(cwd: &Path, command: &str, event: &str) -> Command {
-    let mut shell = lumen_core::proc::shell_command(command);
+    let mut shell = lumen_core::proc::agent_shell_command(command);
     scrub_secrets(&mut shell);
     // Lumen's own credentials whose names do not look like one, such as `LUMEN_ASKPASS`.
     lumen_common::proc::withhold_lumen_secrets(&mut shell);
@@ -499,6 +499,26 @@ mod tests {
         let text = "\u{feff}{\"on_pre_tool_use\":[\"true\"],\"on_pre_tooluse\":[\"true\"]}";
         assert!(parse_hooks(text).is_some());
         assert_eq!(unknown_events(text), ["on_pre_tooluse"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hook_starts_through_the_launcher() {
+        let dir = TestDir::new("hooks-launcher");
+        let (log, stand_in) = (dir.join("launched"), dir.join("launcher"));
+        lumen_common::testutil::write_script(
+            &stand_in,
+            &format!(
+                "#!/bin/sh\necho \"$1 $3\" >> '{}'\nshift 2\nexec \"$@\"\n",
+                log.display()
+            ),
+        );
+        lumen_common::proc::use_launcher_for_tests(Some(&stand_in));
+        let outcome = run_shell_command(&dir, "true", "on_stop", "{}", Duration::from_secs(60));
+        lumen_common::proc::use_launcher_for_tests(None);
+        assert!(outcome.ok, "{}", outcome.stderr);
+        let launched = fs::read_to_string(log).unwrap_or_default();
+        assert_eq!(launched, "__lumen-detach /bin/sh\n");
     }
 
     #[cfg(unix)]

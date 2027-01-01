@@ -152,9 +152,12 @@ impl Orchestrator {
             Err(why) => return self.fail_dispatch(finished, &why),
         };
         let (ok, summary) = report;
-        // While stopping, a clean exit proves nothing: only a status the agent wrote counts.
-        // `lumen orchestrate done` closed the attempt before this.
-        if stopping && !(ok && stated_report(&finished.output).is_some()) {
+        // While stopping, a clean exit of a command proves nothing: only a status the agent
+        // wrote counts. `lumen orchestrate done` closed the attempt before this. A provider
+        // turn that no quit ended (see above) ran to its end, and writes no status.
+        let complete = run.meta.config.worker_kind == AgentKind::Provider
+            || stated_report(&finished.output).is_some();
+        if stopping && !(ok && complete) {
             return Ok(None);
         }
         // In a folder that is no longer reviewed the mail stays unread and no process starts.
