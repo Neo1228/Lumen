@@ -83,7 +83,7 @@ fn an_approval_card_says_what_happens_and_has_one_answer_each_way() {
         for key in ["approval.deny.", "approval.approve.", "approval.cancel "] {
             assert!(text.contains(&format!("key={key}")), "{size:?}: {key}");
         }
-        assert_eq!(answers(&text), 2, "{size:?}: {text}");
+        assert_eq!(answers(text), 2, "{size:?}: {text}");
         // Both answers wear the key that gives them.
         for action in ["approval.deny", "approval.approve"] {
             let key = runtime.state().shortcut_label(action);

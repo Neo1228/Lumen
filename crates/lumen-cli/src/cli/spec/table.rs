@@ -1,5 +1,6 @@
 //! The command table.
 
+use super::permission_flags::*;
 use super::*;
 
 pub(crate) const BASE_COMMANDS: &[Command] = &[
@@ -63,18 +64,8 @@ pub(crate) const BASE_COMMANDS: &[Command] = &[
         flags: &[
             WORKSPACE,
             switch("--new", None, "Start a new session for this prompt"),
-            valued(
-                "--permission",
-                None,
-                "refuse|plan|edit|auto|full",
-                "What the agent may do; nobody is asked, so what would ask is refused (default refuse)",
-            ),
-            valued(
-                "--approvals",
-                None,
-                "auto|deny",
-                "Replaced by --permission; works for one more release",
-            ),
+            ASK_PERMISSION,
+            ASK_APPROVALS,
             JSON,
         ],
         summary: "Run one prompt headlessly and print the answer",
@@ -364,18 +355,8 @@ pub(crate) const BASE_COMMANDS: &[Command] = &[
                 "Listen address (default 127.0.0.1:7341)",
             ),
             WORKSPACE,
-            valued(
-                "--permission",
-                None,
-                "ask|plan|edit|auto|full|refuse",
-                "What the agent may do without asking (default ask: a paired device answers)",
-            ),
-            valued(
-                "--approvals",
-                None,
-                "ask|auto|deny",
-                "Replaced by --permission; works for one more release",
-            ),
+            SERVE_PERMISSION,
+            SERVE_APPROVALS,
             switch(
                 "--insecure-http",
                 None,

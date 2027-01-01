@@ -232,6 +232,7 @@ Agents	crates/lumen-state/src/tests/automations.rs
 Agents	crates/lumen-state/src/tests/detached_turns.rs
 Agents	crates/lumen-state/src/tests/mcp_trust.rs
 Agents	crates/lumen-state/src/tests/orchestration.rs
+Agents	crates/lumen-state/src/tests/permission.rs
 Agents	crates/lumen-state/src/tests/skill_draft.rs
 Agents	crates/lumen-workspace/src/automations/*
 Agents	crates/lumen-workspace/src/command_binding.rs

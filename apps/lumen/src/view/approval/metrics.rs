@@ -79,6 +79,20 @@ pub(in super::super) struct ApprovalMetrics {
     pub(super) preview_view: f32,
 }
 
+impl ApprovalMetrics {
+    /// A card that lays itself out, `card_h` tall.
+    fn own_layout(state: &State, card_h: f32, detail: Vec<String>) -> Self {
+        Self {
+            card_h,
+            outer_h: 8.0 + card_h + below(state),
+            detail,
+            request: None,
+            diff: None,
+            preview_view: 0.0,
+        }
+    }
+}
+
 pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) -> ApprovalMetrics {
     let pending = state.visible_approvals();
     let Some(item) = pending.first() else {
@@ -94,26 +108,12 @@ pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) 
     match agent_card_kind(state, item.id) {
         Some(AgentCardKind::Question) => {
             let m = question_metrics(state, item.id, chat_w);
-            return ApprovalMetrics {
-                card_h: m.card_h,
-                outer_h: 8.0 + m.card_h + below(state),
-                detail: m.announce,
-                request: None,
-                diff: None,
-                preview_view: 0.0,
-            };
+            return ApprovalMetrics::own_layout(state, m.card_h, m.announce);
         }
         Some(AgentCardKind::UserInput) => {
             let (card_h, detail) =
                 user_input_card::metrics(state, item.id, chat_w, pending.len() > 1);
-            return ApprovalMetrics {
-                card_h,
-                outer_h: 8.0 + card_h + below(state),
-                detail,
-                request: None,
-                diff: None,
-                preview_view: 0.0,
-            };
+            return ApprovalMetrics::own_layout(state, card_h, detail);
         }
         Some(AgentCardKind::Plan(markdown)) => {
             let footer_h = footer_height(
@@ -122,14 +122,7 @@ pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) 
                 &footer_spec(state, item.id, ApprovalKind::Plan, None).widths(),
             );
             let m = plan_metrics(state, &markdown, chat_w, footer_h);
-            return ApprovalMetrics {
-                card_h: m.card_h,
-                outer_h: 8.0 + m.card_h + below(state),
-                detail: m.announce,
-                request: None,
-                diff: None,
-                preview_view: 0.0,
-            };
+            return ApprovalMetrics::own_layout(state, m.card_h, m.announce);
         }
         None => {}
     }

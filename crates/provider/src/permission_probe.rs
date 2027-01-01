@@ -213,7 +213,7 @@ fn with_peer(
     );
     let ran = peer
         .join()
-        .map_err(|_| "the peer stopped early".to_owned())??;
+        .unwrap_or_else(|_| Err("the peer stopped early".to_owned()))?;
     ended.map_err(|err| err.to_string())?;
     Ok(ran)
 }

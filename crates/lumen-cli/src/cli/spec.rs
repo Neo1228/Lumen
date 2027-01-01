@@ -12,6 +12,7 @@ pub(crate) use self::help::command_help;
 mod completions;
 mod help;
 mod parse;
+mod permission_flags;
 mod surface_table;
 mod table;
 pub(crate) use self::completions::completions;

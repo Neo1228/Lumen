@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use lumen_provider::ApprovalDecision;
 
+mod permission;
 mod sanitize;
 mod stdio;
 use lumen_companion::companion::is_loopback;
@@ -18,7 +19,7 @@ use lumen_core::session::RoleKind;
 use lumen_remote::{
     RemoteChannel, RemoteConfig, ensure_host_key, ensure_password_file, load_authorized_keys,
 };
-use lumen_state::{ApprovalMode, Permission, State};
+use lumen_state::State;
 use sanitize::{plain, plain_line};
 
 /// Loopback host the SSH REPL listens on unless `--bind` says otherwise.
@@ -295,16 +296,7 @@ fn route(trimmed: &str) -> Route {
     if lumen_core::text::is_slash_command(trimmed) {
         let mut words = trimmed.split_whitespace();
         let word = words.next().unwrap_or("");
-        // Only what runs nothing unasked may be chosen from here.
-        let widens = match (word, words.next()) {
-            ("/approvals", Some(value)) => ApprovalMode::parse(value) == Some(ApprovalMode::Auto),
-            ("/permission", Some(value)) => matches!(
-                Permission::parse(value),
-                Some(Permission::Edit | Permission::Auto | Permission::Full)
-            ),
-            _ => false,
-        };
-        if widens {
+        if permission::widens(word, words.next()) {
             return Route::Refused(
                 "turning approvals off from a remote session is not allowed; change it on the desktop",
             );
