@@ -34,6 +34,8 @@ pub(crate) struct ServerConfig {
     /// Newest protocol it speaks: the build's own, lower only to stand in for a daemon
     /// started before an update.
     pub(crate) protocol: u32,
+    /// A shell's client that does not read for this long is treated as gone.
+    pub(crate) write_timeout: Duration,
 }
 
 impl Default for ServerConfig {
@@ -46,6 +48,7 @@ impl Default for ServerConfig {
             pipe_idle: Duration::from_secs(2 * 60 * 60),
             pipe_log_bytes: 16 << 20,
             protocol: PROTO_VERSION,
+            write_timeout: Duration::from_secs(10),
         }
     }
 }
@@ -91,6 +94,14 @@ pub(super) struct Hub {
 }
 
 impl Hub {
+    /// The sessions as they are now, to be looked at without holding the table.
+    pub(super) fn held_sessions(&self) -> Vec<(String, Arc<Session>)> {
+        lock(&self.sessions)
+            .iter()
+            .map(|(key, session)| (key.clone(), Arc::clone(session)))
+            .collect()
+    }
+
     pub(super) fn session_count(&self) -> usize {
         lock(&self.sessions).len() + lock(&self.pipes).len()
     }
@@ -110,32 +121,37 @@ impl Hub {
     }
 
     /// Advance every session, end the ones that are done and return how many remain.
-    fn sweep(&self) -> usize {
+    pub(super) fn sweep(&self) -> usize {
         let mut doomed = Vec::new();
-        let remaining = {
+        // A terminal can be busy for seconds (it is being killed, or floods), and every new
+        // connection reads this table: no terminal is waited for while it is held.
+        for (key, session) in self.held_sessions() {
+            let exited = {
+                let mut term = lock(&session.term);
+                term.poll();
+                term.exited
+            };
             let mut map = lock(&self.sessions);
-            map.retain(|_, session| {
-                {
-                    let mut term = lock(&session.term);
-                    term.poll();
-                }
-                let exited = lock(&session.term).exited;
-                let attached = session.attached.load(Ordering::Acquire);
-                let idle = lock(&session.detached_since).map(|at| at.elapsed());
-                let limit = if exited {
-                    self.config.exited_keep
-                } else {
-                    self.config.detached_ttl
-                };
-                let end = session.stopped.load(Ordering::Acquire)
-                    || (!attached && idle.is_some_and(|idle| idle >= limit));
-                if end {
-                    doomed.push(Arc::clone(session));
-                }
-                !end
-            });
-            map.len()
-        };
+            let attached = session.attached.load(Ordering::Acquire);
+            let idle = lock(&session.detached_since).map(|at| at.elapsed());
+            let limit = if exited {
+                self.config.exited_keep
+            } else {
+                self.config.detached_ttl
+            };
+            let end = session.stopped.load(Ordering::Acquire)
+                || (!attached && idle.is_some_and(|idle| idle >= limit));
+            // A successor may have taken the key since the list was read.
+            if end
+                && map
+                    .get(&key)
+                    .is_some_and(|held| Arc::ptr_eq(held, &session))
+            {
+                map.remove(&key);
+                doomed.push(Arc::clone(&session));
+            }
+        }
+        let remaining = lock(&self.sessions).len();
         // Killing waits (bounded) for the shell to go; never under the table lock.
         for session in doomed {
             lock(&session.term).kill();
