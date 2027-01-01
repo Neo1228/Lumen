@@ -274,7 +274,7 @@ impl State {
             self.scm.ops.cancel = Some(std::sync::Arc::clone(&cancel));
         }
         self.spawn_task(
-            command.clone(),
+            command,
             move || {
                 let mut warnings = Warnings::default();
                 let result =

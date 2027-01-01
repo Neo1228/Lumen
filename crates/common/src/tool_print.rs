@@ -143,6 +143,8 @@ fn add_file(hasher: &mut Sha256, path: &Path, limit: u64) -> std::io::Result<()>
 
 #[cfg(all(test, unix))]
 mod tests {
+    #![allow(clippy::expect_used, reason = "test assertions")]
+
     use super::*;
     use crate::testutil::TestDir;
     use crate::trust::{grant_tool, lies_in, pending_tool};

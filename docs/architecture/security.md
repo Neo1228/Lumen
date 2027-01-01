@@ -103,7 +103,7 @@ What a confined command can write, Lumen does not run outside the sandbox unless
 - A stopped rebase: Continue and Skip are refused while its list holds commands to run, and the refusal shows them. Lumen never writes any.
 - Programs of the project (`trust::pending_tool`): a language server in `node_modules/.bin`, the Python of a `.venv`, a formatter or debug adapter of the repository starts only once the user allowed it, asked with its path. The grant is bound to the path and to the contents of the program and its package, and ends when they change. Packages over 1,000 files or 32 MB are bound by their program and manifest only, and what a package loads from others is not covered.
 - Language servers, formatters and the compiler check (`sandbox::Tools`) run what a project says: build scripts, plugins, configuration that is code. With the sandbox on they run in it, at the same level, and do not start when it cannot be enforced.
-- `common/tests/spawn_rules.rs` fails when something starts git, a sandbox helper or an editor tool in another way.
+- `lumen-state/tests/spawn_rules.rs` fails when something starts git, a sandbox helper or an editor tool in another way.
 
 ### Limits
 

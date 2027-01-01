@@ -616,6 +616,9 @@ impl State {
     }
 }
 
+/// What reads the diagnostics of a folder in the time given.
+pub(crate) type Checker = fn(&Tools, &Path, Duration) -> Vec<Diagnostic>;
+
 /// Background `cargo check` diagnostics run and its completion channel.
 #[derive(Default)]
 pub(crate) struct DiagState {
@@ -624,6 +627,6 @@ pub(crate) struct DiagState {
     pub(crate) requested: bool,
     pub(crate) auto_pending: bool,
     /// Stands in for `cargo check` in tests, which must not build whatever surrounds them.
-    pub(crate) check: Option<fn(&Tools, &Path, Duration) -> Vec<Diagnostic>>,
+    pub(crate) check: Option<Checker>,
     pub(crate) rx: Option<mpsc::Receiver<Vec<Diagnostic>>>,
 }

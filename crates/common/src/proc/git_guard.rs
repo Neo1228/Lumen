@@ -194,7 +194,7 @@ fn without_program(key: &str) -> (String, &'static str) {
         ("core", "sshcommand") => "ssh",
         ("core", "hookspath") => NO_HOOKS_DIR,
         ("filter", "required") | ("core", "fsmonitor") => "false",
-        ("filter", _) | ("credential", _) | ("core", "askpass") => "",
+        ("filter" | "credential", _) | ("core", "askpass") => "",
         ("core", "pager") => "cat",
         ("remote", "uploadpack") => "git-upload-pack",
         ("remote", "receivepack") => "git-receive-pack",
@@ -502,12 +502,12 @@ fn lazy_fetch_overrides(settings: &[Entry]) -> Vec<(String, String)> {
     all.extend(own("credential.helper"));
     for entry in settings {
         let (key, value) = without_program(&entry.key);
-        if entry.key.starts_with("remote.") && names_a_program(&entry.key) {
+        let of_remote = entry.key.starts_with("remote.");
+        let of_address = entry.key.starts_with("credential.")
+            && entry.key != "credential.helper"
+            && !entry.persons_own;
+        if names_a_program(&entry.key) && (of_remote || of_address) {
             all.push((key, value.to_owned()));
-        } else if entry.key.starts_with("credential.") && entry.key != "credential.helper" {
-            if names_a_program(&entry.key) && !entry.persons_own {
-                all.push((key, value.to_owned()));
-            }
         }
     }
     all
@@ -623,6 +623,8 @@ pub fn git_guard_exports(dir: &Path, what: GitUse) -> String {
 
 #[cfg(all(test, unix))]
 mod tests {
+    #![allow(clippy::expect_used, reason = "test assertions")]
+
     use super::*;
     use crate::testutil::{TestDir, git};
 

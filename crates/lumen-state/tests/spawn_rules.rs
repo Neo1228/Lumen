@@ -4,6 +4,8 @@
 //! trusted it. That holds only where every start goes through the function that sees to it, so
 //! another way to start git, a sandbox helper or a tool of the project fails here.
 
+#![allow(clippy::expect_used, reason = "test assertions")]
+
 use std::path::{Path, PathBuf};
 
 /// Every Rust file of the product with its text up to the first test module.

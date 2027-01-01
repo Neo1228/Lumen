@@ -121,11 +121,13 @@ pub(crate) fn sweeps(line: &str) -> bool {
 
 #[cfg(all(test, unix))]
 mod tests {
+    #![allow(clippy::expect_used, reason = "test assertions")]
+
     use super::*;
 
     #[test]
     fn no_variable_of_the_command_acts_on_the_helper() {
-        let mut command = Command::new("/usr/bin/true");
+        let mut command = crate::proc::command("/usr/bin/true");
         command
             .env("LD_PRELOAD", "x")
             .env("PATH", "/bin")
@@ -153,7 +155,7 @@ mod tests {
     #[test]
     fn the_shell_inside_gives_the_variables_their_names_and_values_back() {
         let value = "a \"b\" $HOME `id`\nsecond 'line' = \\n";
-        let mut command = Command::new("/bin/sh");
+        let mut command = crate::proc::command("/bin/sh");
         let show = r#"printf '%s|%s|%s' "$VALUE" "$EMPTY" "${LUMEN_INSIDE_0-gone}""#;
         command.args(["-c", &format!("{SET}exec \"$@\"\n"), "sh"]);
         command.args(["/bin/sh", "-c", show]);

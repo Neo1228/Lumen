@@ -222,3 +222,16 @@ fn a_waiting_card_carries_the_summary_the_computer_shows() {
         "{card}"
     );
 }
+
+/// Leaving the sandbox is said beside the reason of a gate hook, not in its place.
+#[test]
+fn a_card_says_on_the_phone_that_a_command_leaves_the_sandbox() {
+    let root = TestDir::with_prefix("lumen-companion-leaves", "card");
+    let data = folder(&root, "data");
+    let mut state = State::new_with_data_dir(data.clone());
+    state.scene_agent_sandbox_leave();
+    state.save();
+    let card = &snapshot(&data)["approvals"][0];
+    assert_eq!(card["leaves_sandbox"], true, "{card}");
+    assert_eq!(card["reason"], "publishing needs a second look", "{card}");
+}
