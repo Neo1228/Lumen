@@ -122,6 +122,50 @@ pub(in crate::view) fn tool_run_sentence(tools: &[crate::state::ToolNote], live:
     }
 }
 
+/// Names the header of a settled run has room to list.
+const RUN_NAMES: usize = 3;
+
+/// What a settled run touched, for its closed header: the files, changed ones first, each once and
+/// with a count of those left out; without any, the last command or search. Empty when the
+/// sentence already says it. Subagents have rows of their own.
+pub(in crate::view) fn tool_run_names(tools: &[crate::state::ToolNote]) -> String {
+    use icons::ToolCategory as C;
+    let target = |tool: &crate::state::ToolNote| {
+        let category = icons::tool_category(&tool.name);
+        (
+            category,
+            tool_row_target(category, &tool.name, &tool.detail),
+        )
+    };
+    let mut files: Vec<String> = Vec::new();
+    for wanted in [C::FileChange, C::Read] {
+        for (category, name) in tools.iter().map(target) {
+            if category == wanted && !name.is_empty() && !files.contains(&name) {
+                files.push(name);
+            }
+        }
+    }
+    if files.is_empty() {
+        let last = tools
+            .iter()
+            .rev()
+            .map(target)
+            .find(|(category, name)| *category != C::SubAgent && !name.is_empty());
+        return match last {
+            // A lone command is its own sentence.
+            Some((C::Command, _)) if tools.len() == 1 => String::new(),
+            Some((_, name)) => name,
+            None => String::new(),
+        };
+    }
+    let more = files.len().saturating_sub(RUN_NAMES);
+    files.truncate(RUN_NAMES);
+    if more > 0 {
+        files.push(format!("+{more}"));
+    }
+    files.join(", ")
+}
+
 fn tool_run_clause(category: icons::ToolCategory, count: usize, live: bool) -> String {
     use icons::ToolCategory as C;
 

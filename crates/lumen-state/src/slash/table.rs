@@ -217,6 +217,11 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     acts(&["/provider"], "/provider <id>", State::slash_provider),
     acts(&["/effort"], "/effort <level>", State::slash_effort),
     acts(&["/mode"], "/mode <plan|build|full>", State::slash_mode),
+    acts(
+        &["/permission", "/permissions"],
+        "/permission <plan|ask|edit|auto|full>",
+        State::slash_permission,
+    ),
     acts(&["/run"], "/run <shell command>", State::slash_run),
     acts(&["/cwd"], "/cwd <path>", State::slash_cwd),
     shows(&["/status"], "/status", |s, _| s.slash_status()),

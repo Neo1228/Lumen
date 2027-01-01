@@ -79,6 +79,7 @@ mod menu_keys;
 mod modal_input_menu;
 mod orchestration;
 mod pages;
+mod permission;
 mod persist_golden;
 mod persist_journal;
 mod persist_robust;

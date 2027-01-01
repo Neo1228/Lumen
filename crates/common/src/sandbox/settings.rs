@@ -28,6 +28,12 @@ pub fn load_options(data_dir: &Path) -> Options {
     read(data_dir)
 }
 
+/// Whether a choice was ever stored for `data_dir`.
+#[must_use]
+pub fn has_choice(data_dir: &Path) -> bool {
+    data_dir.join(FILE).exists()
+}
+
 /// The level of [`load_options`].
 #[must_use]
 pub fn load_level(data_dir: &Path) -> Level {

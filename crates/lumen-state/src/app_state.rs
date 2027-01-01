@@ -11,6 +11,7 @@ use lumen_core::timeutil::now_secs;
 use lumen_provider::{ModelSpec, ProviderRegistry};
 
 use crate::groups::*;
+use crate::headless_run::HeadlessRun;
 use crate::model::{NEW_SESSION_TITLE, Session};
 use crate::persist::PersistState;
 use crate::seed_data::seed_sample_data;
@@ -120,17 +121,7 @@ pub fn default_data_dir() -> PathBuf {
 }
 
 impl State {
-    /// Opens the store in the default data dir (reads and merges the persisted sessions);
-    /// deliberately not `Default`, which would hide that disk read.
-    #[allow(
-        clippy::new_without_default,
-        reason = "`new` reads and merges the stored sessions; `Default` would hide that disk read"
-    )]
-    pub fn new() -> Self {
-        Self::new_with_data_dir(default_data_dir())
-    }
-
-    /// The desktop app's state: [`State::new`] with saves coalesced and written from `tick`
+    /// The desktop app's state over the default data dir, with saves coalesced and written from `tick`
     /// (and on drop) instead of synchronously at every request.
     pub fn desktop() -> Self {
         let data_dir = default_data_dir();
@@ -199,21 +190,36 @@ impl State {
         self.store.session_only_writer = enabled;
     }
 
+    /// The window's state without its services, for tests. A process that is not the desktop app
+    /// opens [`State::headless`].
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new_with_data_dir(data_dir: PathBuf) -> Self {
         Self::open(data_dir, false, false, None)
     }
 
-    /// Opens the store for a headless run (CLI, SSH remote, daemon). Same sessions and saved
-    /// settings as [`State::new`], but desktop-only startup is skipped: no file-tree scan or git
-    /// status job, no terminal restore, no notes/draft/viewer restore, and tick skips the desktop
-    /// panels (workspace footer, notes, pet). Those jobs would otherwise delay the first prompt.
-    pub fn headless() -> Self {
-        Self::headless_with_data_dir(default_data_dir())
+    /// Opens the store in `data_dir` for a headless run (CLI, SSH remote, daemon). Same sessions
+    /// and saved settings as the desktop app, but desktop-only startup is skipped: no file-tree
+    /// scan or git status job, no terminal restore, no notes/draft/viewer restore, and tick skips
+    /// the desktop panels (workspace footer, notes, pet). Those jobs would otherwise delay the
+    /// first prompt.
+    ///
+    /// `run` is not optional: whoever opens a state says whether it starts agents.
+    pub fn headless(data_dir: PathBuf, run: HeadlessRun) -> Self {
+        let mut state = Self::open(data_dir, true, false, None);
+        state.chat.starts_agents = run == HeadlessRun::Agents;
+        state
     }
 
-    /// [`State::headless`] for an explicit data directory.
+    /// [`State::headless`] for tests, with agents.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn headless_with_data_dir(data_dir: PathBuf) -> Self {
-        Self::open(data_dir, true, false, None)
+        Self::headless(data_dir, HeadlessRun::Agents)
+    }
+
+    /// Nobody can answer a card for now: what the `deny` policy still leaves to a person, a
+    /// question or a plan review, is refused at once instead of after minutes.
+    pub fn set_unattended(&mut self, unattended: bool) {
+        self.chat.unattended = unattended;
     }
 
     fn open(
@@ -230,6 +236,9 @@ impl State {
             state.ws.cwd = workspace;
         }
         state.host.headless = headless;
+        // No store, readable or not: this data folder was never used.
+        let used = state.store.path.exists() || state.store.log_path.exists();
+        state.host.new_install = !used || state.new_install_marker().exists();
         if !state.load() {
             state.seed_first_run(seed_data);
         }

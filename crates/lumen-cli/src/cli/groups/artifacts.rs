@@ -8,7 +8,8 @@ pub(crate) fn artifacts(
     dir: &Path,
     json_out: bool,
 ) -> Result<i32, CliError> {
-    let mut state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
+    let mut state =
+        lumen_state::State::headless(dir.to_path_buf(), lumen_state::HeadlessRun::NoAgent);
     state.artifacts_refresh();
     match sub {
         "list" => {
@@ -132,7 +133,7 @@ pub(crate) fn diagnostics(dir: &Path, json_out: bool) -> Result<i32, CliError> {
                 .ok()
         })
         .unwrap_or(0);
-    let state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
+    let state = lumen_state::State::headless(dir.to_path_buf(), lumen_state::HeadlessRun::NoAgent);
     let doc = json!({
         "pid": pid,
         "rss_bytes": rss_kb * 1024,

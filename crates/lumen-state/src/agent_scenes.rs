@@ -141,7 +141,9 @@ impl State {
             "cargo test --offline --workspace",
             ApprovalExtra {
                 kind: ApprovalKind::Tool,
-                always_label: Some("Always allow cargo commands".into()),
+                always_label: Some(lumen_i18n::tr(
+                    "chat_agents.approval.always_command_session",
+                )),
                 context: lumen_provider::ApprovalContext {
                     description: Some("Run the unit tests before opening the pull request".into()),
                     reason: Some("The command writes build output outside the workspace".into()),
@@ -311,7 +313,59 @@ impl State {
             "cargo test --offline --workspace",
             ApprovalExtra {
                 kind: ApprovalKind::Tool,
-                always_label: Some("Always allow cargo commands".into()),
+                always_label: Some(lumen_i18n::tr(
+                    "chat_agents.approval.always_command_session",
+                )),
+                context: Default::default(),
+            },
+        );
+    }
+
+    /// A routine command of the built-in agent inside the command sandbox, with the one choice
+    /// that remembers it.
+    pub(crate) fn scene_approval_routine(&mut self) {
+        self.scene_agent_request(
+            "run_command",
+            "run_command cargo test --offline --workspace",
+            ApprovalExtra {
+                kind: ApprovalKind::Tool,
+                always_label: Some(lumen_i18n::tr("chat_agents.approval.always_command")),
+                context: lumen_provider::ApprovalContext {
+                    reach: Some(lumen_provider::Reach::Workspace),
+                    ..Default::default()
+                },
+            },
+        );
+    }
+
+    /// A command that asks to run outside the sandbox: a person decides, every time.
+    pub(crate) fn scene_approval_outside(&mut self) {
+        self.scene_agent_request(
+            "run_command",
+            "run_command git push origin fix/reconnect",
+            ApprovalExtra {
+                kind: ApprovalKind::Tool,
+                always_label: None,
+                context: lumen_provider::ApprovalContext {
+                    reason: Some(lumen_i18n::tr("chat_agents.sandbox.leave_ask")),
+                    explicit: true,
+                    reach: Some(lumen_provider::Reach::Open),
+                    ..Default::default()
+                },
+            },
+        );
+    }
+
+    /// A project script run by an agent whose commands Lumen neither confines nor checkpoints.
+    pub(crate) fn scene_approval_unknown(&mut self) {
+        self.scene_agent_request(
+            "Bash",
+            "./scripts/migrate.sh --apply",
+            ApprovalExtra {
+                kind: ApprovalKind::Tool,
+                always_label: Some(lumen_i18n::tr(
+                    "chat_agents.approval.always_command_session",
+                )),
                 context: Default::default(),
             },
         );

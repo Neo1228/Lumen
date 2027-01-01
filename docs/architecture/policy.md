@@ -16,6 +16,12 @@ A *policy decision point* (PDP) evaluates policy and renders the decision; a *po
 | `AdminPolicy::check_agent_command` (`mod.rs`), `claude_flags` (`mod.rs`) | whether a configured agent CLI may run unattended, and the deny flags Claude Code enforces itself | `lumen-orchestration/src/agent.rs`, `check.rs`; `claude.rs`; `agentproto/claude.rs` |
 | `lumen_agents` `admin::allowed` (`lumen-agents/src/admin.rs`) | launch preset and arguments of a terminal agent | agent launch |
 
+### One control over two settings
+
+The stored settings are the mode and the approval policy. The permission control, `/permission` and Settings -> Agents -> Permission are a view of the two (`lumen-state/src/permission_row.rs`): each of the five named rows is exactly one pair, and a pair without a name is shown as Custom with its two parts. Choosing a row stores its pair in one save. Nothing converts a pair, and everything that runs reads the two settings. `lumen-state/src/tests/permission.rs` checks the row, the stored pair and what each kind of agent does for all twelve pairs; `provider/src/permission_probe.rs` pins the flags of each mode.
+
+A state without a window opens with a `HeadlessRun`, which says whether the process starts agents.
+
 ### Mode and "nobody to ask", decided in one place
 
 `decide` (`provider/src/decide.rs`) takes the permission mode, whether a person has to see the call, whether it is already settled and whether there is an approval hook, and answers run, ask or refuse. Without a hook only Full runs anything, and nothing a person has to see. An agent CLI turn with no hook outside Plan and Full is refused before the agent starts (`registry/mod.rs`); the built-in agent refuses the first change.

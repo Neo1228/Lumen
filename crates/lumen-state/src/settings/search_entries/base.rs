@@ -125,12 +125,11 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "Reasoning effort",
         "thinking low medium high",
     ),
-    entry(P::Agent, "mode", "Mode", "plan build full harness"),
     entry(
         P::Agent,
-        "approval",
-        "Approval policy",
-        "tools ask auto deny permissions",
+        "permission",
+        "Permission",
+        "mode approval policy plan ask edit auto full build harness tools block deny",
     ),
     entry(
         P::Voice,

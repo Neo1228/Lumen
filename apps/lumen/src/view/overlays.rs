@@ -297,7 +297,7 @@ fn chat_label(state: &State, key: &str) -> Option<Option<String>> {
         "chat.find.prev" => Some(tr("overlays.previous_match")),
         "chat.find.field" => Some(tr("overlays.find_in_chat")),
         "chat.jump_latest" => Some(tr("overlays.jump_latest")),
-        "ctrl.mode" => Some(tr("overlays.change_mode")),
+        "ctrl.mode" => Some(tr("permission.title")),
         "ctrl.model" => Some(tr("overlays.change_model")),
         "ctrl.effort" => Some(tr("overlays.change_effort")),
         // Name and tooltip: "Stop the agent" or "Send".

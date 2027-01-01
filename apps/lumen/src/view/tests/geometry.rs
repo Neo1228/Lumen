@@ -2,9 +2,9 @@
 
 use super::rule_support::{WINDOW, fresh_state, render_in, scene_sized};
 use super::*;
+use crate::state::PermissionRow;
 use lumen_framework::Runtime;
 use lumen_i18n::Language;
-use lumen_provider::HarnessMode;
 
 fn scene(name: &str) -> Runtime<State> {
     let dir = temp_dir(name);
@@ -171,7 +171,10 @@ fn active_tab_still_fits_its_full_title_after_width_accounting() {
 
 #[test]
 fn approval_diff_file_and_hunk_actions_share_right_edge() {
-    let runtime = scene("approval-diff");
+    let mut runtime = scene("approval-diff");
+    let id = runtime.state().pending_approvals()[0].id;
+    runtime.state_mut().toggle_approval_parts(id);
+    runtime.frame(0.0);
     let text = runtime.tree_text();
     let file_allow = text
         .lines()
@@ -349,15 +352,10 @@ centred_label_shards!(
 );
 
 #[test]
-fn accept_edits_has_a_glyph_of_its_own() {
-    let glyph = crate::view::composer_chrome::mode_glyph;
+fn every_permission_has_a_glyph_of_its_own() {
+    let glyph = crate::view::composer_chrome::permission_glyph;
     let check = crate::icons::svg(crate::icons::AppIcon::Check);
-    let modes = [
-        HarnessMode::Plan,
-        HarnessMode::Build,
-        HarnessMode::AcceptEdits,
-        HarnessMode::Full,
-    ];
+    let modes = PermissionRow::NAMED;
     for (index, &mode) in modes.iter().enumerate() {
         assert_ne!(glyph(mode), check, "a check mark means selected");
         for &other in &modes[index + 1..] {

@@ -10,6 +10,20 @@ impl Turn<'_> {
         self.reply(id, Err((INVALID_PARAMS, text.into())))
     }
 
+    /// Keep allowing this very call. Without words or a path to tell it by, it is allowed once.
+    pub(super) fn grant_always(&mut self, kind: String, subject: Option<String>) {
+        match subject {
+            Some(subject) => self.always.push((kind, subject)),
+            None => self.granted.push((kind, None)),
+        }
+    }
+
+    pub(super) fn always_allows(&self, kind: &str, covers: impl Fn(&str) -> bool) -> bool {
+        self.always
+            .iter()
+            .any(|(one, subject)| one == kind && covers(subject))
+    }
+
     /// Use up a single approval of `kind` that covers this call.
     pub(super) fn take_grant(&mut self, kind: &str, covers: impl Fn(&str) -> bool) -> bool {
         let found = self
@@ -113,9 +127,9 @@ impl Turn<'_> {
         };
         // Full access that only asks for the gates' sake writes what they let through.
         let unattended = self.screens && self.request.mode == HarnessMode::Full;
-        let settled = unattended || self.allowed_kinds.contains("edit");
-        let needs_prompt = (required.is_some() || !settled)
-            && !self.take_grant("edit", |approved| Path::new(approved) == full);
+        let covers = |approved: &str| Path::new(approved) == full;
+        let settled = unattended || self.always_allows("edit", covers);
+        let needs_prompt = (required.is_some() || !settled) && !self.take_grant("edit", covers);
         if !needs_prompt {
             return self.do_write(id, &full, before, content);
         }

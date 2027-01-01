@@ -466,12 +466,10 @@ impl State {
                 .filtered_models()
                 .iter()
                 .position(|m| m.provider == self.models.provider && m.id == self.models.model),
-            PickerKind::Modes => Some(match self.models.mode {
-                HarnessMode::Plan => 0,
-                HarnessMode::Build => 1,
-                HarnessMode::AcceptEdits => 2,
-                HarnessMode::Full => 3,
-            }),
+            PickerKind::Modes => self
+                .permission_rows()
+                .iter()
+                .position(|row| *row == self.permission()),
             PickerKind::Efforts => self.selected_model().and_then(|m| {
                 m.efforts
                     .iter()

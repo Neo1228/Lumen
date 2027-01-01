@@ -36,6 +36,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `orchestration/.lock` | Lock file | Cross-process store write lock (3 s timeout, 30 s stale takeover) |
 | `projects.json` | JSON | Multi-repository projects |
 | `onboarding.json` | JSON | Onboarding completion marker |
+| `new-install` | Empty file | A command used the folder before the desktop app did; gone with the first desktop start |
 | `updates.json` | JSON | Update release URL |
 | `companion.json` | JSON | Paired companion devices |
 | `companion-state.json` | JSON | Companion snapshot for the web app |

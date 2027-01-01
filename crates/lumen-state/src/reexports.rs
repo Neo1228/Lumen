@@ -5,7 +5,7 @@ pub use crate::app_state::{
     DEFAULT_SIZE, INBOX_TAB, PULL_REQUEST_TAB, SETTINGS_TAB, TASKS_TAB, default_data_dir,
     install_mcp_token_source, localized_error,
 };
-pub use crate::command_sandbox::sandbox_sentence;
+pub use crate::command_sandbox::{sandbox_says_more, sandbox_sentence};
 pub use crate::cost::{BreakTotal, UsageParts, UsageSummary};
 pub use crate::drag::WorkspaceDropZone;
 pub use crate::settings::{EditorPreview, PreviewLine};
@@ -48,6 +48,8 @@ pub use crate::bots_ui::{AgentChoice, BotChatRow, BotPage, BotPrefs, BotRow, Tem
 pub use crate::browser::suggest::{AddressSuggestion, MAX_SUGGESTIONS, suggest};
 pub use crate::errors::{ErrorAction, split_error_detail};
 pub use crate::goal_check::GoalStatus;
+pub use crate::headless_run::HeadlessRun;
+pub use crate::permission_row::PermissionRow;
 pub use crate::plugin_catalog::{
     Gallery as PluginGallery, GalleryAction, GalleryRow, GallerySource,
 };

@@ -43,7 +43,8 @@ pub(crate) fn agent(
             emit(&value, json_out, || println!("{value}"))
         }
         "models" => {
-            let state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
+            let state =
+                lumen_state::State::headless(dir.to_path_buf(), lumen_state::HeadlessRun::NoAgent);
             let status = state.status_json();
             emit(
                 &json!({"provider": status["provider"], "model": status["model"]}),

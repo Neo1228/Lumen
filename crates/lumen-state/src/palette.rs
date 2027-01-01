@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use lumen_provider::{Effort, HarnessMode};
+use lumen_provider::Effort;
 
 use lumen_core::dock::{PRIMARY_GROUP, SplitAxis};
 use lumen_core::jobs::{Job, JobPoll};

@@ -5,12 +5,11 @@ use crate::view::theme::ALPHA_TINT;
 use crate::view::theme::{
     ALPHA_ROW_HOVER, ALPHA_SOFT, FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_SM,
 };
-use lumen_provider::HarnessMode;
 
 use crate::keepawake::KeepAwakeMode;
 use crate::state::{
-    ApprovalMode, CommandSandboxLevel as Level, Confirm, DictationEngine, DictationLanguage,
-    PickerKind, SettingsField, TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily,
+    CommandSandboxLevel as Level, Confirm, DictationEngine, DictationLanguage, PickerKind,
+    SettingsField, TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily,
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -31,7 +30,7 @@ mod chat_defaults;
 mod dictation;
 mod editor;
 mod terminal;
-pub(super) use chat_defaults::chat_defaults_rows;
+pub(super) use chat_defaults::{chat_defaults_rows, permission_rows};
 pub(in crate::view) use dictation::dictation_rows;
 pub(in crate::view) use editor::editor_rows;
 use editor::{font_stepper_controls, format_px, format_rows, value_stepper_controls};

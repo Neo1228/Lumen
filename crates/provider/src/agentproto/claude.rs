@@ -15,9 +15,11 @@ use control::settings_text;
 #[cfg(test)]
 use control::{only_grants, tool_detail, tool_payload};
 use edit_preview::edit_preview;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use turn::run;
 pub(crate) use turn::send_claude_stream;
 #[cfg(test)]
-pub(crate) use turn::{Outcome, run, run_collecting};
+pub(crate) use turn::{Outcome, run_collecting};
 
 mod changes;
 

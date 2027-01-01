@@ -401,7 +401,10 @@ mod mcp_backend {
                 )));
             }
             if self.headless.is_none() {
-                let mut state = lumen_state::State::headless_with_data_dir(self.data_dir.clone());
+                let mut state = lumen_state::State::headless(
+                    self.data_dir.clone(),
+                    lumen_state::HeadlessRun::NoAgent,
+                );
                 state.set_external_polling(false);
                 self.headless = Some(state);
             }
@@ -434,7 +437,7 @@ fn update_check(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
     use lumen_platform::updater;
     let parsed = spec::parse(find(&["update", "check"])?, &args[1..])?;
     let dir = data_dir(dir);
-    let state = lumen_state::State::headless_with_data_dir(dir);
+    let state = lumen_state::State::headless(dir, lumen_state::HeadlessRun::NoAgent);
     let channel = match parsed.value("--channel") {
         Some(name) => updater::Channel::parse(name)
             .ok_or_else(|| invalid_argument("--channel expects stable or beta"))?,

@@ -376,7 +376,7 @@ pub(in crate::view) fn settings_select_row<T: Copy + Send + Sync + 'static>(
         128.0
     };
     let full_access_w =
-        if select_id == "agent_permission" && selected_label == tr("picker.mode.full") {
+        if select_id == "agent_permission" && selected_label == tr("permission.value.full") {
             22.0
         } else {
             0.0

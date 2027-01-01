@@ -60,6 +60,7 @@ pub(super) fn ask_once(
     state.set_external_polling(false);
     state.set_session_only_writer(true);
     state.set_approval_mode(approvals);
+    state.set_unattended(approvals == ApprovalMode::Deny);
     if let Some(workspace) = workspace {
         if !workspace.is_dir() {
             return Err(format!("workspace is not a directory: {}", workspace.display()).into());

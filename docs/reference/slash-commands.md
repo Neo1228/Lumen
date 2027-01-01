@@ -70,6 +70,7 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/provider` | /provider <id> | Choose a provider |
 | `/effort` | /effort <level> | Set reasoning effort |
 | `/mode` | /mode <plan\|build\|full> | Set the permission mode |
+| `/permission, /permissions` | /permission <plan\|ask\|edit\|auto\|full> | Set the mode and the approval policy together, by the name the permission control shows |
 | `/run` | /run <shell command> | Run a shell command |
 | `/cwd` | /cwd <path> | Change the working folder |
 | `/status` | /status | Show session status |
@@ -102,7 +103,7 @@ Dynamic MCP prompt commands (`/mcp-prompts`, `/mcp-resources`, `/mcp-read`, `/mc
 
 - The router matches the first word exactly. An unrecognized `/word` is not sent: Lumen says so and keeps your text in the message box. A CLI agent gets unknown commands as typed. A first word with a second `/`, such as `/usr/bin/env`, is ordinary text.
 - `/checkpoint` is the old name of `/status-note`. It saves no files; file restore points are made while the agent edits.
-- Commands that change persistent settings save immediately: `/approvals`, `/keepawake`, `/notify`, `/theme`, `/vim`, `/format-on-save`, `/workspace`, `/cwd`, `/mode`, `/model`, `/provider`, `/effort`.
+- Commands that change persistent settings save immediately: `/permission`, `/approvals`, `/keepawake`, `/notify`, `/theme`, `/vim`, `/format-on-save`, `/workspace`, `/cwd`, `/mode`, `/model`, `/provider`, `/effort`.
 - `!command` in the composer runs a local shell command; slash commands do not.
 - Plugin aliases resolve before the built-in table for active trusted plugins.
 - The `lumen remote` REPL routes `/new`, `/sessions`, `/open`, `/diff`, `/git`, `/spawn`, `/agents`, `/approvals`, and `/keepawake`, and handles `/help`, `/approve`, `/deny`, `/stop`, and `/quit` directly. It refuses `/approvals auto`, any other slash command, and any `!cmd`.

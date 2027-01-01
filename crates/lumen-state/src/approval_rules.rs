@@ -16,6 +16,14 @@ impl crate::State {
         provider: &str,
         cwd: &Path,
     ) -> Option<ApprovalHook> {
+        // The card and the rules judge a path by the folder the call runs in.
+        let folder = cwd.to_path_buf();
+        let approval = approval.map(|ask| -> ApprovalHook {
+            Arc::new(move |mut request| {
+                request.context.folder = Some(folder.clone());
+                ask(request)
+            })
+        });
         if self.chat.approval_mode != crate::approvals::ApprovalMode::Ask
             || lumen_provider::provider_traits(provider).external_agent
         {

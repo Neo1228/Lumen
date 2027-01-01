@@ -159,7 +159,7 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
             + CONTROLS_GAP_PX
             + composer_chrome::draft_mark_width(state);
         let base_left = composer_chrome::TOOL_PX + LEFT_GAP_PX;
-        let mode_w = composer_chrome::mode_chip_width(state);
+        let mode_w = composer_chrome::permission_chip_width(state);
         // The mode's word gives way first when the model pill would be squeezed.
         let labelled = mode_w > composer_chrome::TOOL_PX
             && inner_w - base_left - mode_w - right_fixed - CONTROLS_GAP_PX >= 150.0;
@@ -175,7 +175,7 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
             .gap(LEFT_GAP_PX)
             .align(Align::Center)
             .child(composer_chrome::attach_button(state))
-            .child(composer_chrome::mode_chip(state, labelled));
+            .child(composer_chrome::permission_chip(state, labelled));
         controls = controls
             .child(left)
             .child(spacer())

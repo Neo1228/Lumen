@@ -30,8 +30,8 @@ import Shot from '../../components/Shot.astro';
 
 ## Feature tour
 
-<Feature title="Approve changes hunk by hunk" shot="approval-diff" alt="An approval card showing a diff with per-file and per-hunk allow and deny buttons">
-	Streaming replies and tool timelines sit beside per-hunk diff approval and checkpoints. Choose Plan, Build or Full mode, and run subagents in parallel. See [Agent chat](docs/guide/agent-chat/).
+<Feature title="Approve changes hunk by hunk" shot="approval-diff" alt="An approval card showing a diff with one allow and one deny button">
+	Streaming replies and tool timelines sit beside per-hunk diff approval and checkpoints. Set what agents may do without asking in one place, and run subagents in parallel. See [Agent chat](docs/guide/agent-chat/).
 </Feature>
 
 <Feature title="Read and edit where the agent works" shot="editor-tabs" alt="Editor tabs open next to a chat tab, showing a Markdown file">
@@ -95,11 +95,11 @@ cd Lumen
 cargo run -p lumen
 ```
 
-On first launch a three-step setup asks for a provider, a project folder and an approval policy. Linux needs a few development packages first; see [Install and build](docs/getting-started/install/).
+On first launch a three-step setup asks for a provider, a project folder and a permission. Linux needs a few development packages first; see [Install and build](docs/getting-started/install/).
 
 ## Safe by default
 
-- New profiles start with the `ask` approval policy: mutating tools wait for your decision.
+- New profiles start with the permission **Ask first**: edits and commands wait for your decision.
 - Workspace hooks and MCP servers do not run until you trust their content.
 - The file viewer, editor and agent tools block `.env`, `.git`, `.ssh`, key files and credential files.
 - Remote and companion servers bind to loopback by default.

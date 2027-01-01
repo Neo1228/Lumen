@@ -53,6 +53,17 @@ impl State {
         });
     }
 
+    /// Confine agent commands on a new install, where the sandbox can enforce all it promises.
+    /// A choice that is already stored stays, and so does every install from before.
+    pub(crate) fn sandbox_new_install(&mut self) {
+        if sandbox::enforces_ask_to_leave() && !sandbox::has_choice(&self.host.data_dir) {
+            self.save_sandbox(&Options {
+                level: Level::Workspace,
+                ..Options::default()
+            });
+        }
+    }
+
     fn save_sandbox(&mut self, options: &Options) {
         if let Some((shown, _)) = &mut self.transcript.chat_extras.sandbox_pin {
             shown.clone_from(options);
@@ -122,6 +133,13 @@ impl State {
     }
 }
 
+/// Whether `standing` tells more than how far a command reaches, which its card says anyway: that
+/// it will be refused, or why there is no sandbox.
+#[must_use]
+pub fn sandbox_says_more(standing: Standing) -> bool {
+    matches!(standing, Standing::Refused(_) | Standing::Open(Some(_)))
+}
+
 /// `standing` in one sentence: the only text that says how far commands are confined, for the
 /// settings and the approval card alike.
 #[must_use]
@@ -165,6 +183,7 @@ fn why(missing: Missing) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::support::fresh_state;
 
     /// Nothing but a real sandbox is called one.
     #[test]
@@ -208,5 +227,22 @@ mod tests {
                 "{said}"
             );
         }
+    }
+
+    #[test]
+    fn a_new_install_is_confined_where_that_is_complete_and_a_stored_choice_stays() {
+        let (mut state, _dir) = fresh_state("sandbox-new-install");
+        assert_eq!(state.command_sandbox_choice(), (Level::Off, false));
+        state.sandbox_new_install();
+        let expected = if sandbox::enforces_ask_to_leave() {
+            Level::Workspace
+        } else {
+            Level::Off
+        };
+        // Confining a command is never a reason not to ask about it.
+        assert_eq!(state.command_sandbox_choice(), (expected, false));
+        state.set_command_sandbox_choice((Level::Off, false));
+        state.sandbox_new_install();
+        assert_eq!(state.command_sandbox_choice().0, Level::Off);
     }
 }

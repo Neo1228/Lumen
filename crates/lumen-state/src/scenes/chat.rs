@@ -89,6 +89,19 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_chat_empty();
         state.set_picker(crate::PickerKind::Modes);
     }),
+    ("chat-mode-custom", |state| {
+        state.scene_chat_empty();
+        state.set_approval_mode(crate::ApprovalMode::Deny);
+        state.select_mode(lumen_provider::HarnessMode::Plan);
+        state.set_picker(crate::PickerKind::Modes);
+    }),
+    ("ko-chat-mode-custom", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_chat_empty();
+        state.set_approval_mode(crate::ApprovalMode::Auto);
+        state.select_mode(lumen_provider::HarnessMode::Full);
+        state.set_picker(crate::PickerKind::Modes);
+    }),
     ("chat-chips", |state| {
         state.scene_chat_empty();
         state.set_plan_mode(true);
@@ -135,6 +148,47 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("ko-approval-delete", |state| {
         state.set_language(crate::Lang::Ko);
         state.scene_approval_delete();
+    }),
+    ("approval-routine", |state| state.scene_approval_routine()),
+    ("dark-approval-routine", |state| {
+        state.set_theme(true);
+        state.scene_approval_routine();
+    }),
+    ("ko-approval-routine", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_approval_routine();
+    }),
+    ("approval-outside", |state| state.scene_approval_outside()),
+    ("dark-approval-outside", |state| {
+        state.set_theme(true);
+        state.scene_approval_outside();
+    }),
+    ("ko-approval-outside", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_approval_outside();
+    }),
+    ("approval-unknown", |state| state.scene_approval_unknown()),
+    ("dark-approval-unknown", |state| {
+        state.set_theme(true);
+        state.scene_approval_unknown();
+    }),
+    ("ko-approval-unknown", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_approval_unknown();
+    }),
+    ("dark-approval-diff", |state| {
+        state.set_theme(true);
+        state.scene_approval_diff();
+    }),
+    ("ko-approval-diff", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_approval_diff();
+    }),
+    ("approval-parts", |state| {
+        state.scene_approval_diff();
+        if let Some(card) = state.pending_approvals().first() {
+            state.toggle_approval_parts(card.id);
+        }
     }),
     ("turn-stalled", |state| state.scene_turn_stalled()),
     ("dark-turn-stalled", |state| {

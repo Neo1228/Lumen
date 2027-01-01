@@ -60,6 +60,27 @@ fn a_large_file_edits_without_folding_and_outline_and_says_so() {
 }
 
 #[test]
+fn the_notice_names_previews_only_for_a_file_that_loses_one() {
+    let large = "<g/>\n".repeat(LARGE_FILE_BYTES / 5 + 1);
+    // Over what a recovery copy takes, which is its own message.
+    let huge = large.repeat(5);
+    for (name, text, previews) in [
+        ("large.svg", &large, false),
+        ("huge.svg", &huge, false),
+        ("large.rs", &large, false),
+        ("huge.rs", &huge, false),
+        ("large.md", &large, true),
+        ("huge.md", &huge, true),
+        ("large.CSV", &large, true),
+    ] {
+        let (state, _dir) = editing("limit-previews", name, text);
+        let notice = state.editor_limit_notice().expect("a notice");
+        assert!(notice.contains("language server"), "{name}: {notice}");
+        assert_eq!(notice.contains("previews"), previews, "{name}: {notice}");
+    }
+}
+
+#[test]
 fn a_very_long_line_is_named_and_can_be_typed_in() {
     let text = "[1,2,3],".repeat(40_000);
     let (mut state, _dir) = editing("limit-long", "one.json", &text);

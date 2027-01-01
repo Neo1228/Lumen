@@ -23,7 +23,6 @@ use lumen_i18n::Arg;
 use lumen_provider::Effort;
 
 mod composer_popover;
-pub(in crate::view) use composer_popover::mode_desc_id;
 mod context;
 pub(super) mod rows;
 

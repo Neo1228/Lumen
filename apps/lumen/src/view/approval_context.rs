@@ -2,7 +2,7 @@
 //! (`Reason:`) and the path it needs (`Needs access to:`), each a wrapped paragraph (6px apart on a
 //! quiet card, 8px on a full one, 14px/20px prose, the path in the mono face).
 
-use crate::state::{SandboxStanding, sandbox_sentence};
+use crate::state::{SandboxStanding, sandbox_says_more, sandbox_sentence};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{mono_width, text_width_px_weight, wrap_to_width};
@@ -203,7 +203,10 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
     if context.network {
         paragraphs.push(plain(tr("chat_agents.sandbox.network_ask"), true));
     }
-    if let Some(standing) = context.sandbox {
+    // The card's line about where a command runs says the rest.
+    let said = context.reach.is_some();
+    let standing = context.sandbox;
+    if let Some(standing) = standing.filter(|now| !said || sandbox_says_more(*now)) {
         let refused = matches!(standing, SandboxStanding::Refused(_));
         paragraphs.push(plain(sandbox_sentence(standing), refused));
     }
@@ -222,12 +225,19 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
         );
         paragraphs.push(plain(text, false));
     }
-    if let Some(place) = state.approval_location(id) {
-        let text = tr_args(
+    let place = || {
+        let place = state.approval_location(id)?;
+        let place = reveal(&place);
+        Some(tr_args(
             "chat_agents.runs_in",
-            &[("place", Arg::Str(&reveal(&place)))],
-        );
+            &[("place", Arg::Str(&place))],
+        ))
+    };
+    if let Some(text) = state.approval_reach(id).or_else(place) {
         paragraphs.push(plain(text, false));
+    }
+    if state.approval_is_unknown(id) {
+        paragraphs.push(plain(tr("permission.card.unknown"), false));
     }
     if let Some(text) = context.description.as_deref() {
         paragraphs.push(Paragraph {

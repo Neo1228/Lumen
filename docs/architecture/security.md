@@ -53,7 +53,7 @@ Which code decides each call, and the planned consolidation: [tool-call policy](
 
 ## Command sandbox
 
-`lumen_common::sandbox` confines agent-run shell commands when the user chooses a level; it is off by default. See the [user guide](../guide/agent-chat.md#command-sandbox) for levels and the per-system matrix.
+`lumen_common::sandbox` confines agent-run shell commands at the level the user chooses. A new installation starts at Workspace on macOS and on Linux where `bwrap` works, and at Off elsewhere; an existing one keeps its choice. See the [user guide](../guide/agent-chat.md#command-sandbox) for levels and the per-system matrix.
 
 ### What holds on each system
 

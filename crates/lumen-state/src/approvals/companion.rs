@@ -41,6 +41,8 @@ pub(super) fn accept_edits_hook(gate: Arc<ApprovalGate>, owner: Owner) -> Approv
 pub(crate) struct ApprovalUi {
     pub(crate) denied: HashMap<u64, HashSet<String>>,
     pub(crate) layouts: HashMap<u64, bool>,
+    /// Diff cards that show a choice for each file and hunk.
+    pub(crate) choosing: HashSet<u64>,
     /// Question-card progress per pending request.
     pub(crate) questions: HashMap<u64, crate::agent_backend::QuestionUi>,
     /// Words typed on the reply line of an approval or plan card.
@@ -91,6 +93,7 @@ impl State {
         {
             return Some(accept_edits_hook(gate, owner));
         }
+        let unattended = self.chat.unattended;
         Some(match self.chat.approval_mode {
             // A gate hook or a change to a protected file is for a person, also in Auto mode.
             ApprovalMode::Auto => Arc::new(move |request| match request.kind {
@@ -102,6 +105,7 @@ impl State {
             }),
             ApprovalMode::Deny => Arc::new(move |request| match request.kind {
                 ApprovalKind::Tool => ApprovalDecision::Deny,
+                _ if unattended => ApprovalDecision::Deny,
                 _ => gate.request(owner, request),
             }),
             ApprovalMode::Ask => {

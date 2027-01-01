@@ -3,7 +3,7 @@
 //! list; choice lists (harness mode, reasoning effort) behave like menus (wrap, typeahead).
 
 use lumen_input::KeyInput;
-use lumen_provider::{Effort, HarnessMode};
+use lumen_provider::Effort;
 
 use crate::State;
 use crate::types::PickerKind;
@@ -184,9 +184,10 @@ impl State {
     /// Labels of the rows of a choice picker, in row order.
     fn picker_choice_labels(&self) -> Vec<String> {
         match self.palette.picker {
-            PickerKind::Modes => HarnessMode::ALL
+            PickerKind::Modes => self
+                .permission_rows()
                 .iter()
-                .map(|mode| mode.label().to_owned())
+                .map(|row| row.label())
                 .collect(),
             PickerKind::Efforts => self
                 .selected_model()

@@ -195,14 +195,6 @@ pub(super) fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f3
     // An `alert`: assistive technology announces the request when it appears, with what it asks.
     // The title is whole here, however short the header cuts it.
     let mut announce = title.clone();
-    // The key is on no button of a tool call, so the card names it.
-    let deny_key = state.shortcut_label("approval.deny");
-    if kind == ApprovalKind::Tool && state.approval_keys_answer() && !deny_key.is_empty() {
-        announce.push_str(". ");
-        announce.push_str(&tr("chat.approval.deny"));
-        announce.push_str(": ");
-        announce.push_str(&deny_key);
-    }
     if let Some(undo) = badge {
         announce.push_str(". ");
         announce.push_str(&undo_words(undo));

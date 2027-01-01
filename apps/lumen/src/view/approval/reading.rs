@@ -18,6 +18,12 @@ use lumen_provider::{ApprovalPreview, PreviewHunk};
 
 /// Height of one row of request text.
 pub(in crate::view) const ROW_H: f32 = 16.0;
+/// The same in the body size, whose glyphs need more.
+const BODY_ROW_H: f32 = 18.0;
+
+fn row_h(size: f32) -> f32 {
+    if size > FS_SMALL { BODY_ROW_H } else { ROW_H }
+}
 /// Height of the row with "Show all" or the part controls.
 pub(in crate::view) const NAV_H: f32 = 28.0;
 /// Rows of a folded request.
@@ -27,6 +33,7 @@ const FOLDED_ROWS: usize = 3;
 pub(in crate::view) struct Excerpt {
     pub(in crate::view) rows: Vec<String>,
     pub(in crate::view) nav: Option<Nav>,
+    row_h: f32,
 }
 
 /// Where the rows on screen lie in a request that does not fit at once.
@@ -123,6 +130,7 @@ pub(in crate::view) fn diff_screen(
         nav: Excerpt {
             rows: Vec::new(),
             nav: Some(nav),
+            row_h: ROW_H,
         },
         parts,
         glance,
@@ -155,6 +163,7 @@ pub(in crate::view) fn excerpt_within(
         return Excerpt {
             rows: rows.into_iter().map(|(_, row)| row).collect(),
             nav: None,
+            row_h: row_h(size),
         };
     }
     let (from, shown) = match part {
@@ -184,12 +193,13 @@ pub(in crate::view) fn excerpt_within(
     Excerpt {
         rows: rows[from..to].iter().map(|(_, row)| row.clone()).collect(),
         nav: Some(nav),
+        row_h: row_h(size),
     }
 }
 
 impl Excerpt {
     pub(in crate::view) fn height(&self) -> f32 {
-        self.rows.len() as f32 * ROW_H + if self.nav.is_some() { NAV_H } else { 0.0 }
+        self.rows.len() as f32 * self.row_h + if self.nav.is_some() { NAV_H } else { 0.0 }
     }
 
     /// The text rows, drawn in `ink` after `indent` px, then the controls of a long request.
@@ -206,10 +216,10 @@ impl Excerpt {
             .map(|line| {
                 let text = El::mono(line.clone(), size, ink).size(
                     Size::Fixed(mono_width(line, size) + 1.0),
-                    Size::Fixed(ROW_H),
+                    Size::Fixed(self.row_h),
                 );
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+                    .size(Size::Grow(1.0), Size::Fixed(self.row_h))
                     .padding(edges(indent, 0.0, 0.0, 0.0))
                     .child(text)
             })
@@ -258,6 +268,7 @@ pub(in crate::view) fn show_all(state: &State, text: &str, size: f32, width: f32
             all_at_once: rows <= state.approval_rows_at_once(),
             note: None,
         }),
+        row_h: row_h(size),
     }
 }
 
@@ -452,6 +463,7 @@ mod tests {
         let (key, _) = runtime.state().approval_diff_key(id, diff);
         let second = diff.files[0].hunks[1].id.clone();
         click(&mut runtime, &format!("approval.read.{key:x}.all"));
+        click(&mut runtime, &format!("approval.parts.{id}"));
         assert!(
             line_of(&runtime, &format!("approval.hunk.{id}.f0.h0.skip")).is_some(),
             "the hunk being read keeps its answers"
