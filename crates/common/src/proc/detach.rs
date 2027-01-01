@@ -23,6 +23,60 @@ use super::command;
 #[path = "launcher.rs"]
 mod launcher;
 
+/// What kind of remedy a missing launcher needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LauncherCause {
+    /// The copy, or Lumen itself, was changed: a restart makes it right.
+    Changed,
+    /// Another process holds a lock on the copies.
+    Locked,
+    /// The folder of the copies cannot be written, or what is in it cannot run.
+    Folder,
+}
+
+/// A launch that had no verified launcher.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LauncherProblem {
+    pub cause: LauncherCause,
+    /// The folder, lock or copy the remedy is about.
+    pub path: std::path::PathBuf,
+    pub why: String,
+    /// Nothing was started for it: the sandbox is on.
+    pub refused: bool,
+}
+
+impl LauncherProblem {
+    /// The reason and the way out, for a task and a tool result.
+    #[must_use]
+    pub fn refusal(&self) -> String {
+        let path = self.path.display();
+        // The remedy comes first: a task keeps only the start of a long reason.
+        let remedy = match self.cause {
+            LauncherCause::Changed => "restart Lumen".to_owned(),
+            LauncherCause::Locked => {
+                format!("end the process that holds the lock, or remove the file {path}")
+            }
+            LauncherCause::Folder => format!(
+                "free disk space and make the folder writable and executable, or change the \
+                 command sandbox setting: {path}"
+            ),
+        };
+        format!(
+            "not started: the sandbox is on and Lumen has no verified launcher; {remedy} ({})",
+            self.why
+        )
+    }
+}
+
+/// A command for inside a sandbox that says when its program cannot start, and the token by
+/// which [`exec_failure`] knows that it was this launch that said so.
+#[derive(Debug)]
+pub struct ExecReporter {
+    pub program: std::path::PathBuf,
+    pub args: Vec<std::ffi::OsString>,
+    pub token: String,
+}
+
 #[cfg(all(test, unix))]
 #[path = "detach_tests.rs"]
 mod tests;
@@ -85,16 +139,49 @@ pub fn confined_command(program: impl AsRef<OsStr>) -> Result<Command, String> {
 /// There is no verified launcher; the reason.
 pub fn require_launcher() -> Result<(), String> {
     #[cfg(unix)]
-    if let Err(why) = launcher::path() {
-        launcher::report(&why, true);
-        return Err(refusal_of(&why));
+    if let Err(failure) = launcher::path() {
+        return Err(refused(&failure));
     }
     Ok(())
 }
 
 #[cfg(unix)]
-fn refusal_of(why: &str) -> String {
-    format!("not started: the sandbox is on and Lumen has no verified launcher: {why}")
+fn refused(failure: &launcher::Failure) -> String {
+    let problem = failure.problem(true);
+    let refusal = problem.refusal();
+    launcher::report(problem);
+    refusal
+}
+
+/// The launcher as the first command inside a sandbox, for `program args`: it leaves what the
+/// launcher needs in `tmpdir`, which the sandbox can write. `None` in a program without a
+/// launcher.
+///
+/// # Errors
+/// There is no verified launcher, or `tmpdir` cannot be written; the reason.
+pub fn exec_reporter(
+    tmpdir: &std::path::Path,
+    program: &OsStr,
+    args: &[std::ffi::OsString],
+) -> Result<Option<ExecReporter>, String> {
+    #[cfg(unix)]
+    match launcher::path() {
+        Ok(Some(launcher_path)) => {
+            let (mut all, token) =
+                launcher::exec_arguments(tmpdir).map_err(|err| err.to_string())?;
+            all.push(program.to_owned());
+            all.extend_from_slice(args);
+            return Ok(Some(ExecReporter {
+                program: launcher_path,
+                args: all,
+                token,
+            }));
+        }
+        Ok(None) => {}
+        Err(failure) => return Err(refused(&failure)),
+    }
+    let _ = (tmpdir, program, args);
+    Ok(None)
 }
 
 fn through_launcher(program: &OsStr, confined: bool) -> Result<Command, String> {
@@ -107,9 +194,11 @@ fn through_launcher(program: &OsStr, confined: bool) -> Result<Command, String> 
                 return Ok(command);
             }
             Ok(None) => {}
-            Err(why) => {
-                launcher::report(&why, confined);
-                return Err(refusal_of(&why));
+            Err(failure) => {
+                let problem = failure.problem(confined);
+                let refusal = problem.refusal();
+                launcher::report(problem);
+                return Err(refusal);
             }
         }
     }
@@ -128,7 +217,7 @@ pub fn prepare_launcher() {
 /// The last reason a launch had no verified launcher, and whether it was refused for it, once:
 /// for the interface.
 #[must_use]
-pub fn take_launcher_problem() -> Option<(String, bool)> {
+pub fn take_launcher_problem() -> Option<LauncherProblem> {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(problem) = STAGED.take() {
         return Some(problem);
@@ -141,13 +230,14 @@ pub fn take_launcher_problem() -> Option<(String, bool)> {
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
-    static STAGED: std::cell::Cell<Option<(String, bool)>> = const { std::cell::Cell::new(None) };
+    static STAGED: std::cell::RefCell<Option<LauncherProblem>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Have [`take_launcher_problem`] tell `problem` on this thread.
 #[cfg(any(test, feature = "test-support"))]
-pub fn stage_launcher_problem(why: &str, refused: bool) {
-    STAGED.set(Some((why.to_owned(), refused)));
+pub fn stage_launcher_problem(problem: LauncherProblem) {
+    STAGED.set(Some(problem));
 }
 
 /// Why the launcher could not start its command, from how it ended. The command's own exit
@@ -155,10 +245,22 @@ pub fn stage_launcher_problem(why: &str, refused: bool) {
 #[must_use]
 pub fn launch_failure(code: Option<i32>, stderr: &str) -> Option<&str> {
     #[cfg(unix)]
-    return launcher::failure(code, stderr);
+    return launcher::failure(code, stderr, None);
     #[cfg(not(unix))]
     {
         let _ = (code, stderr);
+        None
+    }
+}
+
+/// [`launch_failure`] for the command an [`ExecReporter`] with `token` started.
+#[must_use]
+pub fn exec_failure<'a>(code: Option<i32>, stderr: &'a str, token: &str) -> Option<&'a str> {
+    #[cfg(unix)]
+    return launcher::failure(code, stderr, Some(token));
+    #[cfg(not(unix))]
+    {
+        let _ = (code, stderr, token);
         None
     }
 }

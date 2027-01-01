@@ -412,6 +412,7 @@ Editor	crates/lumen-state/src/scenes/viewers.rs
 Editor	crates/lumen-state/src/tests/editor*
 Editor	crates/lumen-state/src/tests/lsp_*
 Editor	crates/lumen-state/src/tests/debug_editor.rs
+Editor	crates/lumen-state/src/tests/document_pictures.rs
 Editor	crates/lumen-state/src/tests/viewer_ext.rs
 Editor	crates/lumen-state/src/tests/recovery.rs
 # ---- Terminal

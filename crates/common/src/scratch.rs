@@ -116,6 +116,13 @@ pub fn launcher_root(home: &Path) -> PathBuf {
     home.join(".cache").join("lumen-launcher")
 }
 
+/// The lock files of [`launcher_root`]. Hidden from confined commands: a lock needs only a
+/// handle for reading, and a command that held one would stop every launch.
+#[must_use]
+pub fn launcher_locks(home: &Path) -> PathBuf {
+    launcher_root(home).join("locks")
+}
+
 /// Make `folder`, or accept the one that is there, only when it is this user's alone.
 pub(crate) fn private_folder(folder: &Path) -> io::Result<()> {
     match create_folder(folder) {

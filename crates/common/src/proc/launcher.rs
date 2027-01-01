@@ -1,16 +1,17 @@
 //! The Unix side of [`super`]: the launcher process and the copy it is started from.
 
 use std::ffi::{OsStr, OsString};
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Read, Seek as _, SeekFrom, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest as _, Sha256};
 
+use super::{LauncherCause, LauncherProblem};
 use crate::proc::login_env;
 
 const FLAG: &str = "__lumen-detach";
@@ -19,6 +20,10 @@ const NO_PROMPT: &str = "LUMEN_NO_PROMPT";
 /// What that askpass program answers.
 const REFUSAL: &str = "LUMEN_NO_PROMPT_TEXT";
 const FAILED: &str = "lumen: cannot start";
+/// Starts a command inside a sandbox and says why when it cannot.
+const EXEC: &str = "__lumen-exec";
+/// Asks a copy whether it runs.
+const PROBE: &str = "__lumen-detach-probe";
 
 /// The program that drives, held open since it started: what is hashed is what is copied,
 /// whatever happens to its path afterwards.
@@ -42,12 +47,24 @@ static DRIVER: OnceLock<Driver> = OnceLock::new();
 /// The hash of the program as it started, and the only one a copy may have.
 static HASH: OnceLock<Hash> = OnceLock::new();
 static READY: Mutex<Option<Ready>> = Mutex::new(None);
-static PROBLEM: Mutex<Option<(String, bool)>> = Mutex::new(None);
+static PROBLEM: Mutex<Option<LauncherProblem>> = Mutex::new(None);
 /// Marks this driver's launch failures, which what it starts cannot know.
 static TOKEN: LazyLock<String> = LazyLock::new(|| format!("{:032x}", rand::random::<u128>()));
 
 const COPY: &str = "lumen-launcher";
-const LOCK_WAIT: Duration = Duration::from_secs(60);
+/// Longer than another process takes to write the copy.
+const LOCK_WAIT: Duration = Duration::from_secs(20);
+
+fn lock_wait() -> Duration {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(millis) = login_env::var("LUMEN_TEST_LOCK_WAIT_MS")
+        .ok()
+        .and_then(|text| text.parse().ok())
+    {
+        return Duration::from_millis(millis);
+    }
+    LOCK_WAIT
+}
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
@@ -62,8 +79,11 @@ pub(super) fn use_for_tests(stand_in: Option<&Path>) {
 pub(super) fn run(refusal: fn() -> String) -> Option<i32> {
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
-    if first.as_deref() == Some(OsStr::new(FLAG)) {
-        return Some(become_command(args, refusal));
+    match first.as_deref().and_then(OsStr::to_str) {
+        Some(FLAG) => return Some(become_command(args, refusal)),
+        Some(EXEC) => return Some(report_exec(args)),
+        Some(PROBE) => return Some(0),
+        _ => {}
     }
     if let (Some(question), None) = (&first, args.next())
         && login_env::var_os(NO_PROMPT).is_some()
@@ -85,7 +105,7 @@ pub(super) fn run(refusal: fn() -> String) -> Option<i32> {
 
 /// The launcher's path: `Ok(None)` in a program that has none, `Err` when there should be one
 /// and none is verified.
-pub(super) fn path() -> Result<Option<PathBuf>, String> {
+pub(super) fn path() -> Result<Option<PathBuf>, Failure> {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(stand_in) = STAND_IN.with_borrow(Clone::clone) {
         return Ok(Some(stand_in));
@@ -99,9 +119,9 @@ pub(super) fn path() -> Result<Option<PathBuf>, String> {
     if crate::proc::home_dir().is_some_and(|home| is_stand_in_home(&home)) {
         return std::env::current_exe()
             .map(Some)
-            .map_err(|err| err.to_string());
+            .map_err(|err| Failure::folder(Path::new("lumen"), &err));
     }
-    verified(driver).map(Some).map_err(|err| err.to_string())
+    verified(driver).map(Some)
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -112,7 +132,7 @@ fn is_stand_in_home(home: &Path) -> bool {
 
 /// The copy, checked to be the program this process started as. Nothing is read when the file
 /// is as it was at the last check.
-fn verified(driver: &Driver) -> std::io::Result<PathBuf> {
+fn verified(driver: &Driver) -> Result<PathBuf, Failure> {
     let mut slot = READY.lock().unwrap_or_else(PoisonError::into_inner);
     // One that was removed is made again; one that was changed is never launched.
     if slot
@@ -127,11 +147,15 @@ fn verified(driver: &Driver) -> std::io::Result<PathBuf> {
     };
     let now = stamp(&ready.copy);
     if now.is_none() || now != ready.verified {
-        if digest(File::open(&ready.copy)?, None)? != ready.hash {
-            return Err(std::io::Error::other(format!(
-                "{} was changed since Lumen made it",
-                ready.copy.display()
-            )));
+        let found = File::open(&ready.copy)
+            .and_then(|file| digest(file, None))
+            .map_err(|err| Failure::folder(&ready.copy, &err))?;
+        if found != ready.hash {
+            return Err(Failure {
+                cause: LauncherCause::Changed,
+                path: ready.copy.clone(),
+                why: format!("{} was changed since Lumen made it", ready.copy.display()),
+            });
         }
         ready.verified = now;
     }
@@ -174,55 +198,49 @@ fn digest(mut from: impl Read, mut into: Option<&mut File>) -> std::io::Result<H
 
 /// The one copy of this build, shared by its processes and written only when it is not there.
 /// Copies of builds no process runs any more are removed.
-fn make(driver: &Driver) -> std::io::Result<Ready> {
+fn make(driver: &Driver) -> Result<Ready, Failure> {
+    let home = crate::proc::home_dir()
+        .ok_or_else(|| Failure::folder(Path::new("~"), &"no home folder"))?;
+    let root = crate::scratch::launcher_root(&home);
+    let locks = crate::scratch::launcher_locks(&home);
+    let in_root = |err: std::io::Error| Failure::folder(&root, &err);
     let mut image = driver
         .image
         .as_ref()
-        .map_err(|err| std::io::Error::new(err.kind(), format!("cannot open Lumen: {err}")))?;
+        .map_err(|err| Failure::folder(&root, &format!("cannot open Lumen: {err}")))?;
     let hash = match HASH.get() {
         Some(hash) => *hash,
         None => {
-            image.seek(SeekFrom::Start(0))?;
-            let hash = digest(image, None)?;
+            image.seek(SeekFrom::Start(0)).map_err(in_root)?;
+            let hash = digest(image, None).map_err(in_root)?;
             *HASH.get_or_init(|| hash)
         }
     };
-    let home = crate::proc::home_dir().ok_or_else(|| std::io::Error::other("no home folder"))?;
-    let root = crate::scratch::launcher_root(&home);
     if let Some(cache) = root.parent() {
-        std::fs::create_dir_all(cache)?;
+        std::fs::create_dir_all(cache).map_err(in_root)?;
     }
-    crate::scratch::private_folder(&root)?;
+    crate::scratch::private_folder(&root).map_err(in_root)?;
+    crate::scratch::private_folder(&locks).map_err(in_root)?;
     // Making and sweeping, one process at a time.
-    let _making = crate::fslock::lock_file(&root.join(".lock"), LOCK_WAIT)?;
+    let making = locks.join(".lock");
+    let _making = crate::fslock::lock_file(&making, lock_wait())
+        .map_err(|err| Failure::lock(&making, &err))?;
     let name = crate::hash::hex_encode(&hash);
-    let held = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(root.join(format!("{name}.lock")))?;
-    held.lock_shared()?;
+    let lock = locks.join(format!("{name}.lock"));
+    let held = shared_lock(&lock).map_err(|err| Failure::lock(&lock, &err))?;
     let folder = root.join(&name);
-    crate::scratch::private_folder(&folder)?;
     let copy = folder.join(COPY);
-    let there = stamp(&copy)
-        .and_then(|_| File::open(&copy).ok())
-        .and_then(|file| digest(file, None).ok());
-    if there != Some(hash) {
-        let new = folder.join(".new");
-        let _ = std::fs::remove_file(&new);
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o700)
-            .open(&new)?;
-        image.seek(SeekFrom::Start(0))?;
-        if digest(image, Some(&mut file))? != hash {
-            return Err(std::io::Error::other("Lumen was changed while running"));
-        }
-        drop(file);
-        std::fs::rename(&new, &copy)?;
-    }
-    sweep(&root, &name);
+    write_copy(image, &folder, &copy, hash).map_err(in_root)?;
+    // A home mounted `noexec` holds a copy that hashes right and never starts.
+    probe(&copy).map_err(|err| {
+        Failure::folder(
+            &root,
+            &format!("the copy does not run ({err}): {}", copy.display()),
+        )
+    })?;
+    sweep(&root, &locks, &name);
+    // Builds from before the locks moved kept theirs beside the copies.
+    sweep(&root, &root, &name);
     Ok(Ready {
         copy,
         hash,
@@ -231,9 +249,66 @@ fn make(driver: &Driver) -> std::io::Result<Ready> {
     })
 }
 
-/// Remove the copies of other builds that no process holds.
-fn sweep(root: &Path, keep: &str) {
-    let Ok(entries) = std::fs::read_dir(root) else {
+/// Take the shared lock on `path`, waiting no longer than for the exclusive ones.
+fn shared_lock(path: &Path) -> std::io::Result<File> {
+    let file = OpenOptions::new().create(true).append(true).open(path)?;
+    let started = Instant::now();
+    loop {
+        match file.try_lock_shared() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::Error(err)) => return Err(err),
+            Err(TryLockError::WouldBlock) if started.elapsed() < lock_wait() => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(TryLockError::WouldBlock) => return Err(std::io::ErrorKind::WouldBlock.into()),
+        }
+    }
+}
+
+fn write_copy(mut image: &File, folder: &Path, copy: &Path, hash: Hash) -> std::io::Result<()> {
+    crate::scratch::private_folder(folder)?;
+    let there = stamp(copy)
+        .and_then(|_| File::open(copy).ok())
+        .and_then(|file| digest(file, None).ok());
+    if there == Some(hash) {
+        return Ok(());
+    }
+    let new = folder.join(".new");
+    let _ = std::fs::remove_file(&new);
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o700)
+        .open(&new)?;
+    image.seek(SeekFrom::Start(0))?;
+    if digest(image, Some(&mut file))? != hash {
+        return Err(std::io::Error::other("Lumen was changed while running"));
+    }
+    drop(file);
+    std::fs::rename(&new, copy)
+}
+
+fn probe(copy: &Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    let status = loop {
+        match login_env::system_command(copy).arg(PROBE).status() {
+            // A child forked on another thread may hold the file open for writing an instant.
+            Err(err) if err.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 200 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            other => break other?,
+        }
+    };
+    status
+        .success()
+        .then_some(())
+        .ok_or_else(|| std::io::Error::other(format!("it ended with {status}")))
+}
+
+/// Remove the copies of other builds that no process holds, by their lock files in `locks`.
+fn sweep(root: &Path, locks: &Path, keep: &str) {
+    let Ok(entries) = std::fs::read_dir(locks) else {
         return;
     };
     for entry in entries.flatten() {
@@ -245,42 +320,117 @@ fn sweep(root: &Path, keep: &str) {
             continue;
         }
         let free = File::open(entry.path()).is_ok_and(|lock| lock.try_lock().is_ok());
+        let copy = root.join(name);
         // Best effort: what stays is tried again by the next process.
-        if free && std::fs::remove_dir_all(root.join(name)).is_ok() {
+        if free && (std::fs::remove_dir_all(&copy).is_ok() || !copy.exists()) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
 }
 
-/// Keep `why` for the interface, and say it where there is none.
+/// Why there is no verified launcher.
+#[derive(Debug)]
+pub(super) struct Failure {
+    cause: LauncherCause,
+    /// What the remedy is about: the folder of the copies, the lock or the changed copy.
+    path: PathBuf,
+    why: String,
+}
+
+impl Failure {
+    fn folder(path: &Path, why: &dyn std::fmt::Display) -> Self {
+        Self {
+            cause: LauncherCause::Folder,
+            path: path.to_path_buf(),
+            why: why.to_string(),
+        }
+    }
+
+    fn lock(path: &Path, err: &std::io::Error) -> Self {
+        if err.kind() != std::io::ErrorKind::WouldBlock {
+            return Self::folder(path, err);
+        }
+        Self {
+            cause: LauncherCause::Locked,
+            path: path.to_path_buf(),
+            why: format!("{} stayed locked by another process", path.display()),
+        }
+    }
+
+    pub(super) fn problem(&self, refused: bool) -> LauncherProblem {
+        LauncherProblem {
+            cause: self.cause,
+            path: self.path.clone(),
+            why: self.why.clone(),
+            refused,
+        }
+    }
+}
+
+/// Keep `problem` for the interface, and say it where there is none.
 #[expect(clippy::print_stderr, reason = "the command line has no other place")]
-pub(super) fn report(why: &str, refused: bool) {
-    let mut problem = PROBLEM.lock().unwrap_or_else(PoisonError::into_inner);
-    let what = if refused {
+pub(super) fn report(problem: LauncherProblem) {
+    let what = if problem.refused {
         "not started"
     } else {
         "agents keep the terminal"
     };
-    eprintln!("lumen: {what}, no verified launcher: {why}");
-    *problem = Some((why.to_owned(), refused));
+    eprintln!("lumen: {what}, no verified launcher: {}", problem.why);
+    *PROBLEM.lock().unwrap_or_else(PoisonError::into_inner) = Some(problem);
 }
 
-pub(super) fn take_problem() -> Option<(String, bool)> {
+pub(super) fn take_problem() -> Option<LauncherProblem> {
     PROBLEM
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .take()
 }
 
+/// The arguments of the launcher that starts a command inside a sandbox, and the token it says
+/// its failure with. The token goes through a file in `tmpdir` that is gone before the command
+/// runs, so that the command cannot know it: a command line or a variable would still be
+/// readable on the sandbox helper.
+pub(super) fn exec_arguments(tmpdir: &Path) -> std::io::Result<(Vec<OsString>, String)> {
+    let token = format!("{:032x}", rand::random::<u128>());
+    let file = tmpdir.join(format!(".lumen-exec-{:016x}", rand::random::<u64>()));
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&file)?
+        .write_all(token.as_bytes())?;
+    Ok((vec![EXEC.into(), file.into()], token))
+}
+
+#[expect(clippy::print_stderr, reason = "the only way a launcher can say why")]
+fn report_exec(mut args: impl Iterator<Item = OsString>) -> i32 {
+    let (Some(file), Some(program)) = (args.next(), args.next()) else {
+        return 127;
+    };
+    let token = std::fs::read_to_string(&file)
+        .ok()
+        .filter(|_| std::fs::remove_file(&file).is_ok());
+    let Some(token) = token else {
+        return 127;
+    };
+    let err = login_env::system_command(&program).args(args).exec();
+    eprintln!("{FAILED} [{token}] {}: {err}", program.to_string_lossy());
+    127
+}
+
 pub(super) fn arguments() -> [&'static str; 2] {
     [FLAG, TOKEN.as_str()]
 }
 
-pub(super) fn failure(code: Option<i32>, stderr: &str) -> Option<&str> {
+pub(super) fn failure<'a>(
+    code: Option<i32>,
+    stderr: &'a str,
+    token: Option<&str>,
+) -> Option<&'a str> {
     if code != Some(127) {
         return None;
     }
-    let mark = format!("{FAILED} [{}] ", TOKEN.as_str());
+    let mark = format!("{FAILED} [{}] ", token.unwrap_or(TOKEN.as_str()));
     stderr.lines().find_map(|line| line.strip_prefix(&mark))
 }
 
