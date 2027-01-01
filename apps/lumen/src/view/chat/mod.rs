@@ -484,6 +484,7 @@ fn message_items_inner(
                         Owner::ordinal(session.messages.get(..index).unwrap_or_default()),
                     )),
                     focus: active_find,
+                    live: streaming,
                     ..InChat::default()
                 },
                 span,

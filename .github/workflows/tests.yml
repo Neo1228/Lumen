@@ -47,6 +47,9 @@ env:
   # The Ubuntu runners come with a bubblewrap that works. Without this a test that needs the
   # sandbox would be skipped in silence on the day they do not.
   LUMEN_REQUIRE_SANDBOX: ${{ inputs.system == 'linux' && '1' || '0' }}
+  # The Linux jobs install a software GPU (see RUNTIME_PACKAGES): the text contrast test fails
+  # there rather than skip when no adapter opens.
+  LUMEN_REQUIRE_GPU: ${{ inputs.system == 'linux' && '1' || '0' }}
   # What the Linux test binaries need beyond the runner image. Without EGL there is no graphics
   # adapter, and the tests of lumen-render that need one return early and pass.
   RUNTIME_PACKAGES: libpipewire-0.3-0t64 libegl1 libegl-mesa0

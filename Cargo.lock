@@ -2294,8 +2294,8 @@ dependencies = [
 [[package]]
 name = "glyphon"
 version = "0.12.0"
-source = "git+https://github.com/grovesNL/glyphon?rev=8c1c2abdac42b08a4d835022809cd0be13d7fe06#8c1c2abdac42b08a4d835022809cd0be13d7fe06"
 dependencies = [
+ "bytemuck",
  "cosmic-text",
  "etagere",
  "lru",
@@ -3312,6 +3312,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "tree-sitter",
  "tree-sitter-go",
  "tree-sitter-python",
  "tree-sitter-rust",

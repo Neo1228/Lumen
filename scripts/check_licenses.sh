@@ -82,7 +82,7 @@ scripts/install_notices.sh "$stage"
 for notice in assets/fonts/*.txt; do
   [ -s "$stage/fonts/${notice##*/}" ] || fail "install_notices.sh does not ship $notice"
 done
-for notice in LICENSE-APACHE LICENSE-MIT icons/LICENSE brand-icons/LICENSE brand-marks/LICENSE-simple-icons brand-marks/LICENSE-lobehub brand-marks/LICENSE-devicon brand-marks/LICENSE-gitea brand-marks/LICENSE-thesvg brand-marks/LICENSE-svgl brand-marks/LICENSE-octicons brand-marks/LICENSE-file-icons brand-marks/LICENSE-aider brand-marks/README.md; do
+for notice in LICENSE-APACHE LICENSE-MIT icons/LICENSE brand-icons/LICENSE brand-marks/LICENSE-simple-icons brand-marks/LICENSE-lobehub brand-marks/LICENSE-devicon brand-marks/LICENSE-gitea brand-marks/LICENSE-thesvg brand-marks/LICENSE-svgl brand-marks/LICENSE-octicons brand-marks/LICENSE-file-icons brand-marks/LICENSE-aider brand-marks/README.md glyphon/LICENSE-APACHE glyphon/LICENSE-MIT glyphon/LICENSE-ZLIB; do
   [ -s "$stage/$notice" ] || fail "install_notices.sh does not ship $notice"
 done
 for script in scripts/package_*.sh; do

@@ -417,7 +417,7 @@ fn app_spec() -> AppSpec<State> {
                 ),
             )
         })
-        .on_tick(State::tick)
+        .on_tick(view::tick)
         .busy(State::wants_frames)
         .settle(State::settle_for_snapshot)
         .idle_poll(State::idle_poll_interval)
