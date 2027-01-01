@@ -211,8 +211,8 @@ fn main() {
         lumen_core::proc::login_env::begin();
         // Off the main thread: it waits for the login shell's answer.
         std::thread::spawn(lumen_cli::log_trust_override);
-    }
-    if !headless {
+        // The copy agents start through; also removes those of builds nothing runs.
+        lumen_core::proc::prepare_launcher();
         // Those of earlier processes that crashed or were killed.
         lumen_core::scratch::sweep_in_background();
         // Windows installs leave `lumen://` unregistered; packaged desktop launches claim it.

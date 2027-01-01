@@ -8,10 +8,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use lumen_common::isolate::{Ending, Isolated, Limits, Watched, run_limited};
+use lumen_common::isolate::{Ending, Isolated, Limits, WATCH_EVERY, Watched, run_limited};
 
 use crate::wire::{self, Ask, Message, Reply, Task};
-use crate::{Error, fonts, work};
+use crate::{Document, Error, fonts, work};
 
 /// Seconds one decode may take.
 pub const TIME_LIMIT_SECONDS: u32 = 15;
@@ -19,8 +19,7 @@ pub const TIME_LIMIT_SECONDS: u32 = 15;
 pub const MEMORY_LIMIT_MIB: u32 = 1024;
 /// Helpers that run at once, so at most twice [`MEMORY_LIMIT_MIB`] is in use. Others wait.
 const MAX_RUNNING: usize = 2;
-/// What one document may ask the app about fonts: questions, and bytes of faces.
-const MAX_QUESTIONS: usize = 4096;
+/// Bytes of faces that one document may have the app send. A helper asks for each face once.
 const MAX_FONT_BYTES: usize = 512 * 1024 * 1024;
 
 const LIMITS: Limits = Limits {
@@ -28,7 +27,6 @@ const LIMITS: Limits = Limits {
     time: Duration::from_secs(TIME_LIMIT_SECONDS as u64),
 };
 const FLAG: &str = "__lumen-decode";
-const POLL: Duration = Duration::from_millis(5);
 /// How long a helper that is at its end may take to end.
 const SETTLE: Duration = Duration::from_secs(2);
 
@@ -57,7 +55,9 @@ static RUNNING: Mutex<Running> = Mutex::new(Running(0));
 static FREED: Condvar = Condvar::new();
 
 impl Place {
+    /// Helpers that do not go although they were ended keep their places, so this has an end too.
     fn wait(cancel: &Cancel) -> Result<Self, Error> {
+        let give_up = Instant::now() + LIMITS.time;
         let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
             if cancel.is_cancelled() {
@@ -67,8 +67,11 @@ impl Place {
                 running.0 += 1;
                 return Ok(Self);
             }
+            if Instant::now() >= give_up {
+                return Err(Error::Unavailable);
+            }
             running = FREED
-                .wait_timeout(running, POLL)
+                .wait_timeout(running, WATCH_EVERY)
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
@@ -83,19 +86,20 @@ impl Drop for Place {
 }
 
 /// Have a helper do `task`. Returns when it has answered, was ended at the deadline, or
-/// `cancel` was used; the helper is gone by then.
-pub(crate) fn run(task: Task, document: &Arc<[u8]>, cancel: &Cancel) -> Result<Reply, Error> {
-    if document.len() > wire::MAX_INPUT {
+/// `cancel` was used; the helper is ended by then.
+pub(crate) fn run(task: Task, document: &Arc<Document>, cancel: &Cancel) -> Result<Reply, Error> {
+    if document.0.len() > wire::MAX_INPUT {
         return Err(Error::TooLarge);
     }
-    let _place = Place::wait(cancel)?;
+    let place = Place::wait(cancel)?;
     #[cfg(any(test, feature = "test-support"))]
     if program().is_none() {
+        let _place = place;
         return work::perform_here(task, document);
     }
     let program = program().ok_or(Error::Unavailable)?;
     let mut helper =
-        Isolated::start(&program, FLAG, LIMITS).map_err(|_unstarted| Error::Unavailable)?;
+        Isolated::start(&program, FLAG, LIMITS, place).map_err(|_unstarted| Error::Unavailable)?;
     #[cfg(any(test, feature = "test-support"))]
     LAST.store(helper.id(), Ordering::Relaxed);
     let deadline = Instant::now() + LIMITS.time;
@@ -108,14 +112,12 @@ pub(crate) fn run(task: Task, document: &Arc<[u8]>, cancel: &Cancel) -> Result<R
         .name("lumen-document".into())
         .spawn(move || {
             // Nobody listens when the decode was given up.
-            let _ = say.send(converse(input, output, &set_ready, task, &document));
+            let _ = say.send(converse(input, output, &set_ready, task, &document.0));
         })
         .map_err(|_unstarted| Error::Unavailable)?;
     match attend(&mut helper, &said, deadline, cancel) {
-        Some(answer) => {
-            helper.end();
-            answer
-        }
+        // Dropping the helper ends it.
+        Some(answer) => answer,
         // It never got to the document: a library is missing, or the sandbox refused it.
         None if !ready.load(Ordering::Relaxed) => Err(Error::Unavailable),
         None => Err(match helper.end() {
@@ -136,13 +138,13 @@ fn attend(
     cancel: &Cancel,
 ) -> Option<Result<Reply, Error>> {
     loop {
-        match said.recv_timeout(POLL) {
+        match said.recv_timeout(WATCH_EVERY) {
             Ok(Ok(answer)) => return Some(answer),
             // The pipe broke or the helper talks nonsense.
             Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => {
                 let end = Instant::now() + SETTLE;
                 while helper.watch() == Watched::Runs && Instant::now() < end {
-                    std::thread::sleep(POLL);
+                    std::thread::sleep(WATCH_EVERY);
                 }
                 return None;
             }
@@ -179,7 +181,7 @@ fn converse(
     ready.store(true, Ordering::Relaxed);
     wire::put_task(&mut input, task, document)?;
     let mut font_bytes = 0;
-    for _ in 0..MAX_QUESTIONS {
+    loop {
         let ask = match wire::take_message(&mut output)? {
             Message::Done(answer) => return Ok(answer),
             Message::Font(ask) => ask,
@@ -199,7 +201,6 @@ fn converse(
         }
         wire::put_font(&mut input, font)?;
     }
-    Ok(Err(Error::TooLarge))
 }
 
 /// The program to start: this one, from where no agent can write.
@@ -258,7 +259,7 @@ pub fn helper_main() -> Option<i32> {
 fn serve() -> io::Result<()> {
     say(&Message::Ready)?;
     let (task, document) = wire::take_task(&mut io::stdin().lock())?;
-    let answer = work::perform(task, &document.into());
+    let answer = work::perform(task, &Arc::new(Document(document)));
     say(&Message::Done(answer))
 }
 

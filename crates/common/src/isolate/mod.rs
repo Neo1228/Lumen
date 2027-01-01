@@ -6,8 +6,11 @@
 //! bounds what it may use ([`run_limited`]), it is confined where the system offers a sandbox,
 //! and [`Isolated`] ends it at the deadline at the latest.
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod for_tests;
 mod limits;
 
+use std::ffi::OsString;
 use std::io::{self, Read as _};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
@@ -66,29 +69,56 @@ pub enum Ending {
 const EXIT_MEMORY: i32 = 71;
 const EXIT_TIME: i32 = 72;
 const EXIT_FAILED: i32 = 73;
+/// Instead of the signal of an abort; what was written before says which kind.
+const EXIT_ABORT: i32 = 74;
 
 /// A running helper. Dropping it ends it.
-#[derive(Debug)]
+///
+/// Ending never waits: a process that is stuck in the kernel outlives its kill, and the thread
+/// that asked for the work has to go on. Another thread collects it.
 pub struct Isolated {
-    child: Child,
+    /// `None` once it was handed over to be collected.
+    child: Option<Child>,
     status: Option<ExitStatus>,
+    /// Dropped when the process is gone.
+    held: Option<Box<dyn Send>>,
     #[cfg(windows)]
     memory: u64,
     #[cfg(windows)]
     over_memory: bool,
     #[cfg(windows)]
-    _job: crate::proc::Containment,
+    job: Option<crate::proc::Containment>,
+}
+
+impl std::fmt::Debug for Isolated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Isolated")
+            .field("id", &self.id())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Isolated {
-    /// Start `program` with `flag` and the limits as arguments.
+    /// Start `program` with `flag` and the limits as arguments. `held` is dropped when the
+    /// process is gone.
     ///
     /// # Errors
     /// It cannot be started, or cannot be held to the limits.
-    pub fn start(program: &Path, flag: &str, limits: Limits) -> io::Result<Self> {
+    pub fn start(
+        program: &Path,
+        flag: &str,
+        limits: Limits,
+        held: impl Send + 'static,
+    ) -> io::Result<Self> {
         let [memory, time] = limits.arguments();
-        let args = [flag.into(), memory.into(), time.into()];
-        let mut command = match crate::sandbox::confine_worker(program, &args) {
+        #[allow(unused_mut, reason = "tests add to them")]
+        let mut args: Vec<OsString> = vec![flag.into(), memory.into(), time.into()];
+        #[cfg(any(test, feature = "test-support"))]
+        args.extend(for_tests::arguments());
+        let confined = crate::sandbox::confine_worker(program, &args);
+        #[cfg(any(test, feature = "test-support"))]
+        let confined = confined.filter(|_| !for_tests::is_off(for_tests::Layer::Sandbox));
+        let mut command = match confined {
             Some(confined) => {
                 let mut command = crate::proc::command(confined.program);
                 command.args(confined.args);
@@ -107,98 +137,125 @@ impl Isolated {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped()),
         )?;
-        Self::hold(child, limits)
-    }
-
-    #[cfg(not(windows))]
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "the job can be refused on Windows"
-    )]
-    fn hold(child: Child, _: Limits) -> io::Result<Self> {
-        Ok(Self {
-            child,
+        #[allow(unused_mut, reason = "the job is added on Windows")]
+        let mut helper = Self {
+            child: Some(child),
             status: None,
-        })
-    }
-
-    #[cfg(windows)]
-    fn hold(mut child: Child, limits: Limits) -> io::Result<Self> {
-        let Some(job) = crate::proc::contain_within(&child, limits.memory) else {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(io::Error::other("the system refused a job for the helper"));
-        };
-        Ok(Self {
-            child,
-            status: None,
+            held: Some(Box::new(held)),
+            #[cfg(windows)]
             memory: limits.memory,
+            #[cfg(windows)]
             over_memory: false,
-            _job: job,
-        })
+            #[cfg(windows)]
+            job: None,
+        };
+        #[cfg(windows)]
+        {
+            helper.job = helper
+                .child
+                .as_ref()
+                .and_then(|child| crate::proc::contain_within(child, limits.memory));
+            if helper.job.is_none() {
+                return Err(io::Error::other("the system refused a job for the helper"));
+            }
+        }
+        Ok(helper)
     }
 
     #[must_use]
     pub fn id(&self) -> u32 {
-        self.child.id()
+        self.child.as_ref().map_or(0, Child::id)
     }
 
     /// The helper's input and output; once.
     pub fn take_pipes(&mut self) -> Option<(ChildStdin, ChildStdout)> {
-        Some((self.child.stdin.take()?, self.child.stdout.take()?))
+        let child = self.child.as_mut()?;
+        Some((child.stdin.take()?, child.stdout.take()?))
     }
 
-    /// Look at it. Call this every few milliseconds: on Windows it is what holds the helper to
+    /// Look at it. Call this every [`WATCH_EVERY`]: on Windows it is what holds the helper to
     /// its memory.
     pub fn watch(&mut self) -> Watched {
-        if self.status.is_none() {
-            self.status = self.child.try_wait().ok().flatten();
+        if self.has_ended() {
+            return Watched::Ended;
         }
         #[cfg(windows)]
-        if self.status.is_none() && limits::committed(&self.child) > self.memory {
+        if let Some(child) = &self.child
+            && is_over(limits::committed(child), self.memory)
+        {
+            // What has ended since has no memory to ask for.
+            if self.has_ended() {
+                return Watched::Ended;
+            }
             self.over_memory = true;
             return Watched::OverMemory;
         }
-        if self.status.is_none() {
-            Watched::Runs
-        } else {
-            Watched::Ended
+        Watched::Runs
+    }
+
+    fn has_ended(&mut self) -> bool {
+        if self.status.is_none()
+            && let Some(child) = &mut self.child
+        {
+            self.status = child.try_wait().ok().flatten();
         }
+        self.status.is_some()
     }
 
     /// End it, when it has not ended yet, and say how it did.
-    pub fn end(&mut self) -> Ending {
-        let by_itself = self.status.is_some() || matches!(self.child.try_wait(), Ok(Some(_)));
-        if !by_itself {
-            let _ = self.child.kill();
-        }
-        let status = self.child.wait().ok();
-        self.status = status;
+    #[must_use]
+    pub fn end(mut self) -> Ending {
+        let by_itself = self.has_ended();
         #[cfg(windows)]
         if self.over_memory {
             return Ending::Memory;
         }
-        match status {
-            Some(status) if by_itself => {
-                let mut said = Vec::new();
-                if let Some(stderr) = self.child.stderr.take() {
-                    let _ = stderr.take(4096).read_to_end(&mut said);
-                }
-                ending(status, &String::from_utf8_lossy(&said))
-            }
-            _ => Ending::Done,
+        let (Some(status), Some(child), true) = (self.status, &mut self.child, by_itself) else {
+            return Ending::Done;
+        };
+        let mut said = Vec::new();
+        if let Some(stderr) = child.stderr.take() {
+            let _ = stderr.take(4096).read_to_end(&mut said);
         }
+        ending(status, &String::from_utf8_lossy(&said))
     }
 }
 
 impl Drop for Isolated {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        let _ = child.kill();
+        let held = self.held.take();
+        #[cfg(windows)]
+        let job = self.job.take();
+        let _ = std::thread::Builder::new()
+            .name("lumen-helper-end".into())
+            .spawn(move || {
+                #[cfg(any(test, feature = "test-support"))]
+                for_tests::linger();
+                let _ = child.wait();
+                #[cfg(windows)]
+                drop(job);
+                drop(held);
+            });
     }
 }
 
+/// How often a helper is looked at.
+pub const WATCH_EVERY: Duration = Duration::from_millis(if cfg!(windows) { 1 } else { 5 });
+
+/// Whether a process that uses `used` bytes is over `limit`. One that cannot be asked is.
+#[cfg(any(windows, test))]
+fn is_over(used: Option<u64>, limit: u64) -> bool {
+    used.is_none_or(|used| used > limit)
+}
+
 /// Nothing of the user's environment reaches the helper, only where its libraries are.
+///
+/// macOS keeps freed blocks resident in a cache, where they would count against the limit of a
+/// page with many pictures; the setting turns that off, as it does for Lumen itself.
 fn bare_environment(command: &mut Command) {
     command.env_clear();
     let kept: &[&str] = if cfg!(windows) {
@@ -212,6 +269,9 @@ fn bare_environment(command: &mut Command) {
         if let Some(value) = crate::proc::login_env::var_os(name) {
             command.env(name, value);
         }
+    }
+    if cfg!(target_os = "macos") {
+        command.env("MallocLargeCache", "0");
     }
     #[cfg(windows)]
     {
@@ -277,6 +337,36 @@ mod tests {
         assert_eq!(Limits::from_arguments(std::iter::empty()), None);
     }
 
+    #[test]
+    fn a_helper_that_cannot_be_asked_is_over_its_memory() {
+        assert!(is_over(None, 10) && is_over(Some(11), 10));
+        assert!(!is_over(Some(10), 10));
+    }
+
+    #[test]
+    fn the_helper_gets_nothing_of_the_environment_but_what_it_needs() {
+        let mut command = crate::proc::command("x");
+        command.env("SECRET", "1");
+        bare_environment(&mut command);
+        let given: Vec<_> = command
+            .get_envs()
+            .filter(|(_, value)| value.is_some())
+            .collect();
+        let given: Vec<_> = given
+            .iter()
+            .map(|(name, _)| name.to_string_lossy())
+            .collect();
+        let allowed = ["MallocLargeCache", LIBRARIES, "SystemRoot"];
+        assert!(
+            given.iter().all(|name| allowed.contains(&name.as_ref())),
+            "{given:?}"
+        );
+        assert_eq!(
+            given.contains(&"MallocLargeCache".into()),
+            cfg!(target_os = "macos")
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn an_end_is_named_after_its_limit() {
@@ -288,6 +378,13 @@ mod tests {
             (code(0), "", Ending::Done),
             (code(EXIT_MEMORY), "", Ending::Memory),
             (code(EXIT_TIME), "", Ending::Time),
+            (
+                code(EXIT_ABORT),
+                "memory allocation of 9 bytes",
+                Ending::Memory,
+            ),
+            (code(EXIT_ABORT), abort, Ending::Stack),
+            (code(EXIT_ABORT), "", Ending::Failed),
             (
                 signal(6),
                 "memory allocation of 9 bytes failed",

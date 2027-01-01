@@ -131,11 +131,9 @@ fn a_document_that_ended_the_last_run_waits_to_be_opened() {
     let (mut state, dir) = fresh_state("pdf-held");
     fs::write(dir.join("workspace").join("doc.pdf"), make_pdf(1)).expect("pdf");
     // The run that ended: its mark is on disk and nothing holds it.
-    let full = state.cwd().join("doc.pdf");
-    let name = lumen_common::hash::sha256_hex(full.to_string_lossy().as_bytes());
-    let marks = state.data_dir().join("opening");
-    fs::create_dir_all(&marks).expect("marks");
-    fs::write(marks.join(&name), "").expect("mark");
+    let mark = mark_of(&state, "doc.pdf");
+    fs::create_dir_all(state.data_dir().join("opening")).expect("marks");
+    fs::write(&mark, "").expect("mark");
 
     state.reopen_file("doc.pdf");
     wait_for(&mut state, |s| s.viewer_pdf().is_some());
@@ -145,11 +143,55 @@ fn a_document_that_ended_the_last_run_waits_to_be_opened() {
     wait_for(&mut state, |s| {
         s.viewer_pdf().is_some_and(|p| p.pages == Some(1))
     });
-    assert!(!marks.join(&name).exists(), "opening it went well");
+    wait_for(&mut state, |s| !s.viewer_ext_pending());
+    assert!(!mark.exists(), "opening it went well");
 
     // Without a mark a start opens the file as ever.
     state.reopen_file("doc.pdf");
     assert!(!state.document_is_held("doc.pdf"));
+}
+
+/// Where the mark of a document lies while it is being opened.
+fn mark_of(state: &State, document: &str) -> PathBuf {
+    let full = state.cwd().join(document);
+    let name = lumen_common::hash::sha256_hex(full.to_string_lossy().as_bytes());
+    state.data_dir().join("opening").join(name)
+}
+
+#[test]
+fn a_document_is_marked_from_its_decode_until_a_frame_has_shown_it() {
+    let (mut state, dir) = fresh_state("pdf-mark");
+    fs::write(dir.join("workspace").join("doc.pdf"), make_pdf(1)).expect("pdf");
+    let mark = mark_of(&state, "doc.pdf");
+    state.open_file("doc.pdf");
+    wait_for(&mut state, |s| s.code.tools.ext.job.is_some());
+    assert!(mark.exists(), "the document is being read");
+    wait_for(&mut state, |s| !s.viewer_ext_pending());
+    assert!(!mark.exists(), "reading it went well");
+
+    assert!(state.pdf_page(1, 144).is_none(), "asked for");
+    wait_for(&mut state, |s| {
+        s.code.tools.ext.pdf.has_page("doc.pdf", 1, 144)
+    });
+    for _ in 0..3 {
+        state.poll_viewer_ext();
+        assert!(mark.exists(), "the page has arrived and is not painted");
+    }
+    // The frame that paints it, and the tick after that frame.
+    assert!(state.pdf_page(1, 144).is_some());
+    assert!(mark.exists());
+    state.poll_viewer_ext();
+    assert!(!mark.exists());
+
+    // A quit in the middle is no crash.
+    state.pdf_zoom_actual();
+    state.pdf_zoom_in();
+    let dpi = state.pdf_dpi();
+    assert!(state.pdf_page(1, dpi).is_none());
+    wait_for(&mut state, |s| s.code.tools.ext.job.is_some());
+    assert!(mark.exists());
+    state.end_documents();
+    assert!(!mark.exists());
 }
 
 #[test]

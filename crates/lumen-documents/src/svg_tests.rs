@@ -124,7 +124,7 @@ fn what_is_known_to_be_too_large_is_refused_before_it_is_drawn() {
     assert_eq!(opened(deep, BLACK).map(|_| ()), Err(Error::TooLarge));
     let truncated = format!("{open}<rect width=");
     assert_eq!(opened(truncated, BLACK).map(|_| ()), Err(Error::Broken));
-    let spaces = " ".repeat(MAX_BYTES + 1);
+    let spaces = " ".repeat(MAX_SVG_BYTES + 1);
     assert_eq!(opened(spaces, BLACK).map(|_| ()), Err(Error::TooLarge));
     let square = r##"<rect width="10" height="10" fill="url(#p)"/>"##;
     let pattern = |size: &str, attributes: &str| {

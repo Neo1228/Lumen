@@ -1,29 +1,29 @@
 //! SVG documents through `usvg` and `resvg`.
 //!
 //! Only what is inside the document is drawn: a reference to a file or an address resolves to
-//! nothing. Embedded pictures count against a pixel budget before they are decoded.
+//! nothing. An embedded picture that no helper could hold is refused before it is
+//! decoded; the limits of the helper decide about the rest.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use usvg::{ImageHrefResolver, Options, Resolvers, Tree};
 
 use crate::fonts::{LumenFonts, SANS};
 use crate::wire::{Reply, Task};
-use crate::{Bitmap, Cancel, Error, MAX_SIDE, chain, helper, tiles};
+use crate::{Bitmap, Cancel, Document, Error, MAX_SIDE, MEMORY_LIMIT_MIB, chain, helper, tiles};
 
 /// Largest document that is parsed.
-const MAX_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_SVG_BYTES: usize = 64 * 1024 * 1024;
 /// Deepest element nesting; the XML parser recurses once for each level.
 const MAX_NESTING: usize = 256;
-/// Pixels of one embedded picture, and of all of them together.
-const MAX_IMAGE_PIXELS: u64 = 16_000_000;
-const MAX_ALL_IMAGE_PIXELS: u64 = 48_000_000;
+/// Pixels of one embedded picture that no helper could hold: each takes four bytes.
+const MAX_IMAGE_PIXELS: u64 = MEMORY_LIMIT_MIB as u64 * 1024 * 1024 / 4;
 
 /// An SVG document that a helper could read; cheap to clone.
 #[derive(Clone)]
 pub struct SvgDocument {
-    data: Arc<[u8]>,
+    data: Arc<Document>,
     foreground: [u8; 3],
     size: (u32, u32),
 }
@@ -47,7 +47,7 @@ pub fn load_svg(
     side: u32,
     cancel: &Cancel,
 ) -> Result<(SvgDocument, Bitmap), Error> {
-    let data: Arc<[u8]> = data.into();
+    let data = Arc::new(Document(data));
     let reply = helper::run(Task::SvgOpen { foreground, side }, &data, cancel)?;
     let [width, height, _] = reply.numbers;
     let document = SvgDocument {
@@ -108,12 +108,11 @@ pub(crate) fn draw(
 }
 
 fn parse(data: &[u8], foreground: [u8; 3]) -> Result<Tree, Error> {
-    if data.len() > MAX_BYTES || nesting(data) > MAX_NESTING {
+    if data.len() > MAX_SVG_BYTES || nesting(data) > MAX_NESTING {
         return Err(Error::TooLarge);
     }
     let text = std::str::from_utf8(data).map_err(|_| Error::Broken)?;
     let sets_color = look_over(text)?;
-    let pictures = AtomicU64::new(0);
     let over_budget = Arc::new(AtomicBool::new(false));
     let over = Arc::clone(&over_budget);
     let inner = ImageHrefResolver::default_data_resolver();
@@ -127,10 +126,7 @@ fn parse(data: &[u8], foreground: [u8; 3]) -> Result<Tree, Error> {
                 match imagesize::blob_size(&data) {
                     Ok(size) => {
                         let pixels = (size.width as u64).saturating_mul(size.height as u64);
-                        let total = pictures
-                            .fetch_add(pixels.min(MAX_ALL_IMAGE_PIXELS), Ordering::SeqCst)
-                            .saturating_add(pixels);
-                        if pixels > MAX_IMAGE_PIXELS || total > MAX_ALL_IMAGE_PIXELS {
+                        if pixels > MAX_IMAGE_PIXELS {
                             over.store(true, Ordering::SeqCst);
                             return None;
                         }

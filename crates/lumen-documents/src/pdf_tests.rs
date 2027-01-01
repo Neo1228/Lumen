@@ -2,8 +2,11 @@ use super::*;
 
 #[path = "../tests/files/mod.rs"]
 mod files;
+#[path = "../tests/page/mod.rs"]
+mod one_page;
 
-use files::{deflate, file, page, stream};
+use files::{file, stream};
+use one_page::page;
 
 fn opened(data: Vec<u8>) -> Result<PdfDocument, Error> {
     load_pdf(data, &Cancel::default())
@@ -128,60 +131,9 @@ fn deep_nesting_does_not_overflow() {
 }
 
 #[test]
-fn a_compression_bomb_and_an_oversized_picture_are_refused_before_they_unpack() {
-    let zeros = vec![0_u8; 200 * 1024 * 1024];
-    let once = deflate(&zeros);
-    let twice = deflate(&once);
-    for (filter, body) in [
-        ("/Filter /FlateDecode", once),
-        ("/Filter [/FlateDecode /FlateDecode]", twice),
-    ] {
-        let mut data = page("0 0 200 100", b"");
-        data.extend(b"9 0 obj\n");
-        data.extend(stream(filter, &body));
-        data.extend(b"\nendobj\n");
-        assert_eq!(opened(data).map(|_| ()), Err(Error::TooLarge), "{filter}");
-    }
-    let mut data = page("0 0 200 100", b"");
-    data.extend(b"9 0 obj\n");
-    data.extend(stream(
-        "/Type /XObject /Subtype /Image /Width 100000 /Height 100000",
-        b"x",
-    ));
-    data.extend(b"\nendobj\n");
-    assert_eq!(opened(data).map(|_| ()), Err(Error::TooLarge));
+fn a_file_over_the_size_limit_is_refused() {
     assert_eq!(
         opened(vec![0; MAX_PDF_BYTES + 1]).map(|_| ()),
         Err(Error::TooLarge)
     );
-}
-
-#[test]
-fn the_size_of_a_picture_is_found_under_each_of_its_names() {
-    let refused = |dictionary: &str| {
-        let mut data = b"%PDF-1.7\n7 0 obj\n40000000\nendobj\n9 0 obj\n".to_vec();
-        data.extend(stream(dictionary, b"x"));
-        budget::check(&data) == Err(Error::TooLarge)
-    };
-    assert!(refused("/Width 100000 /Height 100000"));
-    assert!(refused("/W 100000 /H 100000"));
-    assert!(refused("/Width 9 /W 100000 /Height 9 /H 100000"));
-    assert!(refused("/Width 7 0 R /Height 7 0 R"));
-    assert!(refused(
-        "/Width 1 /Height 40000000 /Filter /CCITTFaxDecode \
-         /DecodeParms << /K -1 /Columns 2000000000 >>"
-    ));
-    assert!(refused(
-        "/Width 1 /DecodeParms << /Columns 100000 /Rows 100000 >>"
-    ));
-    assert!(!refused("/Width 4000 /Height 3000"));
-    assert!(!refused("/Width 7 /Height 7 /Columns 7"));
-    assert!(!refused("/W [1 2 1] /Columns 4000000000"));
-}
-
-#[test]
-fn the_look_over_ends_at_a_number_of_streams() {
-    let mut data = b"stream\nendstream\n".repeat(MAX_PDF_BYTES / 17);
-    data.extend(stream("/Width 100000 /Height 100000", b"x"));
-    assert_eq!(budget::check(&data), Ok(()), "the last one is not reached");
 }

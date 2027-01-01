@@ -15,7 +15,6 @@ categories = ["rendering", "graphics"]
 workspace = true
 
 [dependencies]
-flate2.workspace = true
 fontdb.workspace = true
 hayro.workspace = true
 imagesize.workspace = true
@@ -28,9 +27,10 @@ usvg.workspace = true
 [features]
 # The decode without a helper process, and ways to make one fail, for tests. Additive; never
 # enable in release builds.
-test-support = []
+test-support = ["lumen-common/test-support"]
 
 [dev-dependencies]
+flate2.workspace = true
 # Its own hooks, for the tests in `tests/`.
 lumen-documents = { path = ".", features = ["test-support"] }
 lumen-common = { workspace = true, features = ["test-support"] }

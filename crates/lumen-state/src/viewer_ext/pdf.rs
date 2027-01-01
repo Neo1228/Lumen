@@ -315,6 +315,7 @@ impl State {
         if ui.key == key
             && let Some(drawn) = ui.pages.get(&(page, dpi))
         {
+            self.code.tools.ext.note_taken();
             return Some(Arc::clone(drawn));
         }
         if ui.document().is_some() && !ui.failed.contains_key(&(page, dpi)) {

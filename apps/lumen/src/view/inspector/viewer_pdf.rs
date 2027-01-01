@@ -245,7 +245,13 @@ fn pdf_canvas(
         shown.and_then(|drawn| document_image(&drawn.bitmap).map(|image| (image, drawn.dpi)));
     let Some((image, used)) = image else {
         let message = match pdf.page_error {
-            Some(error) => document_error_text(error),
+            Some(error) => tr_args(
+                "viewer.document.page",
+                &[
+                    ("page", Arg::Usize(page)),
+                    ("reason", Arg::Str(&document_error_text(error))),
+                ],
+            ),
             None if pdf.pages.is_none() => tr("inspector.pdf.reading"),
             None => tr_args("inspector.pdf.rendering", &[("page", Arg::Usize(page))]),
         };

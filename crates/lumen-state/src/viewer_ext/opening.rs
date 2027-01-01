@@ -28,6 +28,10 @@ impl Mark {
         lock.try_lock().ok()?;
         Some(Self { path, _lock: lock })
     }
+
+    pub(super) fn is_for(&self, data_dir: &Path, document: &Path) -> bool {
+        self.path == mark_of(data_dir, document)
+    }
 }
 
 impl Drop for Mark {

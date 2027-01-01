@@ -91,6 +91,47 @@ fn the_copies_of_plugins_are_closed_also_where_the_data_folder_cannot_be() {
     assert!(policy.hidden.contains(&copies), "{:?}", policy.hidden);
 }
 
+/// Lumen starts what is in the launcher's folder outside any sandbox.
+#[test]
+fn no_writable_folder_holds_the_launcher() {
+    let fx = fixture();
+    let cache = fx.home.join(".cache");
+    let launcher = crate::scratch::launcher_root(&fx.home);
+    std::fs::create_dir_all(&launcher).expect("launcher");
+    for workspace in [&cache, &launcher] {
+        let refused = Policy::new(workspace, &fx.home, &fx.data, &[], false);
+        assert!(refused.is_err(), "{}", workspace.display());
+    }
+    let shared = Policy::new(&fx.workspace, &fx.home, &fx.data, &[cache], false);
+    assert!(shared.is_err(), "a shared folder");
+    assert_eq!(fx.policy(false).locked, [launcher]);
+}
+
+/// A temporary folder, and a link, through which the launcher could be reached.
+#[cfg(unix)]
+#[test]
+fn no_temporary_folder_or_link_opens_the_launcher() {
+    let fx = fixture();
+    let elsewhere = fx.root.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).expect("mkdir");
+    std::os::unix::fs::symlink(&elsewhere, fx.home.join(".cache")).expect("link");
+    let linked = Policy::new(&elsewhere, &fx.home, &fx.data, &[], false);
+    assert!(linked.is_err(), "through a link");
+    // `/tmp` is always a temporary root: a `.cache` that links into it closes all of it. The
+    // home folder of this fixture is not below it.
+    let dir = crate::testutil::short_temp_dir();
+    let home = fx.root.join("other-home");
+    std::fs::create_dir_all(&home).expect("mkdir");
+    std::os::unix::fs::symlink(&*dir, home.join(".cache")).expect("link");
+    let reached = crate::paths::canonicalize(&dir).expect("folder");
+    let policy = Policy::new(&fx.workspace, &home, &fx.data, &[], false).expect("policy");
+    assert!(
+        !policy.writable.iter().any(|root| reached.starts_with(root)),
+        "{:?}",
+        policy.writable
+    );
+}
+
 #[test]
 fn a_forged_git_file_opens_nothing() {
     let fx = fixture();
@@ -237,6 +278,33 @@ mod enforced {
                 assert_eq!(now, "strict", "{script}: {text}");
             }
         }
+    }
+
+    /// Also where something else would grant it, the launcher's folder is only read and run.
+    #[test]
+    fn no_command_writes_the_launcher() {
+        if !available() {
+            return;
+        }
+        let fx = fixture();
+        let launcher = crate::scratch::launcher_root(&fx.home);
+        std::fs::create_dir_all(&launcher).expect("launcher");
+        let copy = launcher.join("copy");
+        crate::testutil::write_script(&copy, "#!/bin/sh\necho ran\n");
+        let mut policy = fx.policy(false);
+        policy.writable.push(fx.home.clone());
+        let path = copy.display();
+        for script in [
+            format!("echo '#!/bin/sh' > '{path}'"),
+            format!("rm -f '{path}'"),
+            format!("mv '{}' '{}/gone'", launcher.display(), fx.home.display()),
+        ] {
+            let (_, text) = run(&policy, &script);
+            let now = std::fs::read_to_string(&copy).expect("still there");
+            assert!(now.contains("echo ran"), "{script}: {text}");
+        }
+        let (ran, text) = run(&policy, &format!("'{path}'"));
+        assert!(ran && text.contains("ran"), "{text}");
     }
 
     /// The allowlist end to end, against servers on this machine only.

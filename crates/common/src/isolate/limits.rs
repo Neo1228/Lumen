@@ -6,17 +6,21 @@
 //!   processes.
 //! * macOS: the same. The kernel holds a process to its address space for large allocations,
 //!   counted from what is mapped already, but not for small ones: the allocator reserves the
-//!   room for those when the program starts. The loop below watches the resident size for them.
-//! * Windows: a job (see [`super::Isolated`]), whose memory the starting process watches.
+//!   room for those when the program starts. The loop below watches the resident size for them, which
+//!   leaves out what the system has compressed: there is no safe wrapper for the footprint.
+//! * Windows: a job (see [`super::Isolated`]) limits physical memory, and the starting process
+//!   watches what is committed. Files, network and processes are not restricted: the safe wrapper
+//!   for jobs has neither a limit on committed memory nor one on processes.
 
 use std::sync::mpsc::{RecvTimeoutError, sync_channel};
 use std::time::{Duration, Instant};
 
-use super::{EXIT_FAILED, EXIT_MEMORY, EXIT_TIME, Limits};
+#[cfg(unix)]
+use super::EXIT_ABORT;
+use super::{EXIT_FAILED, EXIT_MEMORY, EXIT_TIME, Limits, WATCH_EVERY};
 
 /// Parsers recurse for nested input; the pages are only reserved, not used.
 const STACK_BYTES: usize = 64 * 1024 * 1024;
-const WATCH_EVERY: Duration = Duration::from_millis(5);
 /// The starting process ends the helper at the limit. This is for when that one is gone.
 const TIME_GRACE: Duration = Duration::from_secs(2);
 
@@ -69,12 +73,28 @@ fn apply(limits: Limits) -> std::io::Result<()> {
             },
         )
     };
+    // An allocation that fails and a stack that runs out both abort. As a signal that would leave
+    // a crash report of the system for each such document; as an exit it does not. What the
+    // runtime wrote before still says which it was.
+    signal_hook::flag::register_conditional_shutdown(
+        signal_hook::consts::SIGABRT,
+        EXIT_ABORT,
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+    )?;
     set(Resource::Core, 0)?;
     set(Resource::Fsize, 0)?;
     set(Resource::Cpu, (limits.time + TIME_GRACE).as_secs().max(1))?;
     set(Resource::As, mapped()?.saturating_add(limits.memory))?;
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    rustix::thread::set_no_new_privs(true)?;
+    {
+        rustix::thread::set_no_new_privs(true)?;
+        // A core limit of 0 does not stop a handler that the system pipes dumps to.
+        rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
+    }
+    #[cfg(any(test, feature = "test-support"))]
+    if super::for_tests::without_limits() {
+        return Ok(());
+    }
     // The pipes stay open; nothing else can be opened, neither a file nor a socket.
     set(Resource::Nofile, 0)?;
     set(Resource::Nproc, 0)?;
@@ -145,10 +165,12 @@ fn resident() -> u64 {
     0
 }
 
-/// Bytes `child` has asked for, in memory or in the page file.
+/// Bytes `child` has asked for, in memory or in the page file; `None` when the system does not
+/// say.
 #[cfg(windows)]
-pub(super) fn committed(child: &std::process::Child) -> u64 {
+pub(super) fn committed(child: &std::process::Child) -> Option<u64> {
     use std::os::windows::io::AsRawHandle as _;
     win32job::utils::get_process_memory_info(child.as_raw_handle() as isize)
-        .map_or(0, |used| used.private_usage as u64)
+        .ok()
+        .map(|used| used.private_usage as u64)
 }

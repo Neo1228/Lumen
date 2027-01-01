@@ -70,20 +70,20 @@ Which code decides each call, and the planned consolidation: [tool-call policy](
 
 An SVG file or a PDF is untrusted, and a few hundred bytes can make its decoder ask for any amount of memory, recurse until the stack ends or never finish. None of that can be caught inside a process. `lumen_documents` therefore decodes nothing in the app: each decode starts Lumen again as a helper (`lumen_common::isolate`), hands it the bytes over a pipe and takes pixels or an error back.
 
-- One helper does one decode and is gone when it has answered, failed or been given up. Two run at once; others wait. The app checks every length the helper sends.
+- One helper does one decode and is ended when it has answered, failed or been given up. Another thread collects it, so one that is stuck in the kernel holds up nothing but its place. Two run at once; others wait for a place, for 15 seconds at most. The app checks every length the helper sends.
 - Limits: 1024 MiB on top of the program, 15 seconds, a 64 MiB stack. The viewer names the one that was reached.
 
 | | Memory | Time | Files, network, processes |
 | --- | --- | --- | --- |
 | Linux | Address space, by the kernel | Processor time by the kernel, wall clock by the app | The helper lowers its limits on open files and processes to 0, so the kernel refuses new ones. `bwrap` with an empty file tree and no network in addition, where it works |
-| macOS | Address space, by the kernel, for large allocations. The allocator reserves room for small ones at the start, so the helper watches its resident size for those | As on Linux | As on Linux, with a `deny default` Seatbelt profile |
-| Windows | Physical memory by a job object; what it commits is watched by the app, because the safe wrapper has no limit for it | Wall clock by the app | Not restricted: there is no safe wrapper for a restricted token or an AppContainer |
+| macOS | Address space, by the kernel, for large allocations. The allocator reserves room for small ones at the start, so the helper watches its resident size for those. That leaves out what the system has compressed: no safe wrapper reads the footprint | As on Linux | As on Linux, with a `deny default` Seatbelt profile |
+| Windows | Physical memory by a job object. What it commits is watched by the app every millisecond, and a helper that cannot be asked counts as over: the safe wrapper (`win32job` 2.1) has no limit for committed memory, nor one for the number of processes. Between two looks a helper can commit more than its limit | Wall clock by the app | Not restricted: there is no safe wrapper for a restricted token or an AppContainer |
 
 - The helper asks the app for fonts over the same pipe, by family name. It opens no file.
 - It starts from the private copy of Lumen that agents are also launched through, which no confined command can write. Without a copy nothing is decoded.
-- What a library prints or panics with can quote the document. The helper prints nothing of it, and the app keeps nothing of its error output, so no crash record is written for it. The system can write a report of its own, without the content of the document; on macOS Lumen tells it from a crash of the app by the process id.
-- While a document is being opened a mark lies in `opening` of the data folder. When it is still there at the next start, the viewer says so and waits for the person.
-- The checks before a decode (`budget`, `chain`, `tiles`) only give common oversized files an early message. They are not relied on.
+- What a library prints or panics with can quote the document. The helper prints nothing of it, and the app keeps nothing of its error output, so no crash record is written for it. An abort, which is how a failed allocation and a full stack end, leaves as an ordinary exit on macOS and Linux, so the system writes no crash report. Another fatal signal can still leave one, and so can any crash on Windows. Such a report holds registers and stacks, and on Windows possibly parts of memory, so a piece of the document in it cannot be ruled out. On Linux the helper cannot be dumped. Lumen tells a report about a helper from one about itself by the process id on macOS and Windows.
+- While a document is being opened a mark lies in `opening` of the data folder. It goes when a frame with the picture has been shown. When it is still there at the next start, the viewer says so and waits for the person.
+- No limit is on a PDF as a whole but its file size (256 MB): each page is drawn or fails alone. An SVG is refused beforehand only for what no helper could hold or follow: one picture or pattern tile of more than 268 million pixels, 256 levels of nesting, a chain of 64 references, or 64 MB of text.
 - Limits: each window counts its own helpers. Ordinary pictures (PNG, JPEG, GIF, WebP) are still decoded in the app.
 
 ## Secrets typed for a command

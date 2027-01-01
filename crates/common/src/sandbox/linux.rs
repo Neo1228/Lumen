@@ -157,6 +157,9 @@ pub fn bwrap_args(policy: &Policy, is_dir: impl Fn(&Path) -> bool) -> Vec<OsStri
             add("--ro-bind-try", &[dir, dir]);
         }
     }
+    for path in &policy.locked {
+        add("--ro-bind-try", &[path, path]);
+    }
     for path in &policy.hidden {
         if !path.exists() || super::resolved(path) != *path {
             continue;

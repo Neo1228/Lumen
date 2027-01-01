@@ -294,6 +294,7 @@ fn spawn_stderr(
 impl Wire {
     /// Start `cmd` with piped stdio in its own process group.
     pub(crate) fn spawn(mut cmd: Command) -> Result<Self, ProviderError> {
+        crate::process::require_confinement()?;
         // The worktree's port block and project variables.
         lumen_common::proc::apply_cwd_env(&mut cmd);
         lumen_common::proc::withhold_lumen_secrets(&mut cmd);

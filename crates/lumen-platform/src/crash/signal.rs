@@ -223,8 +223,8 @@ fn save_dump(data_dir: &Path, source: &Path) -> Option<PathBuf> {
     Some(target)
 }
 
-/// OS crash report of the process `pid` written after `since` (unix seconds), if any. Only
-/// macOS names the process in it.
+/// OS crash report of the process `pid` written after `since` (unix seconds), if any. A core
+/// file on Linux does not say whose it is.
 fn find_os_crash_log(since: u64, pid: u32) -> Option<OsCrash> {
     #[cfg(target_os = "macos")]
     {
@@ -234,7 +234,7 @@ fn find_os_crash_log(since: u64, pid: u32) -> Option<OsCrash> {
     }
     #[cfg(windows)]
     {
-        if let Some(found) = windows::find(since) {
+        if let Some(found) = windows::find(since, pid) {
             return Some(found);
         }
     }
@@ -440,11 +440,22 @@ mod linux {
     }
 }
 
+/// The process a `Report.wer` is about: the first part of its session id, in hexadecimal. Lumen's
+/// helpers are the same program and can crash on a hostile document.
+#[cfg(any(windows, test))]
+fn wer_pid(path: &Path) -> Option<u32> {
+    let (text, _) = lumen_common::text_encoding::decode(&std::fs::read(path).ok()?).ok()?;
+    let id = text
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("AppSessionGuid="))?;
+    u32::from_str_radix(id.split('-').next()?, 16).ok()
+}
+
 #[cfg(windows)]
 mod windows {
     use super::*;
 
-    pub(super) fn find(since: u64) -> Option<OsCrash> {
+    pub(super) fn find(since: u64, pid: u32) -> Option<OsCrash> {
         let local = lumen_common::proc::login_env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
         let dir = local.join("Microsoft/Windows/WER/ReportArchive");
         let entries = std::fs::read_dir(&dir).ok()?;
@@ -461,7 +472,8 @@ mod windows {
             }
         }
         candidates.sort_by_key(|path| file_modified_secs(path));
-        let path = candidates.pop()?;
+        let other = |path: &&PathBuf| wer_pid(path).is_some_and(|of| of != pid);
+        let path = candidates.iter().rev().find(|path| !other(path))?.clone();
         // lossy-read: a crash report that is only read.
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let mut event_type = String::new();
@@ -549,6 +561,20 @@ mod tests {
         assert_eq!(macos::pid_of(&report), Some(42));
         std::fs::write(&report, "Process: lumen\n").expect("report");
         assert_eq!(macos::pid_of(&report), None, "an old format still counts");
+    }
+
+    #[test]
+    fn a_windows_report_says_which_process_it_is_about() {
+        let dir = lumen_common::testutil::short_temp_dir();
+        let report = dir.join("Report.wer");
+        let text = "Version=1\r\nEventType=APPCRASH\r\n\
+                    AppSessionGuid=00004ee0-0001-001f-e54e-acf94a7fd801\r\n";
+        let mut utf16 = vec![0xff, 0xfe];
+        utf16.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        std::fs::write(&report, utf16).expect("report");
+        assert_eq!(wer_pid(&report), Some(0x4ee0));
+        std::fs::write(&report, "Version=1\r\n").expect("report");
+        assert_eq!(wer_pid(&report), None, "one that does not say still counts");
     }
 
     #[test]

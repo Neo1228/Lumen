@@ -29,7 +29,7 @@ pub(crate) enum Task {
         dpi: u32,
     },
     #[cfg(any(test, feature = "test-support"))]
-    Fail(crate::Fault),
+    Fail(crate::Fault, u32),
 }
 
 impl Task {
@@ -45,7 +45,7 @@ impl Task {
             Self::PdfOpen => [3, 0, 0, 0],
             Self::PdfPage { page, dpi } => [4, page, dpi, 0],
             #[cfg(any(test, feature = "test-support"))]
-            Self::Fail(fault) => [5, fault as u32, 0, 0],
+            Self::Fail(fault, with) => [5, fault as u32, with, 0],
         }
     }
 
@@ -65,7 +65,7 @@ impl Task {
             3 => Self::PdfOpen,
             4 => Self::PdfPage { page: a, dpi: b },
             #[cfg(any(test, feature = "test-support"))]
-            5 => Self::Fail(crate::Fault::ALL.into_iter().find(|f| *f as u32 == a)?),
+            5 => Self::Fail(crate::Fault::ALL.into_iter().find(|f| *f as u32 == a)?, b),
             _ => return None,
         })
     }
@@ -80,7 +80,7 @@ pub(crate) struct Reply {
 }
 
 /// A font the helper wants. Faces are named by the number the app gave them.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Ask {
     /// The face for these families, in order of preference.
     Select {

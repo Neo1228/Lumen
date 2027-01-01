@@ -1,8 +1,7 @@
 //! PDF pages through `hayro`.
 //!
-//! The limits: the file, the number of pages, what the streams and pictures unpack to
-//! ([`crate::budget`]), and the pixels of a drawn page. The helper
-//! process bounds the rest ([`crate::helper`]).
+//! Nothing here refuses a file for what is in it: each page is drawn or fails alone, under the
+//! limits of the helper process ([`crate::helper`]).
 
 use std::sync::Arc;
 
@@ -14,30 +13,19 @@ use hayro::{RenderCache, RenderSettings};
 
 use crate::fonts::face_with;
 use crate::wire::{Reply, Task};
-use crate::{Bitmap, Cancel, Error, MAX_SIDE, budget, helper};
+use crate::{Bitmap, Cancel, Document, Error, MAX_SIDE, helper};
 
 /// Largest file read.
-pub const MAX_PDF_BYTES: usize = 64 * 1024 * 1024;
-const MAX_PAGES: usize = 10_000;
+pub const MAX_PDF_BYTES: usize = 256 * 1024 * 1024;
 /// Pixels of one drawn page; a larger one is drawn smaller.
 const MAX_PAGE_PIXELS: f32 = 16_000_000.0;
 /// Longest side a page box may have, in points; the format's own limit is 14,400.
 const MAX_PAGE_POINTS: f32 = 200_000.0;
 
-/// The bytes of a file, for the library to share.
-#[derive(Clone)]
-struct Bytes(Arc<[u8]>);
-
-impl AsRef<[u8]> for Bytes {
-    fn as_ref(&self) -> &[u8] {
-        &self.0
-    }
-}
-
 /// A PDF that a helper could read; cheap to clone.
 #[derive(Clone)]
 pub struct PdfDocument {
-    data: Arc<[u8]>,
+    data: Arc<Document>,
     pub pages: usize,
     pub title: Option<String>,
     pub version: &'static str,
@@ -65,7 +53,7 @@ pub struct PdfPage {
 /// # Errors
 /// Why it cannot be shown.
 pub fn load_pdf(data: Vec<u8>, cancel: &Cancel) -> Result<PdfDocument, Error> {
-    let data: Arc<[u8]> = data.into();
+    let data = Arc::new(Document(data));
     let reply = helper::run(Task::PdfOpen, &data, cancel)?;
     let [pages, version, encrypted] = reply.numbers;
     Ok(PdfDocument {
@@ -94,17 +82,15 @@ impl PdfDocument {
 
 /// [`load_pdf`] in the helper: the pages, the place in [`VERSIONS`], whether it is encrypted,
 /// and the title.
-pub(crate) fn read(data: &Arc<[u8]>) -> Result<Reply, Error> {
-    budget::check(data)?;
+pub(crate) fn read(data: &Arc<Document>) -> Result<Reply, Error> {
     let pdf = open(data)?;
     let pages = match pdf.pages().len() {
         0 => return Err(Error::Broken),
-        n if n > MAX_PAGES => return Err(Error::TooLarge),
-        n => n as u32,
+        n => u32::try_from(n).map_err(|_beyond| Error::Broken)?,
     };
     let version = pdf.version();
     let version = VERSIONS.iter().position(|(known, _)| *known == version);
-    let encrypted = data.windows(8).any(|window| window == b"/Encrypt");
+    let encrypted = data.0.windows(8).any(|window| window == b"/Encrypt");
     Ok(Reply {
         numbers: [
             pages,
@@ -121,15 +107,15 @@ pub(crate) fn read(data: &Arc<[u8]>) -> Result<Reply, Error> {
     })
 }
 
-fn open(data: &Arc<[u8]>) -> Result<Pdf, Error> {
-    Pdf::new(Arc::new(Bytes(Arc::clone(data)))).map_err(|err| match err {
+fn open(data: &Arc<Document>) -> Result<Pdf, Error> {
+    Pdf::new(Arc::<Document>::clone(data)).map_err(|err| match err {
         LoadPdfError::Decryption(_) => Error::Password,
         LoadPdfError::Invalid => Error::Broken,
     })
 }
 
 /// [`PdfDocument::render`] in the helper: the dots per inch, and the picture.
-pub(crate) fn draw(data: &Arc<[u8]>, page: u32, dpi: u32) -> Result<Reply, Error> {
+pub(crate) fn draw(data: &Arc<Document>, page: u32, dpi: u32) -> Result<Reply, Error> {
     let pdf = open(data)?;
     let page = pdf
         .pages()

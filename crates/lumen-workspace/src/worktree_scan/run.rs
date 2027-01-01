@@ -142,11 +142,11 @@ pub(super) fn all_or_nothing(
     root: &Path,
     dest: &Path,
     branch: &str,
+    creates: Option<&str>,
     run: GitOk,
     add: impl FnOnce() -> Result<(), WorkspaceError>,
 ) -> Result<(), WorkspaceError> {
     let reference = format!("refs/heads/{branch}");
-    let branch_before = git_ok(root, &["rev-parse", "--verify", "--quiet", &reference]).is_ok();
     // A folder with something in it, a link that leads nowhere, or a registration, is
     // someone's: `add` refuses all three.
     let empty_before = fs::read_dir(dest).map(|mut entries| entries.next().is_none());
@@ -185,12 +185,23 @@ pub(super) fn all_or_nothing(
                 }
             }
             // Git makes the branch before it looks at the folder, so only a refusal of the
-            // branch itself says that the branch is someone else's.
-            if !branch_before && !branch_exists_already(&error) {
-                let _ = run(root, &["branch", "-D", branch]);
-                if git_ok(root, &["rev-parse", "--verify", "--quiet", &reference]).is_ok() {
-                    left.push(format!("branch {branch}"));
-                }
+            // branch itself says that the branch is someone else's. It is deleted only while
+            // it still points at the commit this call gave it.
+            if let Some(commit) = creates
+                && !branch_exists_already(&error)
+                && run(root, &["update-ref", "-d", &reference, commit]).is_ok()
+            {
+                // The upstream `add -b` noted for it; none for a local start point.
+                let _ = run(
+                    root,
+                    &["config", "--remove-section", &format!("branch.{branch}")],
+                );
+            }
+            if creates.is_some()
+                && !branch_exists_already(&error)
+                && git_ok(root, &["rev-parse", "--verify", "--quiet", &reference]).is_ok()
+            {
+                left.push(format!("branch {branch}"));
             }
             left
         });
@@ -203,6 +214,21 @@ pub(super) fn all_or_nothing(
             }
         }
     })
+}
+
+/// The commit `reference` points at, `None` when there is no such ref. Only exit status 1 says
+/// that: any other failure, a timeout included, is an error and not an absence.
+pub(super) fn commit_of(
+    query: Result<(Option<i32>, String, String), WorkspaceError>,
+) -> Result<Option<String>, WorkspaceError> {
+    match query? {
+        (Some(0), out, _) => Ok(Some(out.trim().to_owned())),
+        (Some(1), ..) => Ok(None),
+        (code, _, err) => Err(WorkspaceError::Message(format!(
+            "git could not say whether the branch exists (exit {code:?}): {}",
+            err.trim()
+        ))),
+    }
 }
 
 /// `path` with the links on the way resolved, also when nothing is there yet.
@@ -251,7 +277,14 @@ mod tests {
             fs::remove_file(dest.join(".git")).expect("link");
             Err(WorkspaceError::Message("stopped".to_owned()))
         };
-        let stopped = all_or_nothing(&repo, &dest, "made", quiet_git_ok, half_made);
+        let stopped = all_or_nothing(
+            &repo,
+            &dest,
+            "made",
+            Some(&head_of(&repo)),
+            quiet_git_ok,
+            half_made,
+        );
         let said = stopped.expect_err("stopped").to_string();
         assert_eq!(said, "stopped", "something was left");
         assert!(!dest.exists());
@@ -264,6 +297,44 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    fn head_of(repo: &Path) -> String {
+        quiet_git_ok(repo, &["rev-parse", "HEAD"])
+            .expect("head")
+            .trim()
+            .to_owned()
+    }
+
+    #[test]
+    fn only_a_clear_no_says_that_a_branch_is_absent() {
+        let answer = |code| Ok((code, String::new(), "boom".to_owned()));
+        assert_eq!(commit_of(answer(Some(1))).ok(), Some(None));
+        for code in [Some(128), None] {
+            assert!(commit_of(answer(code)).is_err(), "{code:?}");
+        }
+        assert!(commit_of(Err(WorkspaceError::Message("timed out".to_owned()))).is_err());
+    }
+
+    /// Made by someone else after the look, and `add` stopped before its own branch step.
+    #[test]
+    fn a_branch_that_points_elsewhere_is_not_deleted() {
+        let dir = TestDir::with_prefix("lumen-worktree", "theirs-branch");
+        let repo = repo_in(&dir);
+        let old = head_of(&repo);
+        run(&repo, &["commit", "-q", "--allow-empty", "-m", "two"]);
+        let dest = repo.parent().expect("parent").join("dest");
+        let theirs = || {
+            run(&repo, &["branch", "made"]);
+            Err(WorkspaceError::Message("stopped".to_owned()))
+        };
+        all_or_nothing(&repo, &dest, "made", Some(&old), quiet_git_ok, theirs)
+            .expect_err("stopped");
+        let kept = quiet_git_ok(
+            &repo,
+            &["rev-parse", "--verify", "--quiet", "refs/heads/made"],
+        );
+        assert!(kept.is_ok(), "their branch was deleted");
     }
 
     fn repo_in(dir: &TestDir) -> PathBuf {
@@ -290,9 +361,16 @@ mod tests {
             fs::remove_file(dest.join(".git")).expect("link");
             Err(WorkspaceError::Message("stopped".to_owned()))
         };
-        let said = all_or_nothing(&repo, &dest, "made", quiet_git_ok, half_made)
-            .expect_err("stopped")
-            .to_string();
+        let said = all_or_nothing(
+            &repo,
+            &dest,
+            "made",
+            Some(&head_of(&repo)),
+            quiet_git_ok,
+            half_made,
+        )
+        .expect_err("stopped")
+        .to_string();
         assert_eq!(said, "stopped", "something was left");
         assert!(!dir.join("real/dest").exists());
         let listed = list(&repo).expect("list");
@@ -309,7 +387,15 @@ mod tests {
             let dest = dir.join(format!("to-{target}"));
             std::os::unix::fs::symlink(dir.join(target), &dest).expect("link");
             let failed = || Err(WorkspaceError::Message("stopped".to_owned()));
-            all_or_nothing(&repo, &dest, "made", quiet_git_ok, failed).expect_err("stopped");
+            all_or_nothing(
+                &repo,
+                &dest,
+                "made",
+                Some(&head_of(&repo)),
+                quiet_git_ok,
+                failed,
+            )
+            .expect_err("stopped");
             assert_eq!(
                 fs::read_link(&dest).ok(),
                 Some(dir.join(target)),
@@ -330,7 +416,15 @@ mod tests {
         run(&repo, &["worktree", "add", "-q", "-b", "gone", &folder]);
         fs::remove_dir_all(&dest).expect("by hand");
         let add = || quiet_git_ok(&repo, &["worktree", "add", "-b", "made", &folder]).map(drop);
-        all_or_nothing(&repo, &dest, "made", quiet_git_ok, add).expect_err("refused");
+        all_or_nothing(
+            &repo,
+            &dest,
+            "made",
+            Some(&head_of(&repo)),
+            quiet_git_ok,
+            add,
+        )
+        .expect_err("refused");
         let made = quiet_git_ok(
             &repo,
             &["rev-parse", "--verify", "--quiet", "refs/heads/made"],
@@ -349,7 +443,15 @@ mod tests {
             let folder = dest.to_string_lossy().into_owned();
             quiet_git_ok(&repo, &["worktree", "add", "-b", "made", &folder]).map(drop)
         };
-        all_or_nothing(&repo, &dest, "made", quiet_git_ok, raced).expect_err("refused");
+        all_or_nothing(
+            &repo,
+            &dest,
+            "made",
+            Some(&head_of(&repo)),
+            quiet_git_ok,
+            raced,
+        )
+        .expect_err("refused");
         let made = quiet_git_ok(
             &repo,
             &["rev-parse", "--verify", "--quiet", "refs/heads/made"],

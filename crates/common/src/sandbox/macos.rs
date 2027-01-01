@@ -210,6 +210,10 @@ pub fn profile(policy: &Policy) -> Result<String, String> {
     if policy.guard_later_run {
         deny_later_run(&mut text, policy)?;
     }
+    for path in &policy.locked {
+        let path = quoted(path)?;
+        text.push_str(&format!("(deny file-write* (subpath {path}))\n"));
+    }
     for path in &policy.hidden {
         let path = quoted(path)?;
         text.push_str(&format!(

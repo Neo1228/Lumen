@@ -9,9 +9,11 @@
 //!
 //! The helper opens no file: it gets the document over a pipe and asks for the fonts it needs
 //! over the same pipe.
+//!
+//! On Windows the helper is not kept from files and the network, and its memory is watched, not
+//! limited by the system: there is no safe wrapper for either.
 #![warn(unreachable_pub, unused_qualifications, rust_2018_idioms)]
 
-mod budget;
 mod chain;
 mod fonts;
 mod helper;
@@ -26,9 +28,18 @@ pub use helper::{Cancel, MEMORY_LIMIT_MIB, TIME_LIMIT_SECONDS, helper_main};
 #[cfg(any(test, feature = "test-support"))]
 pub use helper::{helper_id, use_helper_for_tests};
 pub use pdf::{MAX_PDF_BYTES, PdfDocument, PdfPage, load_pdf};
-pub use svg::{SvgDocument, load_svg};
+pub use svg::{MAX_SVG_BYTES, SvgDocument, load_svg};
 #[cfg(any(test, feature = "test-support"))]
 pub use work::{Fault, fail_for_tests};
+
+/// The bytes of a file, never copied: one can be a quarter of what a helper may use.
+struct Document(Vec<u8>);
+
+impl AsRef<[u8]> for Document {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
 
 /// Shared bytes of a file or a font.
 type Data = std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>;
@@ -40,11 +51,11 @@ pub enum Error {
     Broken,
     /// The document opens only with a password.
     Password,
-    /// The input, a page or a picture inside it is over a size limit.
+    /// The file, or the size asked for or declared, is more than any helper could hold.
     TooLarge,
     /// The decode was ended after [`TIME_LIMIT_SECONDS`].
     Timeout,
-    /// The decode needed more than [`MEMORY_LIMIT_MIB`].
+    /// The page or drawing needed more than [`MEMORY_LIMIT_MIB`].
     Memory,
     /// The document is nested too deeply.
     TooDeep,

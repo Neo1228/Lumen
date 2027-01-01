@@ -16,7 +16,7 @@ const FIRST_SIDE: u32 = 1024;
 /// A parsed document and its first drawing.
 pub(crate) type Loaded = (SvgDocument, Bitmap);
 /// Largest SVG file read for the picture.
-const MAX_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_BYTES: u64 = lumen_documents::MAX_SVG_BYTES as u64;
 
 /// A drawing and the pixel size it was asked for.
 type Drawn = ((u32, u32), Result<Arc<Bitmap>, Error>);
@@ -181,6 +181,10 @@ impl State {
             });
         }
         let (_, drawn) = ui.raster.as_ref().filter(|_| ui.key == key)?;
-        drawn.as_ref().ok().cloned()
+        let drawn = drawn.as_ref().ok().cloned();
+        if drawn.is_some() {
+            self.code.tools.ext.note_taken();
+        }
+        drawn
     }
 }

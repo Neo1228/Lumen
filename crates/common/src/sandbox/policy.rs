@@ -60,6 +60,8 @@ pub struct Policy {
     pub revealed: Vec<PathBuf>,
     /// Git directories whose `config` and `hooks` stay read-only.
     pub git_dirs: Vec<PathBuf>,
+    /// Folders it may read and run but never write, whatever else is writable.
+    pub locked: Vec<PathBuf>,
     /// Whether it may use the network.
     pub network: bool,
     /// Without network: the loopback port of the [`Proxy`](super::Proxy) it may still reach.
@@ -101,19 +103,35 @@ impl Policy {
         if hidden.iter().any(|secret| workspace.starts_with(secret)) {
             return Err(super::refusal("the workspace is a credential folder"));
         }
+        // Lumen starts what is in there outside any sandbox: a folder that holds it, or lies
+        // in it, is not writable.
+        let launcher = resolved(&crate::scratch::launcher_root(&home));
+        let holds_launcher =
+            |root: &Path| launcher.starts_with(root) || root.starts_with(&launcher);
+        if holds_launcher(&workspace) || shared.iter().any(|dir| holds_launcher(&resolved(dir))) {
+            return Err(super::refusal(
+                "a writable folder holds the copy Lumen starts agents through",
+            ));
+        }
         let tmpdir = resolved(&super::private_folder(crate::scratch::Folder::Sandbox)?);
         let mut writable = Vec::new();
         let temp_roots = [std::env::temp_dir(), PathBuf::from("/tmp")];
         for root in temp_roots.iter().chain(shared) {
             let root = resolved(root);
             // A temporary folder set to the home folder or above must not open it.
-            if root.is_dir() && !home.starts_with(&root) && !writable.contains(&root) {
+            if root.is_dir()
+                && !home.starts_with(&root)
+                && !holds_launcher(&root)
+                && !writable.contains(&root)
+            {
                 writable.push(root);
             }
         }
         writable.push(tmpdir.clone());
         let mut git_dirs = vec![workspace.join(".git")];
-        if let Some(common) = linked_git_dir(&workspace, &home) {
+        if let Some(common) = linked_git_dir(&workspace, &home)
+            && !holds_launcher(&common)
+        {
             writable.push(common.clone());
             git_dirs.push(common);
         }
@@ -132,6 +150,7 @@ impl Policy {
             hidden,
             revealed: Vec::new(),
             git_dirs,
+            locked: vec![launcher],
             network,
             proxy: None,
             guard_later_run: false,

@@ -4,21 +4,21 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use crate::wire::{Reply, Task};
-use crate::{Error, pdf, svg};
+use crate::{Document, Error, pdf, svg};
 
 /// Do `task`. A library that panics is a broken document.
-pub(crate) fn perform(task: Task, document: &Arc<[u8]>) -> Result<Reply, Error> {
+pub(crate) fn perform(task: Task, document: &Arc<Document>) -> Result<Reply, Error> {
     catch_unwind(AssertUnwindSafe(|| match task {
-        Task::SvgOpen { foreground, side } => svg::open(document, foreground, side),
+        Task::SvgOpen { foreground, side } => svg::open(&document.0, foreground, side),
         Task::SvgDraw {
             foreground,
             width,
             height,
-        } => svg::draw(document, foreground, width, height),
+        } => svg::draw(&document.0, foreground, width, height),
         Task::PdfOpen => pdf::read(document),
         Task::PdfPage { page, dpi } => pdf::draw(document, page, dpi),
         #[cfg(any(test, feature = "test-support"))]
-        Task::Fail(fault) => tests_only::fail(fault),
+        Task::Fail(fault, with) => tests_only::fail(fault, with),
     }))
     .unwrap_or(Err(Error::Broken))
 }
@@ -32,7 +32,7 @@ pub use tests_only::{Fault, fail_for_tests};
 /// start itself as one.
 #[cfg(any(test, feature = "test-support"))]
 mod tests_only {
-    use super::{Arc, Error, Reply, Task, perform};
+    use super::{Arc, Document, Error, Reply, Task, perform};
     use crate::Cancel;
 
     /// What a hostile document could make a library do.
@@ -45,7 +45,8 @@ mod tests_only {
         Recursion,
         Endless,
         Panic,
-        /// Open a file, a socket and a process; the reply says which worked.
+        /// Open a file, connect to this port and start a process; the reply says which worked,
+        /// and whether the system may dump this process.
         Reach,
     }
 
@@ -64,13 +65,18 @@ mod tests_only {
     ///
     /// # Errors
     /// What the viewer would show.
-    pub fn fail_for_tests(fault: Fault, cancel: &Cancel) -> Result<String, Error> {
-        crate::helper::run(Task::Fail(fault), &Arc::from([0_u8; 0]), cancel).map(|reply| reply.text)
+    pub fn fail_for_tests(fault: Fault, with: u32, cancel: &Cancel) -> Result<String, Error> {
+        crate::helper::run(
+            Task::Fail(fault, with),
+            &Arc::new(Document(Vec::new())),
+            cancel,
+        )
+        .map(|reply| reply.text)
     }
 
     const TWO_GIB: usize = 2 << 30;
 
-    pub(super) fn fail(fault: Fault) -> Result<Reply, Error> {
+    pub(super) fn fail(fault: Fault, with: u32) -> Result<Reply, Error> {
         let mut text = String::new();
         match fault {
             Fault::LargeMemory => {
@@ -90,15 +96,20 @@ mod tests_only {
             #[expect(clippy::panic, reason = "what this stands for")]
             Fault::Panic => panic!("the document says: secret words"),
             Fault::Reach => {
-                let exe = std::env::current_exe().unwrap_or_default();
-                if std::fs::File::open(&exe).is_ok() || std::fs::File::open("/etc/hosts").is_ok() {
+                let port = u16::try_from(with).unwrap_or_default();
+                // Before the process: that one may take a while to fail.
+                if std::fs::read("/etc/hosts").is_ok() {
                     text.push_str("file ");
                 }
-                if std::net::UdpSocket::bind("127.0.0.1:0").is_ok() {
+                if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
                     text.push_str("network ");
                 }
+                let exe = std::env::current_exe().unwrap_or_default();
                 if lumen_common::proc::command(exe).spawn().is_ok() {
-                    text.push_str("process");
+                    text.push_str("process ");
+                }
+                if lumen_common::isolate::for_tests::may_be_dumped() {
+                    text.push_str("dump");
                 }
             }
         }
@@ -115,7 +126,7 @@ mod tests_only {
     }
 
     /// Without a helper, on a thread with the helper's stack.
-    pub(crate) fn perform_here(task: Task, document: &Arc<[u8]>) -> Result<Reply, Error> {
+    pub(crate) fn perform_here(task: Task, document: &Arc<Document>) -> Result<Reply, Error> {
         let document = Arc::clone(document);
         std::thread::Builder::new()
             .stack_size(64 * 1024 * 1024)

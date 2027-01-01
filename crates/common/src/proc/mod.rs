@@ -15,9 +15,14 @@ mod shell_env;
 mod tree;
 pub mod turn_env;
 
+#[cfg(any(test, feature = "test-support"))]
+pub use detach::stage_launcher_problem;
 #[cfg(all(unix, any(test, feature = "test-support")))]
 pub use detach::use_launcher_for_tests;
-pub use detach::{agent_command, launch_failure, launcher_main, own_program, restore_prompts};
+pub use detach::{
+    agent_command, confined_command, launch_failure, launcher_main, own_program, prepare_launcher,
+    require_launcher, restore_prompts, take_launcher_problem,
+};
 pub use env_policy::{
     APP_SECRET_VARS, INJECTED_SECRET_VARS, ORCHESTRATION_VARS, helper_environment,
     withhold_lumen_secrets,

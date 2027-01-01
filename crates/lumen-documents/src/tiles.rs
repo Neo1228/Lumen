@@ -3,8 +3,8 @@
 use tiny_skia::Transform;
 use usvg::{Group, ImageKind, Node, Paint, Path, Pattern, Tree};
 
-/// Pixels of one tile at the size it is drawn.
-const MAX_TILE_PIXELS: f32 = 16_000_000.0;
+/// Pixels of one tile, at the size it is drawn, that no helper could hold: each takes four bytes.
+const MAX_TILE_PIXELS: f32 = (crate::MEMORY_LIMIT_MIB as u64 * 1024 * 1024 / 4) as f32;
 /// Nodes looked at. Patterns inside patterns multiply; beyond this the helper's limits decide.
 const MAX_LOOKED_AT: usize = 100_000;
 

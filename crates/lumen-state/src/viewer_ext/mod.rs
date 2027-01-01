@@ -3,9 +3,10 @@
 //! rasterising a page, running `mmdc`) runs on one worker at a time; the views only read what
 //! has arrived and ask for what is missing through interior-mutable request lists.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use lumen_core::jobs::{Job, JobPoll};
@@ -94,6 +95,16 @@ pub(crate) enum Outcome {
 }
 
 impl Outcome {
+    /// Whether there is something new to paint.
+    fn is_picture(&self) -> bool {
+        match self {
+            Self::PdfPage { result, .. } => result.is_ok(),
+            Self::Svg { document, .. } => document.is_ok(),
+            Self::SvgRaster { raster, .. } => raster.is_ok(),
+            Self::PdfInfo { .. } | Self::Media { .. } | Self::Mermaid { .. } => false,
+        }
+    }
+
     /// Why a document was not drawn, when this is about one.
     fn document_error(&self) -> Option<lumen_documents::Error> {
         match self {
@@ -118,8 +129,20 @@ pub(crate) struct ExtJob {
 #[derive(Default)]
 struct Decode {
     cancel: Cancel,
-    _mark: Option<opening::Mark>,
+    mark: Option<Arc<opening::Mark>>,
 }
+
+/// A picture that has arrived and may not be on screen yet: painting it is the last thing that
+/// could end the app, so the mark of its document stays until then.
+struct Settling {
+    mark: Arc<opening::Mark>,
+    since: Instant,
+    /// The view took the picture, so the next tick comes after a frame with it.
+    taken: Cell<bool>,
+}
+
+/// A picture that nobody looks at, in a hidden window, is not waited for longer.
+const SETTLE_FOR: Duration = Duration::from_secs(10);
 
 impl Drop for Decode {
     fn drop(&mut self) {
@@ -150,6 +173,7 @@ pub(crate) struct ViewerExt {
     held: Vec<String>,
     /// When to forget failures that say nothing about the document.
     pub(crate) retry_at: Option<Instant>,
+    settling: Option<Settling>,
 }
 
 fn launch_default(command: &PlayerCommand) -> Result<(), String> {
@@ -181,6 +205,7 @@ impl Default for ViewerExt {
             launcher: launch_default,
             held: Vec::new(),
             retry_at: None,
+            settling: None,
         }
     }
 }
@@ -212,6 +237,19 @@ impl ViewerExt {
 }
 
 impl ViewerExt {
+    /// The view got a picture of the document on screen.
+    fn note_taken(&self) {
+        if let Some(settling) = &self.settling {
+            settling.taken.set(true);
+        }
+    }
+
+    /// Drop the mark of a picture that was on screen for a frame.
+    fn settle(&mut self) {
+        self.settling
+            .take_if(|settling| settling.taken.get() || settling.since.elapsed() > SETTLE_FOR);
+    }
+
     /// Let documents be asked for again whose helper could not be started a while ago.
     fn forget_passing_failures(&mut self) -> bool {
         if self.retry_at.is_none_or(|at| Instant::now() < at) {
@@ -236,11 +274,13 @@ impl State {
             || !self.code.tools.ext.queue.borrow().is_empty()
             || self.code.tools.ext.kernel.pending()
             || self.code.tools.ext.retry_at.is_some()
+            || self.code.tools.ext.settling.is_some()
     }
 
     /// End the decode that runs, before the app does.
     pub fn end_documents(&mut self) {
         self.code.tools.ext.job = None;
+        self.code.tools.ext.settling = None;
     }
 
     /// Advance the viewer worker: collect a finished request, then start the next. `true` when
@@ -249,6 +289,7 @@ impl State {
         let mut changed = self.sync_viewer_ext();
         changed |= self.poll_notebook_kernel();
         changed |= self.code.tools.ext.forget_passing_failures();
+        self.code.tools.ext.settle();
         if let Some(running) = self.code.tools.ext.job.take() {
             match running.job.poll() {
                 JobPoll::Pending => {
@@ -260,6 +301,15 @@ impl State {
                 }
                 JobPoll::Lost => changed = true,
                 JobPoll::Done(outcome) => {
+                    if outcome.is_picture()
+                        && let Some(mark) = &running.decode.mark
+                    {
+                        self.code.tools.ext.settling = Some(Settling {
+                            mark: Arc::clone(mark),
+                            since: Instant::now(),
+                            taken: Cell::new(false),
+                        });
+                    }
                     self.apply_ext_outcome(outcome);
                     changed = true;
                 }
@@ -322,9 +372,14 @@ impl State {
             Request::SvgRaster { .. } => self.code.tools.ext.svg.path(),
             Request::Media { .. } | Request::Mermaid { .. } => return Decode::default(),
         };
+        let held = self.code.tools.ext.settling.as_ref().map(|s| &s.mark);
+        let mark = match held.filter(|mark| mark.is_for(&self.host.data_dir, &document)) {
+            Some(mark) => Some(Arc::clone(mark)),
+            None => opening::Mark::set(&self.host.data_dir, &document).map(Arc::new),
+        };
         Decode {
             cancel: Cancel::default(),
-            _mark: opening::Mark::set(&self.host.data_dir, &document),
+            mark,
         }
     }
 

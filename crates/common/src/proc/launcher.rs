@@ -1,31 +1,53 @@
 //! The Unix side of [`super`]: the launcher process and the copy it is started from.
 
 use std::ffi::{OsStr, OsString};
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek as _, SeekFrom, Write as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
+
+use sha2::{Digest as _, Sha256};
 
 use crate::proc::login_env;
 
 const FLAG: &str = "__lumen-detach";
-/// Asks a copy whether it runs.
-const PROBE: &str = "__lumen-detach-probe";
 /// Set on what is detached, to the launcher's path: also its `SSH_ASKPASS`.
 const NO_PROMPT: &str = "LUMEN_NO_PROMPT";
 /// What that askpass program answers.
 const REFUSAL: &str = "LUMEN_NO_PROMPT_TEXT";
 const FAILED: &str = "lumen: cannot start";
 
-/// The program that drives, as it was when it started.
+/// The program that drives, held open since it started: what is hashed is what is copied,
+/// whatever happens to its path afterwards.
 struct Driver {
-    exe: PathBuf,
-    identity: Option<(u64, u64, u64, i64)>,
+    image: std::io::Result<File>,
 }
 
+/// The verified copy this process launches through. The lock keeps it from being swept.
+struct Ready {
+    copy: PathBuf,
+    hash: Hash,
+    verified: Option<Stamp>,
+    _held: File,
+}
+
+type Hash = [u8; 32];
+/// Device, inode, size, and the times of the last change of content and of the file.
+type Stamp = (u64, u64, u64, i64, i64, i64, i64);
+
 static DRIVER: OnceLock<Driver> = OnceLock::new();
-static COPY: OnceLock<Option<PathBuf>> = OnceLock::new();
+/// The hash of the program as it started, and the only one a copy may have.
+static HASH: OnceLock<Hash> = OnceLock::new();
+static READY: Mutex<Option<Ready>> = Mutex::new(None);
+static PROBLEM: Mutex<Option<(String, bool)>> = Mutex::new(None);
 /// Marks this driver's launch failures, which what it starts cannot know.
 static TOKEN: LazyLock<String> = LazyLock::new(|| format!("{:032x}", rand::random::<u128>()));
+
+const COPY: &str = "lumen-launcher";
+const LOCK_WAIT: Duration = Duration::from_secs(60);
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
@@ -40,10 +62,8 @@ pub(super) fn use_for_tests(stand_in: Option<&Path>) {
 pub(super) fn run(refusal: fn() -> String) -> Option<i32> {
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
-    match first.as_deref().and_then(OsStr::to_str) {
-        Some(FLAG) => return Some(become_command(args, refusal)),
-        Some(PROBE) => return Some(0),
-        _ => {}
+    if first.as_deref() == Some(OsStr::new(FLAG)) {
+        return Some(become_command(args, refusal));
     }
     if let (Some(question), None) = (&first, args.next())
         && login_env::var_os(NO_PROMPT).is_some()
@@ -52,21 +72,204 @@ pub(super) fn run(refusal: fn() -> String) -> Option<i32> {
         return Some(refuse(&question.to_string_lossy()));
     }
     if let Ok(exe) = std::env::current_exe() {
-        let identity = identity(&exe);
-        let _ = DRIVER.set(Driver { exe, identity });
+        // Linux names the running image itself, whatever has happened to its path since.
+        let image = if cfg!(any(target_os = "linux", target_os = "android")) {
+            File::open("/proc/self/exe")
+        } else {
+            File::open(&exe)
+        };
+        let _ = DRIVER.set(Driver { image });
     }
     None
 }
 
-/// The launcher's path, `None` when commands start as they are.
-pub(super) fn path() -> Option<PathBuf> {
+/// The launcher's path: `Ok(None)` in a program that has none, `Err` when there should be one
+/// and none is verified.
+pub(super) fn path() -> Result<Option<PathBuf>, String> {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(stand_in) = STAND_IN.with_borrow(Clone::clone) {
-        return Some(stand_in);
+        return Ok(Some(stand_in));
     }
-    let driver = DRIVER.get()?;
-    let copy = COPY.get_or_init(|| private_copy(driver)).as_ref()?;
-    copy.is_file().then(|| copy.clone())
+    let Some(driver) = DRIVER.get() else {
+        return Ok(None);
+    };
+    // A test build writes nothing into the home folder it was given in place of the real one;
+    // a test of the copy names a home of its own.
+    #[cfg(any(test, feature = "test-support"))]
+    if crate::proc::home_dir().is_some_and(|home| is_stand_in_home(&home)) {
+        return std::env::current_exe()
+            .map(Some)
+            .map_err(|err| err.to_string());
+    }
+    verified(driver).map(Some).map_err(|err| err.to_string())
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn is_stand_in_home(home: &Path) -> bool {
+    home.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("lumen-test-home-"))
+}
+
+/// The copy, checked to be the program this process started as. Nothing is read when the file
+/// is as it was at the last check.
+fn verified(driver: &Driver) -> std::io::Result<PathBuf> {
+    let mut slot = READY.lock().unwrap_or_else(PoisonError::into_inner);
+    // One that was removed is made again; one that was changed is never launched.
+    if slot
+        .as_ref()
+        .is_some_and(|ready| stamp(&ready.copy).is_none())
+    {
+        *slot = None;
+    }
+    let ready = match &mut *slot {
+        Some(ready) => ready,
+        None => slot.insert(make(driver)?),
+    };
+    let now = stamp(&ready.copy);
+    if now.is_none() || now != ready.verified {
+        if digest(File::open(&ready.copy)?, None)? != ready.hash {
+            return Err(std::io::Error::other(format!(
+                "{} was changed since Lumen made it",
+                ready.copy.display()
+            )));
+        }
+        ready.verified = now;
+    }
+    Ok(ready.copy.clone())
+}
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    use std::os::unix::fs::MetadataExt as _;
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    meta.is_file().then(|| {
+        (
+            meta.dev(),
+            meta.ino(),
+            meta.len(),
+            meta.mtime(),
+            meta.mtime_nsec(),
+            meta.ctime(),
+            meta.ctime_nsec(),
+        )
+    })
+}
+
+fn digest(mut from: impl Read, mut into: Option<&mut File>) -> std::io::Result<Hash> {
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0_u8; 1 << 16];
+    loop {
+        match from.read(&mut buffer) {
+            Ok(0) => return Ok(hash.finalize().into()),
+            Ok(read) => {
+                hash.update(&buffer[..read]);
+                if let Some(into) = into.as_deref_mut() {
+                    into.write_all(&buffer[..read])?;
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+/// The one copy of this build, shared by its processes and written only when it is not there.
+/// Copies of builds no process runs any more are removed.
+fn make(driver: &Driver) -> std::io::Result<Ready> {
+    let mut image = driver
+        .image
+        .as_ref()
+        .map_err(|err| std::io::Error::new(err.kind(), format!("cannot open Lumen: {err}")))?;
+    let hash = match HASH.get() {
+        Some(hash) => *hash,
+        None => {
+            image.seek(SeekFrom::Start(0))?;
+            let hash = digest(image, None)?;
+            *HASH.get_or_init(|| hash)
+        }
+    };
+    let home = crate::proc::home_dir().ok_or_else(|| std::io::Error::other("no home folder"))?;
+    let root = crate::scratch::launcher_root(&home);
+    if let Some(cache) = root.parent() {
+        std::fs::create_dir_all(cache)?;
+    }
+    crate::scratch::private_folder(&root)?;
+    // Making and sweeping, one process at a time.
+    let _making = crate::fslock::lock_file(&root.join(".lock"), LOCK_WAIT)?;
+    let name = crate::hash::hex_encode(&hash);
+    let held = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(root.join(format!("{name}.lock")))?;
+    held.lock_shared()?;
+    let folder = root.join(&name);
+    crate::scratch::private_folder(&folder)?;
+    let copy = folder.join(COPY);
+    let there = stamp(&copy)
+        .and_then(|_| File::open(&copy).ok())
+        .and_then(|file| digest(file, None).ok());
+    if there != Some(hash) {
+        let new = folder.join(".new");
+        let _ = std::fs::remove_file(&new);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o700)
+            .open(&new)?;
+        image.seek(SeekFrom::Start(0))?;
+        if digest(image, Some(&mut file))? != hash {
+            return Err(std::io::Error::other("Lumen was changed while running"));
+        }
+        drop(file);
+        std::fs::rename(&new, &copy)?;
+    }
+    sweep(&root, &name);
+    Ok(Ready {
+        copy,
+        hash,
+        verified: None,
+        _held: held,
+    })
+}
+
+/// Remove the copies of other builds that no process holds.
+fn sweep(root: &Path, keep: &str) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let file = entry.file_name();
+        let Some(name) = file.to_str().and_then(|file| file.strip_suffix(".lock")) else {
+            continue;
+        };
+        if name.is_empty() || name == keep {
+            continue;
+        }
+        let free = File::open(entry.path()).is_ok_and(|lock| lock.try_lock().is_ok());
+        // Best effort: what stays is tried again by the next process.
+        if free && std::fs::remove_dir_all(root.join(name)).is_ok() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Keep `why` for the interface, and say it where there is none.
+#[expect(clippy::print_stderr, reason = "the command line has no other place")]
+pub(super) fn report(why: &str, refused: bool) {
+    let mut problem = PROBLEM.lock().unwrap_or_else(PoisonError::into_inner);
+    let what = if refused {
+        "not started"
+    } else {
+        "agents keep the terminal"
+    };
+    eprintln!("lumen: {what}, no verified launcher: {why}");
+    *problem = Some((why.to_owned(), refused));
+}
+
+pub(super) fn take_problem() -> Option<(String, bool)> {
+    PROBLEM
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
 }
 
 pub(super) fn arguments() -> [&'static str; 2] {
@@ -79,76 +282,6 @@ pub(super) fn failure(code: Option<i32>, stderr: &str) -> Option<&str> {
     }
     let mark = format!("{FAILED} [{}] ", TOKEN.as_str());
     stderr.lines().find_map(|line| line.strip_prefix(&mark))
-}
-
-fn identity(path: &Path) -> Option<(u64, u64, u64, i64)> {
-    use std::os::unix::fs::MetadataExt as _;
-    let meta = std::fs::metadata(path).ok()?;
-    let modified = meta.mtime() * 1_000_000_000 + meta.mtime_nsec();
-    Some((meta.dev(), meta.ino(), meta.len(), modified))
-}
-
-/// A copy of the running program that only this user can write, checked to run. `None`, with
-/// the reason said, when there is none: commands then start with the terminal.
-#[expect(clippy::print_stderr, reason = "the driver has no log of its own here")]
-fn private_copy(driver: &Driver) -> Option<PathBuf> {
-    // A test build writes nothing into the home folder it was given in place of the real one;
-    // a test of the copy names a home of its own.
-    #[cfg(any(test, feature = "test-support"))]
-    if crate::proc::home_dir().is_some_and(|home| is_stand_in_home(&home)) {
-        return Some(driver.exe.clone());
-    }
-    match try_copy(driver) {
-        Ok(copy) => Some(copy),
-        Err(err) => {
-            eprintln!("lumen: agents keep the terminal, no private launcher: {err}");
-            None
-        }
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-fn is_stand_in_home(home: &Path) -> bool {
-    home.file_name()
-        .is_some_and(|name| name.to_string_lossy().starts_with("lumen-test-home-"))
-}
-
-fn try_copy(driver: &Driver) -> std::io::Result<PathBuf> {
-    let home = crate::proc::home_dir().ok_or_else(|| std::io::Error::other("no home folder"))?;
-    let folder = crate::scratch::CopyFolder::for_launcher(&home)?;
-    let copy = folder.path().join("lumen-launcher");
-    // Linux names the running image itself, whatever has happened to its path since.
-    if cfg!(any(target_os = "linux", target_os = "android")) {
-        std::fs::copy("/proc/self/exe", &copy)?;
-    } else {
-        std::fs::copy(&driver.exe, &copy)?;
-        if driver.identity.is_none() || identity(&driver.exe) != driver.identity {
-            return Err(std::io::Error::other(
-                "the program was replaced while running",
-            ));
-        }
-    }
-    probe(&copy)?;
-    crate::scratch::keep_launcher(folder);
-    Ok(copy)
-}
-
-fn probe(copy: &Path) -> std::io::Result<()> {
-    let mut tries = 0;
-    let status = loop {
-        match login_env::system_command(copy).arg(PROBE).status() {
-            // A child forked on another thread may hold the file open for writing an instant.
-            Err(err) if err.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
-                tries += 1;
-                std::thread::yield_now();
-            }
-            other => break other?,
-        }
-    };
-    status
-        .success()
-        .then_some(())
-        .ok_or_else(|| std::io::Error::other("the copy does not run"))
 }
 
 /// What `ssh` and `git` hand their askpass program: a sentence that ends in a colon or a

@@ -6,14 +6,19 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use lumen_common::isolate::for_tests::{Layer, linger_for, take_away, token};
 use lumen_documents::{
     Bitmap, Cancel, Error, Fault, TIME_LIMIT_SECONDS, fail_for_tests, helper_id, load_pdf,
     load_svg, use_helper_for_tests,
 };
 
 mod files;
+mod packed;
+mod page;
 
-use files::{deflate, file, page, stream};
+use files::{file, stream};
+use packed::{deflate, pictures};
+use page::page;
 
 /// What the app itself may grow by while a helper fails: both sides of the pipes, the fonts and
 /// the test. The helpers reach for thousands of MiB.
@@ -37,22 +42,38 @@ fn ends<T>(decode: impl FnOnce(&Cancel) -> Result<T, Error>) -> Result<(), Error
     let grown = lumen_common::testutil::peak_memory().saturating_sub(before);
     assert!(grown < MAX_GROWTH, "this process grew by {grown} bytes");
     assert_ne!(helper_id(), 0, "a helper did the work");
-    assert!(!runs(helper_id()), "the helper is gone");
+    gone();
     result
 }
 
-fn runs(id: u32) -> bool {
+/// The command lines of the helpers of this process, the decoder inside a sandbox included.
+fn helpers() -> Vec<String> {
     let mut command = if cfg!(windows) {
+        // Windows shows no command lines this way; there the helper is one process.
         let mut command = lumen_common::proc::command("tasklist");
-        command.args(["/NH", "/FI", &format!("PID eq {id}")]);
+        command.args(["/NH", "/FI", &format!("PID eq {}", helper_id())]);
         command
     } else {
         let mut command = lumen_common::proc::command("ps");
-        command.args(["-o", "pid=", "-p", &id.to_string()]);
+        command.args(["-A", "-ww", "-o", "command="]);
         command
     };
     let out = command.output().expect("process list");
-    String::from_utf8_lossy(&out.stdout).contains(&id.to_string())
+    let mark = if cfg!(windows) {
+        helper_id().to_string()
+    } else {
+        token()
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|line| line.contains(&mark))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Wait for the helpers to be gone: another thread collects them.
+fn gone() {
+    lumen_common::testutil::wait_for("the helpers to be gone", || helpers().is_empty());
 }
 
 fn first_page(data: Vec<u8>, cancel: &Cancel) -> Result<Bitmap, Error> {
@@ -71,21 +92,8 @@ fn first_drawing(data: Vec<u8>, cancel: &Cancel) -> Result<Bitmap, Error> {
 
 /// A page that draws the picture with this dictionary and body.
 fn picture(dictionary: &str, body: &[u8]) -> Vec<u8> {
-    file(&[
-        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R \
-          /Resources << /XObject << /I 5 0 R >> >> >>"
-            .to_vec(),
-        stream("", b"100 0 0 100 0 0 cm /I Do"),
-        stream(
-            &format!(
-                "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 1 \
-                 {dictionary}"
-            ),
-            body,
-        ),
-    ])
+    let dictionary = format!("/ColorSpace /DeviceGray /BitsPerComponent 1 {dictionary}");
+    pictures(&[(dictionary, body)])
 }
 
 fn fax(columns: &str) -> Vec<u8> {
@@ -100,11 +108,10 @@ fn fax(columns: &str) -> Vec<u8> {
 
 #[test]
 fn a_fax_picture_of_enormous_rows() {
-    let refused = ends(|cancel| first_page(fax("Columns"), cancel));
-    assert_eq!(refused, Err(Error::TooLarge), "seen beforehand");
-    // The same name in another spelling: only the library finds the size.
-    let decoded = ends(|cancel| first_page(fax("Col#75mns"), cancel));
-    assert_eq!(decoded, Err(Error::Memory));
+    for columns in ["Columns", "Col#75mns"] {
+        let decoded = ends(|cancel| first_page(fax(columns), cancel));
+        assert_eq!(decoded, Err(Error::Memory), "{columns}");
+    }
 }
 
 #[test]
@@ -225,33 +232,41 @@ fn each_limit_ends_the_helper_and_has_its_own_message() {
         (Fault::SmallMemory, Error::Memory),
         (Fault::Recursion, Error::TooDeep),
     ] {
-        let result = ends(|cancel| fail_for_tests(fault, cancel));
+        let result = ends(|cancel| fail_for_tests(fault, 0, cancel));
         assert_eq!(result, Err(expected), "{fault:?}");
     }
 }
 
 #[test]
 fn an_endless_decode_ends_at_the_deadline_or_when_it_is_given_up() {
-    let result = ends(|cancel| fail_for_tests(Fault::Endless, cancel));
+    let result = ends(|cancel| fail_for_tests(Fault::Endless, 0, cancel));
     assert_eq!(result, Err(Error::Timeout));
     let cancel = Cancel::default();
     let started = Instant::now();
     let decode = std::thread::spawn({
         let cancel = cancel.clone();
-        move || fail_for_tests(Fault::Endless, &cancel)
+        move || fail_for_tests(Fault::Endless, 0, &cancel)
     });
-    std::thread::sleep(Duration::from_millis(500));
+    lumen_common::testutil::wait_for("the helper to run", || !helpers().is_empty());
+    #[cfg(unix)]
+    assert!(
+        helpers()
+            .iter()
+            .any(|line| !line.contains("sandbox-exec") && !line.contains("bwrap")),
+        "the decoder itself is seen: {:?}",
+        helpers()
+    );
     cancel.cancel();
     assert_eq!(decode.join().expect("joined"), Err(Error::Cancelled));
     assert!(started.elapsed() < Duration::from_secs(5));
-    assert!(!runs(helper_id()));
+    gone();
 }
 
 #[test]
 fn a_panic_in_the_helper_is_no_crash_of_the_app_and_says_nothing_of_the_document() {
     static PANICKED: AtomicBool = AtomicBool::new(false);
     std::panic::set_hook(Box::new(|_| PANICKED.store(true, Ordering::Relaxed)));
-    let result = ends(|cancel| fail_for_tests(Fault::Panic, cancel));
+    let result = ends(|cancel| fail_for_tests(Fault::Panic, 0, cancel));
     let _ = std::panic::take_hook();
     assert!(
         !PANICKED.load(Ordering::Relaxed),
@@ -260,13 +275,109 @@ fn a_panic_in_the_helper_is_no_crash_of_the_app_and_says_nothing_of_the_document
     assert_eq!(result, Err(Error::Broken));
 }
 
-/// Windows has no safe wrapper for the sandbox of a process; there this is not held.
+/// What a helper can reach, with a port of this process to connect to.
+#[cfg(unix)]
+fn reached() -> String {
+    start();
+    let server = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
+    let port = server.local_addr().expect("port").port();
+    fail_for_tests(Fault::Reach, port.into(), &Cancel::default()).expect("an answer")
+}
+
+/// Windows has no safe wrapper for either layer; there nothing of this is held.
 #[cfg(unix)]
 #[test]
-fn the_helper_reaches_no_file_no_network_and_no_process() {
+fn a_helper_reaches_no_file_no_network_and_no_process() {
+    assert_eq!(reached(), "");
+}
+
+#[cfg(unix)]
+#[test]
+fn its_own_limits_hold_without_the_sandbox() {
+    take_away(Layer::Sandbox);
+    assert_eq!(reached(), "");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_sandbox_holds_without_the_limits() {
+    take_away(Layer::Limits);
+    let required = lumen_common::proc::login_env::var_os("LUMEN_REQUIRE_SANDBOX")
+        .is_some_and(|value| value == "1");
+    if matches!(
+        lumen_common::sandbox::support(),
+        lumen_common::sandbox::Support::Unavailable(_)
+    ) && !required
+    {
+        return;
+    }
+    // A process inside bubblewrap is as confined as the helper.
+    let inside = if cfg!(target_os = "macos") {
+        ""
+    } else {
+        "process "
+    };
+    assert_eq!(reached(), inside);
+}
+
+#[cfg(unix)]
+#[test]
+fn without_both_layers_a_helper_reaches_everything() {
+    take_away(Layer::Limits);
+    take_away(Layer::Sandbox);
+    assert_eq!(
+        reached(),
+        "file network process ",
+        "so the tests above can fail"
+    );
+}
+
+/// A process that is stuck in the kernel outlives its kill.
+#[test]
+fn a_helper_that_does_not_go_holds_nobody_up() {
     start();
-    let reached = fail_for_tests(Fault::Reach, &Cancel::default());
-    assert_eq!(reached.as_deref(), Ok(""));
+    linger_for(Duration::from_secs(60));
+    for _ in 0..2 {
+        let started = Instant::now();
+        let result = fail_for_tests(Fault::Panic, 0, &Cancel::default());
+        assert_eq!(result, Err(Error::Broken));
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+    // Both places are taken by helpers that are not gone. The next one gives up in the end.
+    let started = Instant::now();
+    let result = fail_for_tests(Fault::Panic, 0, &Cancel::default());
+    assert_eq!(result, Err(Error::Unavailable));
+    assert!(started.elapsed() < Duration::from_secs(u64::from(TIME_LIMIT_SECONDS) + 5));
+}
+
+/// The system writes its crash reports some time after the crash.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_helper_that_aborts_leaves_no_crash_report() {
+    let reports = || {
+        let home = std::env::home_dir().expect("home");
+        std::fs::read_dir(home.join("Library/Logs/DiagnosticReports"))
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|entry| {
+                        let name = entry.file_name();
+                        name.to_string_lossy().starts_with("lumen-document-helper")
+                    })
+                    .count()
+            })
+            .unwrap_or(0)
+    };
+    let before = reports();
+    for (fault, expected) in [
+        (Fault::LargeMemory, Error::Memory),
+        (Fault::Recursion, Error::TooDeep),
+    ] {
+        let result = ends(|cancel| fail_for_tests(fault, 0, cancel));
+        assert_eq!(result, Err(expected));
+    }
+    std::thread::sleep(Duration::from_secs(8));
+    assert_eq!(reports(), before);
 }
 
 #[test]

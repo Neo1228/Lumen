@@ -113,13 +113,21 @@ pub(crate) fn read(number: u64) -> Option<(Data, u32)> {
     Some((data, face.index))
 }
 
-/// [`find`], from wherever this runs.
+/// [`find`], from wherever this runs. A helper keeps each answer, also that there is no face: a
+/// diagram asks the same for every label, and looking through all installed faces takes long.
 fn face(ask: &Ask) -> Option<u64> {
-    if helper::is_helper() {
-        helper::ask_face(ask)
-    } else {
-        find(ask)
+    static ANSWERS: Mutex<Option<HashMap<Ask, Option<u64>>>> = Mutex::new(None);
+    if !helper::is_helper() {
+        return find(ask);
     }
+    let mut answers = ANSWERS.lock().unwrap_or_else(PoisonError::into_inner);
+    let answers = answers.get_or_insert_default();
+    if let Some(known) = answers.get(ask) {
+        return *known;
+    }
+    let found = helper::ask_face(ask);
+    answers.insert(ask.clone(), found);
+    found
 }
 
 /// [`read`], from wherever this runs. A helper keeps what it was sent.
