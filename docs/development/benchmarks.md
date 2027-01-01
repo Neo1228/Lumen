@@ -58,8 +58,8 @@ blocked by it.
 
 | `target/release/lumen`, macOS arm64 | Bytes |
 | --- | --- |
-| Recorded baseline, 2027-01-01 | 105,006,400 |
-| Budget (baseline + 10%) | 115,507,040 |
+| Recorded baseline, 2027-01-01 | 105,003,520 |
+| Budget (baseline + 10%) | 115,503,872 |
 
 The baseline before was 90,530,672 (2026-12-30), with a budget of 99,583,739. `main` had grown to 97,504,000 when SVG files and PDF pages began to be drawn without outside programs, which adds about 7.5 MB:
 

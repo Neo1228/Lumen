@@ -9,10 +9,10 @@
 # what grew, and update docs/development/benchmarks.md.
 set -euo pipefail
 
-# Measured 2027-01-01 (commit f1898f80) with the release profile of Cargo.toml. It was 90530672 on
+# Measured 2027-01-01 (commit f75bf16a) with the release profile of Cargo.toml. It was 90530672 on
 # 2026-12-30. SVG files and PDF pages drawn without outside programs are about 7.5 MB of the growth;
 # docs/development/benchmarks.md lists where they are.
-BASE_BYTES=105006400
+BASE_BYTES=105003520
 BUDGET_BYTES=$((BASE_BYTES + BASE_BYTES / 10))
 
 bin="${1:?usage: size_budget.sh <release binary>}"
