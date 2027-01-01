@@ -13,6 +13,7 @@ use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
 #[cfg(test)]
 mod deadline_tests;
 mod exclude;
+mod held;
 mod run;
 use exclude::exclude_folder;
 pub use run::cancellable;
@@ -814,6 +815,7 @@ fn remove_in(
         args.push("--force");
     }
     args.push(&path_text);
+    held::wait_until_free(path);
     run(root, &args).map_err(|reason| format!("git worktree remove failed: {reason}"))?;
     if delete_branch && let Some(branch) = branch {
         // `-d` refuses an unmerged branch, which is exactly the safety wanted here.
