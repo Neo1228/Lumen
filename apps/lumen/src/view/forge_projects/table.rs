@@ -2,11 +2,11 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_XS;
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_SM,
+    SPACE_2XS, SPACE_MD, SPACE_SM, fg_body,
+};
 use crate::view::widgets::empty_state;
-use crate::view::theme::{CONTROL, CONTROL_COMPACT};
-use crate::view::theme::LINE_H_SMALL;
 
 pub(super) fn col_width(field: &ProjectField) -> f32 {
     match field.data_type.as_str() {

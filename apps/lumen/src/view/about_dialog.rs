@@ -4,19 +4,18 @@ use crate::state::{SettingsPane, UpdateStatus};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::{FS_SMALL, SCRIM_ALPHA, SPACE_MD, SPACE_SM, fg_body, fg_text, muted};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL, FS_TITLE, LINE_H_SMALL, LINE_H_TITLE, SCRIM_ALPHA,
+    SPACE_3XL, SPACE_MD, fg_body, fg_text, muted,
+};
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, modal_overlay, scrim, spacer,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL, SPACE_3XL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
-use crate::view::theme::FS_TITLE;
-use crate::view::theme::LINE_H_TITLE;
 
 const PANEL_PAD: f32 = SPACE_3XL;
 const PANEL_W: f32 = 488.0;
-const PANEL_H: f32 = 298.0;
+const PANEL_H: f32 = 300.0;
 
 /// The outcome of an update check; nothing before one was asked for, as the button says it.
 fn update_status(state: &State) -> Option<String> {
@@ -71,7 +70,7 @@ fn info_row(label: &str, value: &str, width: f32) -> El {
     row()
         .size(
             Size::Grow(1.0),
-            Size::Fixed(6.0 + 16.0 * lines.len().max(1) as f32),
+            Size::Fixed(SPACE_MD + LINE_H_SMALL * lines.len().max(1) as f32),
         )
         .gap(SPACE_MD)
         .align(Align::Center)
@@ -104,13 +103,18 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
         .role("dialog")
         .label(title.clone())
         .padding(Edges::all(PANEL_PAD))
-        .gap(SPACE_SM)
+        .gap(SPACE_MD)
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
-                .child(fixed_label_semibold(&title, FS_TITLE, fg_text(), LINE_H_TITLE)),
+                .child(fixed_label_semibold(
+                    &title,
+                    FS_TITLE,
+                    fg_text(),
+                    LINE_H_TITLE,
+                )),
         )
         .child(
             row()

@@ -1,6 +1,7 @@
 //! The measured parts of a message: wrapped runs, code blocks and tables.
 
 use super::*;
+use crate::view::theme::{FS_BODY as BODY, FS_SMALL as SMALL, prose_measure};
 
 /// Which box a wrapped run lives in: the width it wraps to at a chat width.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -30,10 +31,10 @@ impl Lane {
     pub(super) fn width(self, chat_w: f32) -> f32 {
         match self {
             Self::Bubble => (chat_w * 0.80).clamp(140.0, (chat_w - 4.0).max(140.0)) - 30.0,
-            Self::Prose => (chat_w - 24.0).max(60.0),
-            Self::Heading => (chat_w - 24.0).max(60.0) * 0.88,
-            Self::Thought => chat_w - 22.0,
-            Self::Note => chat_w - 28.0,
+            Self::Prose => (chat_w - 24.0).clamp(60.0, prose_measure(BODY)),
+            Self::Heading => (chat_w - 24.0).clamp(60.0, prose_measure(BODY)) * 0.88,
+            Self::Thought => (chat_w - 22.0).min(prose_measure(BODY)),
+            Self::Note => (chat_w - 28.0).min(prose_measure(SMALL)),
         }
     }
 }

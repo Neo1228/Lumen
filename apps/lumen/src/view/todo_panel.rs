@@ -3,20 +3,19 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::State;
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::queue_panel::{Trays, first_page, page};
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::RADIUS_LG;
-use crate::view::theme::{FS_SMALL, edges, muted, red};
-use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL, ICON_LG, ICON_MD, LINE_H_SMALL, RADIUS_LG, RADIUS_SM,
+    edges, muted, red,
+};
 use crate::view::widgets::{ghost_hover_fill, is_hovered, spacer};
 use lumen_i18n::Arg;
 
 use lumen_provider::todo::TodoStatus;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Height of one todo row.
 pub(in crate::view) const TODO_ROW_H: f32 = CONTROL_COMPACT;
@@ -135,9 +134,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32, trays: &Trays) -> 
                     ICON_LG,
                     if hovered { t().text } else { muted() },
                 ))
-                .child(
-                    El::text(title, FS_SMALL, if hovered { t().text } else { muted() }).medium(),
-                )
+                .child(El::text(title, FS_SMALL, if hovered { t().text } else { muted() }).medium())
                 .child(spacer())
                 .child(
                     El::text(progress_text, FS_SMALL, muted())

@@ -3,8 +3,10 @@
 use crate::theme_tokens::mix;
 use crate::view::prelude::*;
 use crate::view::text::text_width_px_weight;
-use crate::view::theme::{ALPHA_STRONG, FS_CAPTION, FS_SMALL, RADIUS_PILL, RADIUS_XS, fg_text, muted, over, wash};
-use crate::view::theme::LINE_H_BODY;
+use crate::view::theme::{
+    ALPHA_STRONG, FS_CAPTION, FS_SMALL, LINE_H_BODY, RADIUS_PILL, RADIUS_XS, fg_text, muted, over,
+    wash,
+};
 
 /// Look of one key cap.
 #[derive(Clone, Copy, Debug)]

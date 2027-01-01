@@ -1,11 +1,10 @@
 //! The Appearance pane.
 
 use super::*;
-use crate::view::theme::ICON_LG;
-use crate::view::theme::SPACE_MD;
-use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY};
-use crate::view::theme::{CONTROL_LARGE, ROW_DETAIL_H};
-use crate::view::theme::FS_BODY;
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, CONTROL_LARGE, FS_BODY, FS_EMPHASIS, ICON_LG, ICON_SM, LINE_H_BODY,
+    ROW_DETAIL_H, SPACE_MD, fg_text, muted,
+};
 
 /// The Theme row's three modes: follow the OS, or force dark or light.
 #[derive(Clone, Copy, PartialEq, Eq)]

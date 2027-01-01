@@ -2,8 +2,11 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
+use crate::view::theme::{
+    ALPHA_TINT, CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM,
+    LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, TEXT_PAIR_H, dim, fg_text,
+    header_surface, muted, over,
+};
 
 // ---- terminal header button --------------------------------------------------------------------
 
@@ -78,7 +81,10 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
     )
     .radius_corners([0.0, RADIUS_SM, RADIUS_SM, 0.0]);
     row()
-        .size(Size::Fixed(uncounted_run_w() + 27.0), Size::Fixed(CONTROL_COMPACT))
+        .size(
+            Size::Fixed(uncounted_run_w() + 27.0),
+            Size::Fixed(CONTROL_COMPACT),
+        )
         .radius(RADIUS_MD)
         .border(over(t().border, header_surface(state)), 1.0)
         .clip()
@@ -115,8 +121,8 @@ pub(super) fn status_popover(
     height: f32,
     children: Vec<El>,
 ) -> El {
-    let pad = PAD + 1.0;
-    let panel_h = 2.0 * pad + 30.0 + body_h;
+    let pad = PAD;
+    let panel_h = 2.0 * pad + CONTROL + body_h;
     let mut menu = menu_surface(key)
         .role("dialog")
         .label(title.to_owned())
@@ -202,7 +208,7 @@ pub(super) fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
             tr("shell.status.keepawake_off")
         }
     );
-    let inner = PANEL_W - 2.0 * (PAD + 1.0);
+    let inner = PANEL_W - 2.0 * PAD;
     let modes: [(KeepAwakeMode, &str, &str); 3] = [
         (
             KeepAwakeMode::Always,
@@ -257,7 +263,7 @@ pub(super) fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
                 })
                 .child(
                     col()
-                        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
+                        .size(Size::Grow(1.0), Size::Fixed(TEXT_PAIR_H))
                         .gap(0.0)
                         .justify(Justify::Center)
                         .child(fixed_label_medium(&label, FS_BODY, fg_text(), LINE_H_BODY))
@@ -272,7 +278,7 @@ pub(super) fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
         &tr("shell.status.caffeinate_title"),
         &status,
         PANEL_W,
-        3.0 * 46.0,
+        3.0 * ROW_DETAIL_H,
         width,
         height,
         children,

@@ -122,7 +122,26 @@ fn prepare_headless<S: 'static>(
         advance_seconds(spec, &mut runtime, at);
         pump_ticks(spec, &mut runtime);
     }
+    if options.scene.is_some() {
+        hold_scene_press(spec, &mut runtime);
+    }
     Ok(runtime)
+}
+
+/// Hold down the element the scene asks for, as the pointer would: the app hears of the hover
+/// first, and the fades of the hover fill run to their end.
+fn hold_scene_press<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>) {
+    let Some(key) = spec.scene_pressed.and_then(|held| held(runtime.state())) else {
+        return;
+    };
+    if !runtime.press_key(&key) {
+        return;
+    }
+    if let Some(on_hover) = spec.on_hover {
+        on_hover(runtime.state_mut(), Some(key));
+    }
+    runtime.frame(0.0);
+    runtime.frame(1.0);
 }
 
 /// Write the outputs a headless run was asked for (`--tree`, `--a11y`, `--snap`).

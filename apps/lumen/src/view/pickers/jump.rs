@@ -5,12 +5,12 @@ use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::{SPACE_3XL, SPACE_LG};
 use crate::theme_tokens::{SPACE_MD, SPACE_SM};
 use crate::view::field::{FieldLook, query_line};
-use crate::view::theme::Elevation;
+use crate::view::theme::{
+    ALPHA_EDGE, ALPHA_FAINT, ALPHA_HOVER_STRONG, ALPHA_ROW_HOVER, ALPHA_TINT, CONTROL,
+    CONTROL_COMPACT, CONTROL_LARGE, Elevation, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, ICON_LG,
+    ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over,
+};
 use crate::view::widgets::menu::MenuItem;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
-use crate::view::theme::FS_EMPHASIS;
-use crate::view::theme::FS_SMALL;
 
 /// Jump palette dialog: a 900px surface with a bordered 58px search field inset 12px that carries
 /// the Filter pill, uppercase section labels, 48px rows (status dot, bold name, age and branch,
@@ -22,7 +22,7 @@ pub(super) const JUMP_TOP_FRAC: f32 = 0.10;
 pub(super) const JUMP_TOP_MAX: f32 = 65.0;
 
 /// 12px with the 1px border folded into the inset.
-pub(super) const JUMP_INSET: f32 = SPACE_LG + HAIRLINE;
+pub(super) const JUMP_INSET: f32 = SPACE_LG;
 
 pub(super) const JUMP_FIELD_H: f32 = 56.0;
 
@@ -107,7 +107,7 @@ pub(super) fn jump_filter_menu(state: &State, left: f32, top: f32, width: f32, h
         .label(tr("picker.key.filter"))
         .size(
             Size::Fixed(JUMP_MENU_W),
-            Size::Fixed(2.0 * SPACE_MD + JumpFilter::ALL.len() as f32 * 26.0),
+            Size::Fixed(2.0 * SPACE_MD + JumpFilter::ALL.len() as f32 * CONTROL_COMPACT),
         );
     let item_w = JUMP_MENU_W - 2.0 * SPACE_MD;
     for filter in JumpFilter::ALL {
@@ -122,7 +122,7 @@ pub(super) fn jump_filter_menu(state: &State, left: f32, top: f32, width: f32, h
             format!("jump.filter.{}", filter.slug()),
             &label,
             item_w,
-            26.0,
+            CONTROL_COMPACT,
             FS_BODY,
         )
         .leading(check)
@@ -149,7 +149,7 @@ pub(super) fn jump_filter_menu(state: &State, left: f32, top: f32, width: f32, h
         left,
         top,
         JUMP_MENU_W,
-        2.0 * SPACE_MD + JumpFilter::ALL.len() as f32 * 26.0,
+        2.0 * SPACE_MD + JumpFilter::ALL.len() as f32 * CONTROL_COMPACT,
         RADIUS_LG,
     ) {
         layer = layer.child(shadow);
@@ -176,7 +176,7 @@ pub(super) fn jump_open_row(state: &State, dialog_w: f32, outer_h: f32) -> (El, 
     let title = picker_title(PickerKind::Jump);
     let list = picker_listbox(&title, count, items, "listbox")
         .size(Size::Grow(1.0), Size::Grow(1.0))
-        .padding(edges(JUMP_INSET - 1.0, 0.0, JUMP_INSET - 1.0, 0.0))
+        .padding(edges(JUMP_INSET, 0.0, JUMP_INSET, 0.0))
         .gap(0.0);
     let mut panel = picker_panel_shell(state, dialog_w, panel_h)
         .modal()
@@ -294,7 +294,12 @@ pub(super) fn jump_filter_chips(state: &State) -> El {
                         .padding(Edges::xy(SPACE_MD, 0.0))
                         .gap(SPACE_SM)
                         .align(Align::Center)
-                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), LINE_H_SMALL))
+                        .child(fixed_label_medium(
+                            &label,
+                            FS_SMALL,
+                            fg_text(),
+                            LINE_H_SMALL,
+                        ))
                         .child(El::icon(icons::svg(AppIcon::Close), ICON_SM, muted())),
                     |s: &mut State| s.set_jump_filter(JumpFilter::All),
                 ),
@@ -305,7 +310,7 @@ pub(super) fn jump_filter_chips(state: &State) -> El {
 pub(super) fn jump_footer() -> El {
     let mut footer = row()
         .size(Size::Grow(1.0), Size::Fixed(JUMP_FOOTER_H - 1.0))
-        .padding(Edges::xy(SPACE_3XL + HAIRLINE, 0.0))
+        .padding(Edges::xy(SPACE_3XL, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .justify(Justify::End);
@@ -317,9 +322,12 @@ pub(super) fn jump_footer() -> El {
         ("@", tr("picker.key.bots")),
     ];
     for (key, caption) in captions {
-        footer = footer
-            .child(keycap(key))
-            .child(fixed_label(&caption, FS_CAPTION, muted(), LINE_H_SMALL));
+        footer = footer.child(keycap(key)).child(fixed_label(
+            &caption,
+            FS_CAPTION,
+            muted(),
+            LINE_H_SMALL,
+        ));
     }
     footer
 }

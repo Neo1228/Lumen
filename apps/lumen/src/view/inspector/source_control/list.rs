@@ -1,9 +1,10 @@
 //! The Source Control panel: everything under the activity bar.
 
 use super::*;
-use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_SM, SPACE_2XS, SPACE_MD, SPACE_SM,
+    SPACE_XS, divider, edges, fg_text, inspector_surface,
+};
 
 /// Everything under the activity bar while the Source Control tab shows.
 pub(in crate::view) fn inspector_source_control(state: &State, width: f32, height: f32) -> El {

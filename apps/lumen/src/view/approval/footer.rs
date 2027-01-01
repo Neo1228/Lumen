@@ -1,10 +1,11 @@
 //! The answer buttons and the rows of other sessions.
 
 use super::*;
-use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::ICON_MD;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{
+    FS_BODY, FS_SMALL, ICON_MD, RADIUS_MD, ROW_DETAIL_H, edges, fg_body, muted,
+};
 use crate::view::widgets::enter::{self, Side};
-use crate::view::theme::{ROW_DETAIL_H};
 
 /// Rows that name other chats waiting for an answer, and the most of them shown.
 pub(super) const FOREIGN_ROW_H: f32 = ROW_DETAIL_H;

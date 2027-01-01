@@ -4,7 +4,10 @@
 //! `index_markdown_with`); each frame then builds the blocks that overlap the viewport. The cost of
 //! a frame follows the window, not the file.
 
-use crate::view::theme::FS_CAPTION;
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD,
+    SPACE_3XL, SPACE_4XL, SPACE_LG, SPACE_MD, SPACE_XL, edges, fg_body, muted, over, t,
+};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -15,10 +18,7 @@ use crate::view::chat::select;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{SPACE_LG, edges, fg_body, muted, over, t};
 use crate::view::widgets::ElExt as _;
-use crate::view::theme::{FS_BODY, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_3XL, SPACE_4XL, SPACE_MD, SPACE_XL};
-use crate::view::theme::{CONTROL_COMPACT};
 
 /// Body type size of the preview.
 const BODY_SIZE: f32 = FS_BODY;

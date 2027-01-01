@@ -4,13 +4,15 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{PickerKind, UsageLimitKind, UsageLimitPhase, UsageLimitView};
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text, muted, red, yellow};
-use crate::view::theme::{ICON_LG, ICON_MD};
-use crate::view::theme::{ICON_SM};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, ICON_MD, ICON_SM,
+    LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text, muted,
+    red, yellow,
+};
 use crate::view::widgets::controls::{
     Button, ButtonSize, ButtonSpec, ButtonVariant, IconButtonSpec,
 };
@@ -22,8 +24,6 @@ use crate::view::widgets::{
     is_hovered, spacer,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Banner row: 33px with its padding, then a 1 px rule.
 pub(super) const BANNER_ROW_H: f32 = CONTROL_LARGE;
@@ -271,7 +271,12 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
                 .size(Size::Fixed(model_w), Size::Fixed(PILL_H_PX))
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.set_picker(PickerKind::Models))
-                .child(fixed_label_medium(&model, FS_SMALL, fg_body(), LINE_H_SMALL)),
+                .child(fixed_label_medium(
+                    &model,
+                    FS_SMALL,
+                    fg_body(),
+                    LINE_H_SMALL,
+                )),
         );
     if !effort_shown.is_empty() {
         pill = pill.child(
@@ -458,7 +463,12 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
                         .border(composer_border(), 1.0)
                         .radius(RADIUS_MD)
                         .center()
-                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), LINE_H_SMALL)),
+                        .child(fixed_label_medium(
+                            &label,
+                            FS_SMALL,
+                            fg_text(),
+                            LINE_H_SMALL,
+                        )),
                     |s: &mut State| {
                         s.continue_after_usage_limit();
                     },
@@ -673,7 +683,12 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
         if index == 0 {
             let head: String = line.chars().take(layout.label_chars).collect();
             let tail: String = line.chars().skip(layout.label_chars).collect();
-            line_row = line_row.child(fixed_label_semibold(&head, FS_SMALL, fg_text(), LINE_H_SMALL));
+            line_row = line_row.child(fixed_label_semibold(
+                &head,
+                FS_SMALL,
+                fg_text(),
+                LINE_H_SMALL,
+            ));
             if !tail.is_empty() {
                 line_row = line_row.child(fixed_label(&tail, FS_SMALL, muted(), LINE_H_SMALL));
             }

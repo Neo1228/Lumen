@@ -4,11 +4,10 @@
 use crate::state::StatusKind;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::RADIUS_MD;
-use crate::view::theme::{FS_BODY, SPACE_XL, SPACE_MD, fg_text, red};
+use crate::view::theme::{
+    CONTROL_LARGE, FS_BODY, LINE_H_BODY, RADIUS_MD, SPACE_2XL, SPACE_MD, SPACE_XL, fg_text, red,
+};
 use crate::view::widgets::fixed_label;
-use crate::view::theme::{LINE_H_BODY, SPACE_2XL};
-use crate::view::theme::{CONTROL_LARGE};
 
 const PILL_H: f32 = CONTROL_LARGE;
 const BOTTOM_GAP: f32 = SPACE_2XL;

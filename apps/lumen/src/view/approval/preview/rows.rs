@@ -1,8 +1,10 @@
 //! The header and rows of the change preview.
 
 use super::*;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_BODY,
+    LINE_H_SMALL, SPACE_SM, SPACE_XS, dim, edges, fg_body, fg_text, muted,
+};
 
 /// Glyph, title, badge, "Choose parts" and Stop. The layout switch and the answers of each file
 /// and hunk come with the choosing: the card asks one question until then.
@@ -69,8 +71,14 @@ pub(super) fn preview_header(
         .gap(SPACE_SM)
         .child(shield_icon(dim(), ICON_MD))
         .child(
-            sized_label(header_title, FS_BODY, fg_body(), LINE_H_BODY, FontWeight::Medium)
-                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER)),
+            sized_label(
+                header_title,
+                FS_BODY,
+                fg_body(),
+                LINE_H_BODY,
+                FontWeight::Medium,
+            )
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER)),
         )
         .child(badge.unwrap_or_else(|| row().size(Size::Fixed(0.0), Size::Fixed(1.0))))
         .child(if has_layout { layout_button } else { row() })
@@ -249,7 +257,8 @@ pub(super) fn hunk_row(
     } else if denied {
         let word = tr("permission.card.skipped");
         let width = text_width_px(&word, FS_CAPTION, true).ceil() + 1.0;
-        let tag = El::text(word, FS_CAPTION, muted()).size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL));
+        let tag =
+            El::text(word, FS_CAPTION, muted()).size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL));
         diff_preview::hunk_header(inner_w, &hunk.header, added, removed, tag, width)
     } else {
         diff_preview::hunk_header(inner_w, &hunk.header, added, removed, row(), 0.0)

@@ -9,13 +9,15 @@ use crate::theme_tokens::mix;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, cyan, dim, edges, fg_text, green, muted, yellow};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY,
+    FS_CAPTION, FS_SMALL, ICON_MD, ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_XS,
+    ROW_DETAIL_H, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, cyan, dim, edges, fg_text,
+    green, muted, yellow,
+};
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, ROW_DETAIL_H};
 
 const LANE_GAP: f32 = SPACE_MD;
 const LANE_HEADER_H: f32 = CONTROL_LARGE;

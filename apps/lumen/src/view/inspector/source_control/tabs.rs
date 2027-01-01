@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::panes::inspector_view;
+use crate::view::theme::{RADIUS_MD, sidebar_surface};
 
 /// Which of `count` tabs get a slot in a bar `room` wide, and whether the rest need the overflow
 /// button. The active tab always keeps a slot.

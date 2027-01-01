@@ -1,9 +1,11 @@
 //! The new bot, import and share dialogs.
 
 use super::*;
-use crate::view::theme::{SPACE_XL, SPACE_2XL, SPACE_MD, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, ICON_LG, ICON_MD,
+    ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_XS, SCRIM_ALPHA, SPACE_2XL,
+    SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, control_border, divider, edges, fg_text, muted,
+};
 
 pub(in crate::view) fn bots_templates_overlay(
     state: &State,
@@ -448,7 +450,8 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
                         }),
                 )
                 .child(
-                    El::text(label, FS_BODY, fg_text()).size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
+                    El::text(label, FS_BODY, fg_text())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                 ),
             press,
         )

@@ -5,13 +5,14 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_bytes, shorten};
-use crate::view::theme::{ALPHA_EDGE, ALPHA_SOFT, ALPHA_TINT, SPACE_XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{FS_SMALL, RADIUS_XS, accent, divider, fg_text, muted, sidebar_surface};
+use crate::view::theme::{
+    ALPHA_EDGE, ALPHA_SOFT, ALPHA_TINT, CONTROL, CONTROL_COMPACT, FS_SMALL, LINE_H_SMALL,
+    RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, accent, divider, fg_text, muted,
+    sidebar_surface,
+};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::hairline;
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
 const TABLE_ROW_H: f32 = CONTROL_COMPACT;
 /// Height of the toolbar above an editable grid.
@@ -141,8 +142,8 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
     let tool_h = if editable { TABLE_TOOL_H + 1.0 } else { 0.0 };
     let selection = state.table_selection().filter(|_| editable);
     let editing = state.table_cell_edit();
-    // Body height less the 6px padding above and below and the 26px summary row.
-    let view_h = (body_h - 38.0 - tool_h).max(40.0);
+    // Body height less its padding and the summary row.
+    let view_h = (body_h - 2.0 * SPACE_XS - CONTROL_COMPACT - tool_h).max(40.0);
     let total_rows = 1 + data.rows.len();
     let total_h = total_rows as f32 * TABLE_ROW_H + 20.0;
     state.report_viewer_extent(&viewer.path, total_h, view_h);
@@ -190,9 +191,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
             .padding(Edges::xy(SPACE_XS, 0.0))
             .align(Align::Center)
             .child(El::text(shown_before.clone(), FS_SMALL, fg_text()).size(
-                Size::Fixed(
-                    crate::view::text::text_width_px(&shown_before, FS_SMALL, false) + 1.0,
-                ),
+                Size::Fixed(crate::view::text::text_width_px(&shown_before, FS_SMALL, false) + 1.0),
                 Size::Fixed(TABLE_CELL_H),
             ))
             .child(
@@ -201,9 +200,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
                     .fill(accent()),
             )
             .child(El::text(shown_after.clone(), FS_SMALL, fg_text()).size(
-                Size::Fixed(
-                    crate::view::text::text_width_px(&shown_after, FS_SMALL, false) + 1.0,
-                ),
+                Size::Fixed(crate::view::text::text_width_px(&shown_after, FS_SMALL, false) + 1.0),
                 Size::Fixed(TABLE_CELL_H),
             ))
     };
@@ -330,7 +327,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
     };
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
-        .padding(Edges::xy(0.0, SPACE_SM));
+        .padding(Edges::xy(0.0, SPACE_XS));
     if editable {
         body = body
             .child(table_toolbar(state, width))

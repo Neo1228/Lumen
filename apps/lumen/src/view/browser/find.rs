@@ -2,10 +2,10 @@
 
 use super::*;
 use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{SPACE_MD, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_XS,
+    edges, muted,
+};
 
 pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
     let ui = state.browser();

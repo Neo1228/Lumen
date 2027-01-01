@@ -11,15 +11,15 @@ use crate::view::settings::rows::{
     settings_info_row, settings_select_row, settings_switch_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_SMALL, FS_TITLE, ICON_MD, SPACE_2XL, SPACE_MD};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_MD,
+    LINE_H_BODY, LINE_H_SMALL, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL,
+};
 use crate::view::widgets::controls::ConfirmButton;
 use lumen_i18n::Arg;
 
 mod links;
 use links::{link_rows, profile_rows};
-use crate::view::theme::{FS_CAPTION, FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL, SPACE_LG, SPACE_XL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
-use crate::view::theme::FS_BODY;
 
 const ZOOMS: [(&str, &str); 7] = [
     ("50%", "50%"),
@@ -106,7 +106,7 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
         list_h += card_h + if i > 0 { 8.0 } else { 0.0 };
         list = list.child(card_el);
     }
-    let hint_lines = crate::view::text::wrap_to_width(&hint, FS_SMALL, inner_w, false);
+    let hint_lines = crate::view::text::wrap_help(&hint, FS_SMALL, inner_w);
     let hint_h = 16.0 * hint_lines.len().max(1) as f32;
     let mut hint_col = col().size(Size::Grow(1.0), Size::Fixed(hint_h));
     for line in &hint_lines {
@@ -569,7 +569,11 @@ pub(in crate::view) fn browser_dialog_overlay(
         return None;
     }
     let dialog_error = state.pane_prefs().browser_dialog_error.clone();
-    let error_h = if dialog_error.is_empty() { 0.0 } else { 26.0 };
+    let error_h = if dialog_error.is_empty() {
+        0.0
+    } else {
+        LINE_H_SMALL + SPACE_MD
+    };
     let (panel_w, panel_h, title): (f32, f32, &str) =
         (520.0, 228.0 + error_h, "Import browser cookies");
     let panel_w = panel_w.min(width - 32.0).max(280.0);
@@ -625,7 +629,7 @@ pub(in crate::view) fn browser_dialog_overlay(
             "settings.browser_cookies_path",
             inner_w,
         );
-        let lines = crate::view::text::wrap_to_width(&description, FS_SMALL, inner_w, false);
+        let lines = crate::view::text::wrap_help(&description, FS_SMALL, inner_w);
         let desc_h = lines.len().max(1) as f32 * 16.0;
         let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
         for line in lines {

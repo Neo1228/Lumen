@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::state::{ApprovalMode, PermissionRow};
+use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_SM};
 use lumen_provider::HarnessMode;
 
 /// lucide `hand` (Ask for approval).

@@ -6,10 +6,10 @@
 
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::ICON_LG;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_XS, TextRole, dim, edges, fg_text, muted};
-use crate::view::theme::{LINE_H_SMALL, SPACE_3XL, SPACE_LG, SPACE_XL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_LG, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
+    SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TextRole, dim, edges, fg_text, muted,
+};
 
 /// Skeleton row height and gap.
 pub(in crate::view) const SKELETON_ROW_H: f32 = 12.0;
@@ -47,7 +47,7 @@ pub(in crate::view) fn inline_empty(title: &str, hint: &str, width: f32) -> El {
     let hint_lines: Vec<String> = if hint.is_empty() {
         Vec::new()
     } else {
-        wrap_to_width(hint, small.size, (width - 2.0 * SPACE_MD).max(80.0), false)
+        crate::view::text::wrap_help(hint, small.size, (width - 2.0 * SPACE_MD).max(80.0))
     };
     let title_w = (width - 2.0 * SPACE_MD).max(80.0);
     let mut title_lines = wrap_to_width(title, line.size, title_w, false);
@@ -174,7 +174,7 @@ pub(in crate::view) fn empty_state(
             .fit_content()
             .height(Size::Fixed(20.0)),
     );
-    for line in wrap_to_width(hint, FS_CAPTION, (width - 32.0).max(80.0), false)
+    for line in crate::view::text::wrap_help(hint, FS_CAPTION, (width - 32.0).max(80.0))
         .into_iter()
         .take(4)
     {
@@ -226,12 +226,13 @@ pub(in crate::view) fn panel_note(
                 .medium()
                 .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         );
-    for line in wrap_to_width(detail, FS_CAPTION, (width - 32.0).max(80.0), false)
+    for line in crate::view::text::wrap_help(detail, FS_CAPTION, (width - 32.0).max(80.0))
         .into_iter()
         .take(8)
     {
-        body =
-            body.child(El::text(line, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)));
+        body = body.child(
+            El::text(line, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+        );
     }
     if let Some((key, label, press)) = action {
         body = body.child(
@@ -242,7 +243,11 @@ pub(in crate::view) fn panel_note(
                 .radius(RADIUS_MD)
                 .center()
                 .on_press(move |s: &mut State| press(s))
-                .child(El::text(label, FS_CAPTION, fg_text()).medium().fit_content()),
+                .child(
+                    El::text(label, FS_CAPTION, fg_text())
+                        .medium()
+                        .fit_content(),
+                ),
         );
     }
     body

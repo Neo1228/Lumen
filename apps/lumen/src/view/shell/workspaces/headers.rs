@@ -3,10 +3,10 @@
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::text::monogram;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{FS_CAPTION, LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
-use crate::view::theme::ICON_MD;
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, fg_text, muted,
+};
 
 pub(super) fn empty_text(section: &WorkspaceSection) -> String {
     if section.view.scanning {
@@ -85,6 +85,11 @@ pub(super) fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -
         .child(action)
 }
 
+/// Width of a [`sidebar_text_button`] with `label`.
+fn sidebar_text_button_w(label: &str) -> f32 {
+    (text_width_px(label, FS_CAPTION, true) + 1.0).ceil() + 12.0
+}
+
 /// A compact text action at the trailing edge of an empty-state row.
 pub(super) fn sidebar_text_button(
     state: &State,
@@ -96,7 +101,7 @@ pub(super) fn sidebar_text_button(
     let spec = ButtonSpec::new(key, label)
         .variant(ButtonVariant::Ghost)
         .height(CONTROL_COMPACT)
-        .width((text_width_px(label, FS_CAPTION, false) + 1.0).ceil() + 12.0)
+        .width(sidebar_text_button_w(label))
         .font(FS_CAPTION)
         .radius(RADIUS_SM);
     Button::new(spec)
@@ -113,6 +118,15 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
     } else {
         tr("sidebar_home.workspaces.no_projects")
     };
+    let add_label = tr("sidebar_home.landing.add_project");
+    // The note gives way to the button: both row paddings, and the gaps around the spacer.
+    let note_w = (width
+        - 2.0 * SIDEBAR_INSET
+        - SPACE_MD
+        - SPACE_2XS
+        - 2.0 * SPACE_SM
+        - sidebar_text_button_w(&add_label))
+    .max(40.0);
     vec![
         col()
             .key("sidebar.projects")
@@ -144,7 +158,7 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
                         scanning.then(|| El::icon(icons::svg(AppIcon::Refresh), ICON_SM, muted())),
                     )
                     .child(fixed_label(
-                        &fit_text(&note, FS_SMALL, (width - 120.0).max(40.0), false),
+                        &fit_text(&note, FS_SMALL, note_w, false),
                         FS_SMALL,
                         muted(),
                         LINE_H_SMALL,
@@ -154,7 +168,7 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
                         sidebar_text_button(
                             state,
                             "workspaces.empty.add_project",
-                            &tr("sidebar_home.landing.add_project"),
+                            &add_label,
                             State::open_add_repo,
                         )
                     })),
@@ -296,7 +310,8 @@ pub(super) fn group_header(
     let root = group.root.clone();
     let new_root = group.root.clone();
     let letters = monogram(&group.name);
-    let letters_w = crate::view::text::text_width_px_weight(&letters, FS_CAPTION, FontWeight::SemiBold);
+    let letters_w =
+        crate::view::text::text_width_px_weight(&letters, FS_CAPTION, FontWeight::SemiBold);
     let badge = row()
         .key(format!("workspaces.repo.badge.{index}"))
         .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))

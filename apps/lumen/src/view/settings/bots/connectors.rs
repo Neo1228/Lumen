@@ -1,7 +1,7 @@
 //! Connector rows and the connector form.
 
 use super::*;
-use crate::view::theme::SPACE_MD;
+use crate::view::theme::{ICON_LG, SPACE_MD, fg_text, muted};
 
 pub(super) fn connector_rows(
     state: &State,

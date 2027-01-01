@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_SM, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_SM, edges,
+};
 
 /// Icon-only source tabs: the active tab carries a 1px underline clipped directly above the 1px
 /// strip rule.

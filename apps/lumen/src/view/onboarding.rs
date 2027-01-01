@@ -8,15 +8,17 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{ALPHA_DIM, ALPHA_HOVER, ALPHA_SOFT, FS_BODY, FS_SMALL, FS_TITLE, RADIUS_XS, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, control_border, dim, divider, edges, fg_body, fg_text, green, muted, red, yellow};
+use crate::view::theme::{
+    ALPHA_DIM, ALPHA_HOVER, ALPHA_SOFT, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL,
+    FS_TITLE, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, RADIUS_SM, RADIUS_XS,
+    ROW_DETAIL_H, SCRIM_ALPHA, SPACE_2XS, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
+    control_border, dim, divider, edges, fg_body, fg_text, green, muted, red, yellow,
+};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, hairline, modal_overlay, scrim, spacer,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL, SPACE_3XL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
-use crate::view::theme::LINE_H_BODY;
 
 mod choice;
 
@@ -26,7 +28,7 @@ const PANEL_PAD: f32 = SPACE_3XL;
 const SCROLL_GUTTER: f32 = SPACE_LG;
 /// Side padding inside a provider tile.
 const TILE_PAD_X: f32 = SPACE_LG;
-const BODY_H: f32 = 421.0;
+const BODY_H: f32 = 416.0;
 /// Height of the step body between the title and the footer.
 const BODY_STEP_H: f32 = 204.0;
 
@@ -143,13 +145,22 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     if step == OnboardingStep::Folder {
-        // Panel border 1 + padding, then progress (24+12), title (50+12), body to the field.
-        let field_y =
-            top - offset + 1.0 + PANEL_PAD + STEP_H + 12.0 + 50.0 + 12.0 + 16.0 + 6.0 + 9.0;
+        // The padding, progress, title and the field label above the field.
+        let field_y = top - offset
+            + PANEL_PAD
+            + STEP_H
+            + SPACE_LG
+            + LINE_H_TITLE
+            + SPACE_XS
+            + LINE_H_BODY
+            + SPACE_LG
+            + LINE_H_SMALL
+            + SPACE_XS
+            + (CONTROL_LARGE - LINE_H_BODY) / 2.0;
         state.report_field_box(
             "onboarding.folder",
             FieldBox {
-                x: left + 1.0 + PANEL_PAD + 1.0 + 10.0,
+                x: left + PANEL_PAD + SPACE_MD,
                 y: field_y,
                 w: (body_w - 24.0).max(40.0),
                 h: LINE_H_BODY,
@@ -271,7 +282,10 @@ fn title_block(step: OnboardingStep, width: f32) -> El {
         1.0
     };
     col()
-        .size(Size::Grow(1.0), Size::Fixed(32.0 + LINE_H_BODY * lines))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(LINE_H_TITLE + SPACE_XS + LINE_H_BODY * lines),
+        )
         .gap(SPACE_XS)
         .child(
             El::text(fit_text(&title, FS_TITLE, width, true), FS_TITLE, fg_text())
@@ -294,7 +308,8 @@ const BASE_TILE_ROWS: usize = 3;
 /// Height the provider step needs beyond the card's usual one.
 fn connect_extra(connections: usize) -> f32 {
     let rows = connections.min(MAX_TILES).div_ceil(2);
-    rows.saturating_sub(BASE_TILE_ROWS) as f32 * (TILE_NAME_H + TILE_STATUS_H + 14.0 + 6.0)
+    rows.saturating_sub(BASE_TILE_ROWS) as f32
+        * (TILE_NAME_H + TILE_STATUS_H + 2.0 * SPACE_MD + SPACE_XS)
 }
 /// Line heights of a tile: the name, then each line of its status.
 const TILE_NAME_H: f32 = LINE_H_SMALL;
@@ -451,7 +466,7 @@ fn connect_body(state: &State, width: f32) -> El {
         .max()
         .unwrap_or(1)
         .max(1);
-    let tile_h = TILE_NAME_H + TILE_STATUS_H * lines as f32 + 14.0;
+    let tile_h = TILE_NAME_H + TILE_STATUS_H * lines as f32 + 2.0 * SPACE_MD;
     let body_h = BODY_STEP_H + connect_extra(connections.len());
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
@@ -552,9 +567,12 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                 .align(Align::Center)
                                 .child(
                                     col()
-                                        .size(Size::Grow(1.0), Size::Fixed(34.0 + extra_h))
+                                        .size(
+                                            Size::Grow(1.0),
+                                            Size::Fixed(2.0 * LINE_H_SMALL + extra_h),
+                                        )
                                         .justify(Justify::Center)
-                                        .gap(SPACE_XS)
+                                        .gap(0.0)
                                         .child(
                                             El::text(label, FS_SMALL, fg_text())
                                                 .medium()
@@ -579,7 +597,10 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                         .then_if(selected, |dot| {
                                             dot.child(
                                                 row()
-                                                    .size(Size::Fixed(5.0), Size::Fixed(5.0))
+                                                    .size(
+                                                        Size::Fixed(SPACE_SM),
+                                                        Size::Fixed(SPACE_SM),
+                                                    )
                                                     .radius(RADIUS_XS)
                                                     .fill(t().accent),
                                             )
@@ -640,7 +661,12 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                 ],
             );
             body = body
-                .child(fixed_label_medium(&field_label, FS_SMALL, fg_body(), LINE_H_SMALL))
+                .child(fixed_label_medium(
+                    &field_label,
+                    FS_SMALL,
+                    fg_body(),
+                    LINE_H_SMALL,
+                ))
                 .child(field)
                 .then_if(state.folder_chooser_available(), |el| {
                     el.child(card_button_with(

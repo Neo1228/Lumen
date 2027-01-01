@@ -2,12 +2,11 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{COMPOSER_FOOTER_CHIP_H, COMPOSER_FOOTER_H, COMPOSER_FOOTER_MT};
-use crate::theme_tokens::{SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_SM, SPACE_XS};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_text, fit_text, mono_width, text_width_px};
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{FS_CAPTION, RADIUS_MD, dim, edges, inline_code};
+use crate::view::theme::{FS_CAPTION, ICON_SM, RADIUS_MD, dim, edges, inline_code};
 use crate::view::widgets::{ghost_hover_fill, is_hovered};
 use lumen_i18n::Arg;
 

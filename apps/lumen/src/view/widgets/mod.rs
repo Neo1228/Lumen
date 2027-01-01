@@ -117,8 +117,8 @@ pub(super) fn blank(height: f32) -> El {
 #[cfg(test)]
 mod align_tests {
     use super::*;
-    use crate::view::theme::FS_CAPTION;
     use crate::theme_tokens::set_dark;
+    use crate::view::theme::FS_CAPTION;
     use crate::view::theme::fg_text;
     use crate::view::widgets::labels::text_line_height;
 

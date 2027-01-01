@@ -12,22 +12,25 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::RADIUS_XS;
-use crate::view::theme::{FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, dim, edges, fg_text, inspector_surface, muted, over};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges, fg_text,
+    inspector_surface, muted, over,
+};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{icon_button, is_hovered, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 const FIELD_H: f32 = CONTROL;
 
 fn label(text: String, inner: f32) -> El {
-    El::text(fit_text(&text, FS_CAPTION, inner, true), FS_CAPTION, muted())
-        .semibold()
-        .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL))
+    El::text(
+        fit_text(&text, FS_CAPTION, inner, true),
+        FS_CAPTION,
+        muted(),
+    )
+    .semibold()
+    .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL))
 }
 
 /// A field that is not the one holding keyboard text now: a press moves the text field to it.
@@ -348,7 +351,8 @@ fn error_card(error: &str, inner: f32) -> El {
         .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD));
     for line in lines {
         card = card.child(
-            El::text(line, FS_CAPTION, tone).size(Size::Fixed(inner - 20.0), Size::Fixed(LINE_H_SMALL)),
+            El::text(line, FS_CAPTION, tone)
+                .size(Size::Fixed(inner - 20.0), Size::Fixed(LINE_H_SMALL)),
         );
     }
     card
@@ -364,7 +368,10 @@ fn created_card(state: &State, url: &str, inner: f32) -> El {
 
     col()
         .key("scm.pr.done")
-        .size(Size::Fixed(inner), Size::Fixed(PILL_H + 46.0))
+        .size(
+            Size::Fixed(inner),
+            Size::Fixed(2.0 * SPACE_MD + 2.0 * LINE_H_SMALL + PILL_H),
+        )
         .fill(mix_alpha(t().accent, 10.0, 255))
         .border(mix_alpha(t().accent, 40.0, 255), 1.0)
         .radius(RADIUS_MD)
@@ -374,7 +381,10 @@ fn created_card(state: &State, url: &str, inner: f32) -> El {
                 .semibold()
                 .size(Size::Fixed(url_w), Size::Fixed(LINE_H_SMALL)),
         )
-        .child(El::mono(shown, FS_CAPTION, muted()).size(Size::Fixed(url_w), Size::Fixed(LINE_H_SMALL)))
+        .child(
+            El::mono(shown, FS_CAPTION, muted())
+                .size(Size::Fixed(url_w), Size::Fixed(LINE_H_SMALL)),
+        )
         .child(
             row()
                 .size(Size::Fixed(url_w), Size::Fixed(PILL_H))
@@ -469,8 +479,9 @@ fn facts_and_warning(state: &State, mut body: El, inner: f32) -> El {
         .into_iter()
         .take(2)
     {
-        body = body
-            .child(El::text(line, FS_CAPTION, muted()).size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)));
+        body = body.child(
+            El::text(line, FS_CAPTION, muted()).size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)),
+        );
     }
     let left_out = state.scm_pr_uncommitted();
     let reason = state
@@ -486,7 +497,8 @@ fn facts_and_warning(state: &State, mut body: El, inner: f32) -> El {
             .take(3)
         {
             body = body.child(
-                El::text(line, FS_CAPTION, t().danger).size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)),
+                El::text(line, FS_CAPTION, t().danger)
+                    .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)),
             );
         }
         if left_out > 0 {

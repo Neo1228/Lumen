@@ -2,9 +2,10 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_MD;
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_3XL, SPACE_LG};
-use crate::view::theme::{CONTROL};
+use crate::view::theme::{
+    CONTROL, FS_BODY, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_3XL, SPACE_LG,
+    cyan,
+};
 
 // ---- new workspace ---------------------------------------------------------------------------
 
@@ -33,7 +34,7 @@ pub(super) fn stack_with_gap(
     for (block, _) in blocks {
         panel_el = panel_el.child(block);
     }
-    let total = 2.0 * pad + content + gap * count.saturating_sub(1) as f32 + 2.0;
+    let total = 2.0 * pad + content + gap * count.saturating_sub(1) as f32;
     (panel_el, total)
 }
 
@@ -61,7 +62,7 @@ pub(in super::super) fn new_workspace_creating(
             .child(fixed_label(&progress, FS_BODY, fg_body(), LINE_H_BODY)),
         28.0,
     ));
-    let log_h = 18.0 * view.log.len().max(1) as f32 + 16.0;
+    let log_h = LINE_H_SMALL * view.log.len().max(1) as f32 + 16.0;
     let mut output = col()
         .key("newws.output")
         .role("log")

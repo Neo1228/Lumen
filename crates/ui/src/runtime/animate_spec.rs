@@ -184,8 +184,8 @@ pub mod transitions {
     pub const HOVER_IN: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
     /// Hover tint leaving.
     pub const HOVER_OUT: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
-    /// Press tint: as quick as the hover tint.
-    pub const PRESS: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
+    /// Press tint: there in the frame of the press. Its release fades with [`HOVER_OUT`].
+    pub const PRESS: Transition = Transition::new(0.0, Easing::Linear);
     /// Focus ring in and out.
     pub const FOCUS_RING: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
     /// Scrollbar thumb between rest, hover and drag, and its idle fade.

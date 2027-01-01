@@ -1,9 +1,10 @@
 //! The viewer's decoded-image body: decode cache, transparency checker and tool row.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT};
+use crate::view::theme::{
+    ALPHA_DIM, ALPHA_PRESSED, CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD,
+    LINE_H_SMALL, RADIUS_XS, SPACE_MD, SPACE_XS, fg_text, muted,
+};
 
 /// Buffer address, length, content fingerprint, frame, rotation and the decoded image.
 pub(super) type ImageCacheEntry = (usize, usize, u64, usize, u8, Arc<Image>);

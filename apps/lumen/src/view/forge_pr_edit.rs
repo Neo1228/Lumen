@@ -3,7 +3,10 @@
 //! description, the comments and the thread comments. Text goes in through `State::pr_key`; a
 //! press on a field only moves the typing focus, so the caret is placed by the keyboard.
 
-use crate::view::theme::ICON_MD;
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_INNER, FS_CAPTION, ICON_MD, LINE_H_SMALL, RADIUS_MD,
+    SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, canvas, divider, fg_text, muted, over,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use lumen_core::textfield::TextField;
 use lumen_integrations::forge::{REACTIONS, Reaction, TaskKind};
@@ -15,12 +18,9 @@ use crate::state::{PrEditField, PrEditScope, ReactSpot};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::fit_path::text_width;
 use crate::view::prelude::*;
-use crate::view::theme::{FS_CAPTION, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, canvas, divider, fg_text, muted, over};
 use crate::view::widgets::text_area::text_area;
 use crate::view::widgets::{is_hovered, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER};
 
 /// Height of a button row.
 const BUTTON_H: f32 = CONTROL;
@@ -291,7 +291,10 @@ pub(super) fn reaction_bar(
             .fill(over(t().wash, canvas()))
             .radius(RADIUS_MD)
             .center()
-            .child(El::text(text, FS_CAPTION, muted()).size(Size::Fixed(w - 12.0), Size::Fixed(LINE_H_SMALL)));
+            .child(
+                El::text(text, FS_CAPTION, muted())
+                    .size(Size::Fixed(w - 12.0), Size::Fixed(LINE_H_SMALL)),
+            );
         chips = chips.child(chip);
     }
     let picker_open = can_react && state.forge_pr().react_picker.as_ref() == Some(&spot);

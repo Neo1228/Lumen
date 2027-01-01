@@ -5,14 +5,12 @@
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{mono_width, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{FS_BODY, dim, fg_text, muted};
+use crate::view::theme::{CONTROL_INNER, FS_BODY, LINE_H_BODY, dim, fg_text, muted};
 use crate::view::widgets::{fixed_label, fixed_label_medium};
 use lumen_core::visible::{has_hidden, reveal, reveal_prose};
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 use lumen_provider::ApprovalContext;
-use crate::view::theme::{LINE_H_BODY};
-use crate::view::theme::{CONTROL_INNER};
 
 /// Most lines one paragraph shows before it ends in an ellipsis.
 const MAX_LINES: usize = 6;
@@ -100,7 +98,8 @@ impl ContextBlock {
                     && let Some(lead) = &p.lead
                     && let Some(tail) = line.strip_prefix(lead.as_str())
                 {
-                    line_row = line_row.child(fixed_label_medium(lead, FS_BODY, lead_ink, LINE_H_BODY));
+                    line_row =
+                        line_row.child(fixed_label_medium(lead, FS_BODY, lead_ink, LINE_H_BODY));
                     rest = tail.to_owned();
                 }
                 if !rest.is_empty() {
@@ -110,7 +109,12 @@ impl ContextBlock {
                             Size::Fixed(LINE_H_BODY),
                         )
                     } else {
-                        fixed_label(&rest, FS_BODY, if p.warn { t().warning } else { ink }, LINE_H_BODY)
+                        fixed_label(
+                            &rest,
+                            FS_BODY,
+                            if p.warn { t().warning } else { ink },
+                            LINE_H_BODY,
+                        )
                     });
                 }
                 body = body.child(line_row);

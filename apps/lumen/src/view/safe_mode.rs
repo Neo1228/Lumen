@@ -7,9 +7,8 @@ use crate::view::settings::metrics::TITLE_LINE_H_PX;
 use crate::view::settings::rows::fixed_w;
 use crate::view::shell::panes::{chat_bottom_reserve, chat_on_screen};
 use crate::view::text::{text_width_px, wrap_to_width};
-use crate::view::theme::{FS_BODY, fg_text};
+use crate::view::theme::{FS_BODY, SPACE_MD, fg_text};
 use crate::view::widgets::popover_surface;
-use crate::view::theme::{SPACE_MD};
 
 /// Gap between the parts, and between the card and the edges around it.
 const GAP: f32 = SPACE_MD;

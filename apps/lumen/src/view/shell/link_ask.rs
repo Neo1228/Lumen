@@ -10,7 +10,7 @@ use crate::view::shell::dialog_kit::{
     PAD, button, footer, frame, panel_height, stacked, title_block,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_SMALL};
+use crate::view::theme::FS_SMALL;
 
 const W: f32 = 540.0;
 

@@ -10,9 +10,11 @@ use crate::view::page::{page_column, scrollable_page};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, cyan, dim, divider, edges, fg_body, fg_text, muted, yellow};
-use crate::view::theme::{ICON_XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{RADIUS_SM};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_XL, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, cyan,
+    dim, divider, edges, fg_body, fg_text, muted, yellow,
+};
 use crate::view::widgets::empty_state;
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_medium, hairline, segment_group, segment_group_height,
@@ -21,8 +23,6 @@ use crate::view::widgets::{
 use lumen_core::layout::{INBOX_ROW_SPACER_H, INBOX_SCROLL_STEP};
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 /// Room a header action needs for its label in the weight the button paints.
 fn action_width(label: &str) -> f32 {
@@ -180,7 +180,7 @@ fn filter_row(state: &State, content_w: f32, key_prefix: &str) -> El {
 
     row()
         .key(format!("{key_prefix}inbox.filters"))
-        .size(Size::Grow(1.0), Size::Fixed(filters_h.max(38.0)))
+        .size(Size::Grow(1.0), Size::Fixed(filters_h.max(CONTROL_LARGE)))
         .align(Align::Center)
         .child(segment_group(
             state,
@@ -266,7 +266,7 @@ fn inbox_list(
                         El::text(label, FS_SMALL, color)
                             .semibold()
                             .fit_content()
-                            .height(Size::Fixed(17.0)),
+                            .height(Size::Fixed(LINE_H_SMALL)),
                     )
                     .child(
                         El::text(count.to_string(), FS_CAPTION, dim())
@@ -294,7 +294,7 @@ fn inbox_list(
                     )
                     .medium()
                     .fit_content()
-                    .height(Size::Fixed(19.5)),
+                    .height(Size::Fixed(LINE_H_BODY)),
                 )
                 .child(
                     small_button(
@@ -534,7 +534,12 @@ fn working_group(state: &State, mut list: El, width: f32, key_prefix: &str) -> E
             .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
             .align(Align::End)
             .gap(SPACE_SM)
-            .child(fixed_label_medium(&label, FS_SMALL, fg_text(), LINE_H_SMALL))
+            .child(fixed_label_medium(
+                &label,
+                FS_SMALL,
+                fg_text(),
+                LINE_H_SMALL,
+            ))
             .child(fixed_label(
                 &working.len().to_string(),
                 FS_CAPTION,

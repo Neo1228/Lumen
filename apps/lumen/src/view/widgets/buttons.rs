@@ -7,9 +7,10 @@ use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight};
-use crate::view::theme::{ALPHA_HOVER, FS_SMALL, ICON_MD, ICON_SM, RADIUS_MD, RADIUS_SM, dim, fg_text, muted, wash};
-use crate::view::theme::{LINE_H_SMALL, SPACE_XS};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL_COMPACT, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
+    SPACE_XS, dim, fg_text, muted, wash,
+};
 
 /// The quiet 24px button: [`controls::Button`] without fill or border. Its ink is full strength,
 /// so it never reads like a disabled control.
@@ -34,7 +35,10 @@ pub(in crate::view) fn icon_button(
     let hovered = is_hovered(state, key);
     row()
         .button(key, label)
-        .size(Size::Fixed((size + 12.0).max(24.0)), Size::Fixed(CONTROL_COMPACT))
+        .size(
+            Size::Fixed((size + 12.0).max(24.0)),
+            Size::Fixed(CONTROL_COMPACT),
+        )
         .fill(if hovered {
             ghost_hover_fill()
         } else {

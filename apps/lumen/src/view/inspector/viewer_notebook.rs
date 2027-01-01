@@ -15,13 +15,13 @@ use crate::view::chat::code_block::quiet_headers;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{text_width_px, wrap_to_width};
-use crate::view::theme::{FS_SMALL, RADIUS_XS, SPACE_SM, SPACE_XS, divider, fg_body, muted, red};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_XS,
+    SPACE_2XL, SPACE_LG, SPACE_SM, SPACE_XS, divider, fg_body, muted, red,
+};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{is_hovered, small_button};
 use lumen_i18n::Arg;
-use crate::view::theme::{FS_EMPHASIS, LINE_H_SMALL, SPACE_2XL, SPACE_LG};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
-use crate::view::theme::LINE_H_BODY;
 
 const PAD: f32 = SPACE_2XL;
 const TOOLBAR_H: f32 = CONTROL_LARGE;

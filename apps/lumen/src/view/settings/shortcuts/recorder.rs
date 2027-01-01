@@ -1,11 +1,11 @@
 //! Key caps, the chord recorder and conflict actions.
 
 use super::*;
-use crate::view::theme::SPACE_XS;
-use crate::view::theme::{FS_SMALL, ICON_SM};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_INNER, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_MD,
+    SPACE_SM, SPACE_XS, dim, fg_text, muted, over, red,
+};
 use crate::view::widgets::chip::{Chip, ChipTone};
-use crate::view::theme::{LINE_H_SMALL, SPACE_SM};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER};
 
 pub(super) const CAP_H: f32 = CONTROL_INNER;
 

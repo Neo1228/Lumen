@@ -3,7 +3,7 @@
 //! scope chip with its description and the chord chips with a per-row menu; clicking a chord
 //! records a new one. Below 700px the filter panel collapses into selects above the list.
 
-use crate::view::theme::{ICON_MD, ICON_SM, RADIUS_SM};
+use crate::view::theme::{CONTROL_INNER, SPACE_3XL};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::keys::{KeyStyle, key_cap};
 use std::sync::Arc;
@@ -21,8 +21,7 @@ use crate::view::settings::metrics::{
 };
 use crate::view::settings::rows::{SettingsCols, settings_select_row};
 use crate::view::settings::select::{self, Entry};
-use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{ALPHA_HOVER, FS_SMALL, RADIUS_MD, control_border, dim, fg_body, fg_text, muted, over, red, wash};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, is_hovered, small_button};
 
 mod filters;
@@ -36,8 +35,6 @@ use recorder::{
     CAP_H, CONTROL_GAP, HINT_LINE_H, caps, caps_width, conflict_buttons, controls_block, hint_text,
     menu_button, recorder, shortcut_pill,
 };
-use crate::view::theme::{SPACE_3XL};
-use crate::view::theme::{CONTROL_INNER};
 
 const ELLIPSIS: &str = include_str!("../../../../../assets/icons/ellipsis.svg");
 
@@ -136,7 +133,7 @@ pub(in crate::view) fn shortcuts_rows(state: &State, content_w: f32, key_prefix:
         // Keep the panel in view while the long list scrolls, when it fits the window.
         let viewport_h = state.panels().viewport.1;
         let scroll = state.scroll().settings_scroll;
-        let body_top = above + 22.0 + 32.0 + 4.0 + 20.0 + 24.0;
+        let body_top = above + 24.0 + 32.0 + 4.0 + 20.0 + 24.0;
         let room = (list_h - rail_h).max(0.0);
         let sticky = if rail_h + 80.0 <= viewport_h {
             (scroll + 16.0 - body_top).clamp(0.0, room)

@@ -3,14 +3,16 @@
 
 use crate::state::approval_reading::approval_shown_text;
 use crate::state::attention_list::{AttentionItem, AttentionOwner, ResolvedAttention};
-use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG};
+use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::view::composer::composer_row_height;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::queue_panel::trays;
 use crate::view::text::{fit_text, fit_text_weight, humanize_tool, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, dim, edges, fg_body, muted};
-use crate::view::theme::{ICON_MD, ICON_SM};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, dim, edges, fg_body, muted,
+};
 use crate::view::widgets::controls::{
     Button, ButtonSize, ButtonSpec, ButtonVariant, IconButtonSpec, icon_button,
 };
@@ -20,8 +22,6 @@ use lumen_i18n::Arg;
 
 use super::reading::{ROW_H, excerpt_within};
 use super::{Excerpt, foreign_height, shield_icon};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 const HEADER_H: f32 = CONTROL_COMPACT;
 const LINE_H: f32 = LINE_H_SMALL;

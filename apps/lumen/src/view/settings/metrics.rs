@@ -1,12 +1,14 @@
 //! Metrics of the Settings page: the row height, the row label line boxes, the
 //! group card and its heading.
-use crate::view::theme::{FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, SPACE_2XL, SPACE_LG};
-use crate::view::theme::{CONTROL_INNER, ROW_DETAIL_H};
+use crate::view::theme::{
+    CONTROL_INNER, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, SPACE_2XL,
+    SPACE_LG, SPACE_XS,
+};
 
 /// Row height: `9px` above and below the label block.
-pub(in crate::view) const ROW_H_PX: f32 = 60.0;
+pub(in crate::view) const ROW_H_PX: f32 = 56.0;
 /// Height of the two-line label column inside a row (20px title, 4px gap, 16px description).
-pub(in crate::view) const LABEL_H_PX: f32 = ROW_DETAIL_H;
+pub(in crate::view) const LABEL_H_PX: f32 = TITLE_LINE_H_PX + SPACE_XS + DESC_LINE_H_PX;
 /// Row title: 14px medium on a 20px line.
 pub(in crate::view) const TITLE_FS_PX: f32 = FS_EMPHASIS;
 pub(in crate::view) const TITLE_LINE_H_PX: f32 = LINE_H_BODY;

@@ -1,15 +1,15 @@
 //! The preview of what would change.
 
 use super::*;
+use crate::theme_tokens::SPACE_SM;
 use crate::theme_tokens::{HAIRLINE, SPACE_MD};
-use crate::theme_tokens::{SPACE_SM, SPACE_XS};
-use crate::view::theme::ICON_MD;
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, dim, edges,
+    fg_text, muted,
+};
 
 mod rows;
 use rows::{file_row, hunk_row, preview_header, preview_viewport};
-use crate::view::theme::{LINE_H_BODY};
-use crate::view::theme::{CONTROL, LINE_H_SMALL};
-use crate::view::theme::FS_SMALL;
 
 pub(super) const PREVIEW_FILE_H: f32 = CONTROL;
 
@@ -582,22 +582,31 @@ pub(super) fn approval_card_preview(
             body = body.child(el);
         }
     }
-    let body_h =
-        8.0 + 24.0 + 6.0 + preview_h + ctx.height() + if extra.is_empty() { 0.0 } else { 26.0 };
+    let body_h = SPACE_MD
+        + CONTROL_COMPACT
+        + SPACE_MD
+        + preview_h
+        + ctx.height()
+        + if extra.is_empty() {
+            0.0
+        } else {
+            SPACE_MD + LINE_H_BODY
+        };
     let mut col_body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .gap(0.0)
         .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, 0.0))
         .child(header)
-        .child(blank(6.0))
+        .child(blank(SPACE_MD))
         .child(body);
     for el in ctx.rows(20.0) {
         col_body = col_body.child(el);
     }
     if !extra.is_empty() {
-        col_body = col_body
-            .child(blank(6.0))
-            .child(fixed_label(extra, FS_BODY, dim(), LINE_H_BODY));
+        col_body =
+            col_body
+                .child(blank(SPACE_MD))
+                .child(fixed_label(extra, FS_BODY, dim(), LINE_H_BODY));
     }
     // The footer sits outside the padded column, so its divider spans the card like the others.
     card = card

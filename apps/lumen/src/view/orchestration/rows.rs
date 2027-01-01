@@ -6,11 +6,12 @@ use crate::state::{OrchestrationSpend as Spend, OrchestrationTask as Task};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, edges, fg_text, muted, over};
+use crate::view::theme::{
+    FS_SMALL, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, SPACE_MD, SPACE_SM, edges,
+    fg_text, muted, over,
+};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, small_button, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL, LINE_H_TITLE};
-use crate::view::theme::LINE_H_BODY;
 
 /// Below this width a row takes two lines.
 const ONE_LINE_W: f32 = 720.0;

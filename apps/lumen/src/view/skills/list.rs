@@ -1,10 +1,12 @@
 //! The skills list and its filters.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_SOFT, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL,
+    LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_XS, accent, cyan, dim, divider,
+    fg_text, muted, red, yellow,
+};
 use crate::view::widgets::search_box;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
 pub(super) use crate::view::widgets::text_line as line;
 
 /// Why the list is empty: a search that matches nothing, or nothing installed yet.
@@ -415,7 +417,7 @@ fn skill_text(entry: &SkillEntry, shown_path: &str, text_budget: f32) -> El {
     col()
         .size(Size::Grow(1.0), Size::Fixed(56.0))
         .justify(Justify::Center)
-        .gap(SPACE_XS)
+        .gap(0.0)
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
@@ -423,7 +425,12 @@ fn skill_text(entry: &SkillEntry, shown_path: &str, text_budget: f32) -> El {
                 .gap(SPACE_SM)
                 .child(fixed_label_medium(&name, FS_BODY, fg_text(), LINE_H_BODY))
                 .then_if(!entry.enabled, |el| {
-                    el.child(fixed_label(&tr("skills.disabled"), FS_CAPTION, yellow(), LINE_H_SMALL))
+                    el.child(fixed_label(
+                        &tr("skills.disabled"),
+                        FS_CAPTION,
+                        yellow(),
+                        LINE_H_SMALL,
+                    ))
                 })
                 .then_if(changed_badge.is_some(), |el| {
                     let text = changed_badge.as_deref().unwrap_or_default();
@@ -467,7 +474,7 @@ fn skill_text(entry: &SkillEntry, shown_path: &str, text_budget: f32) -> El {
             fit_text(&description, FS_SMALL, text_budget, false),
             FS_SMALL,
             muted(),
-            17.0,
+            LINE_H_SMALL,
         ))
         .child(fixed_label(
             &fit_text(&detail, FS_CAPTION, text_budget, false),

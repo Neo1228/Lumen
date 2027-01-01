@@ -10,17 +10,15 @@ use crate::theme_tokens::{SPACE_2XS, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_DIM, RADIUS_XS};
-use crate::view::theme::{FS_BODY, FS_CAPTION, RADIUS_MD, dim, edges, fg_text, inline_code, muted};
-use crate::view::theme::{ICON_SM};
+use crate::view::theme::{
+    ALPHA_DIM, CONTROL, FS_BODY, FS_CAPTION, HAIRLINE, ICON_SM, LINE_H_SMALL, RADIUS_MD, RADIUS_XS,
+    dim, edges, fg_text, inline_code, muted,
+};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::spacer;
 use lumen_framework::{AccessInfo, TextLine, TextLines};
 use lumen_i18n::Arg;
-use crate::view::theme::LINE_H_SMALL;
-use crate::view::theme::{CONTROL};
-use crate::view::theme::{HAIRLINE};
 
 /// Staged image chips above the composer field: name, size and a remove button.
 pub(super) fn composer_image_chips(state: &State, chat_w: f32) -> El {
@@ -102,10 +100,12 @@ pub(super) fn composer_image_chips(state: &State, chat_w: f32) -> El {
                 .hover_wash(state)
                 .child(El::icon(icons::svg(AppIcon::FileText), ICON_SM, muted()))
                 .child(
-                    El::text(name, FS_CAPTION, fg_text()).size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
+                    El::text(name, FS_CAPTION, fg_text())
+                        .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(if show_size {
-                    El::text(size, FS_CAPTION, dim()).size(Size::Fixed(size_w), Size::Fixed(LINE_H_SMALL))
+                    El::text(size, FS_CAPTION, dim())
+                        .size(Size::Fixed(size_w), Size::Fixed(LINE_H_SMALL))
                 } else {
                     spacer().size(Size::Fixed(0.0), Size::Fixed(LINE_H_SMALL))
                 })

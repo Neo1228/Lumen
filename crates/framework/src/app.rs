@@ -176,6 +176,8 @@ pub struct AppSpec<S: 'static> {
     pub before_scene: Option<fn(&mut S)>,
     /// Headless scenes only: run after the scene modifier so transient UI state can be reset.
     pub after_scene: Option<fn(&mut S)>,
+    /// Headless scenes only: key of the element the scene shows held down.
+    pub scene_pressed: Option<fn(&S) -> Option<String>>,
     /// Headless command-line runs only: why the scene could not be built (a file that never
     /// opened). The run then fails instead of writing an image of the wrong screen.
     pub scene_failure: Option<fn(&S) -> Option<String>>,
@@ -283,6 +285,7 @@ impl<S: 'static> AppSpec<S> {
             on_window_glass_status: None,
             before_scene: None,
             after_scene: None,
+            scene_pressed: None,
             scene_failure: None,
             startup_failure: None,
         }
@@ -309,6 +312,12 @@ impl<S: 'static> AppSpec<S> {
     /// Headless scenes only: called after the scene modifier (e.g. to clear transient status).
     pub const fn after_scene(mut self, callback: fn(&mut S)) -> Self {
         self.after_scene = Some(callback);
+        self
+    }
+
+    /// Headless scenes only: the element the scene shows held down, by key.
+    pub const fn scene_pressed(mut self, callback: fn(&S) -> Option<String>) -> Self {
+        self.scene_pressed = Some(callback);
         self
     }
 

@@ -13,13 +13,13 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width};
-use crate::view::theme::{FS_CAPTION, FS_SMALL, SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_LG, SPACE_XS, edges, fg_text, muted};
-use crate::view::theme::{ICON_SM, ICON_MD};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL, ROW_DETAIL_H, SPACE_2XS,
+    SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, edges, fg_text, muted,
+};
 use crate::view::widgets::surfaces::Banner;
 use crate::view::widgets::{inline_empty, loading_pane, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 const STASH_ROW_H: f32 = 56.0;
 const BRANCH_ROW_H: f32 = ROW_DETAIL_H;
@@ -128,8 +128,12 @@ fn stash_row(state: &State, width: f32, stash: &StashEntry) -> El {
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(
-            El::text(fit_text(&meta, FS_CAPTION, meta_w, false), FS_CAPTION, muted())
-                .size(Size::Fixed(meta_w), Size::Fixed(LINE_H_SMALL)),
+            El::text(
+                fit_text(&meta, FS_CAPTION, meta_w, false),
+                FS_CAPTION,
+                muted(),
+            )
+            .size(Size::Fixed(meta_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(spacer())
         .child(pill(
@@ -403,8 +407,9 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
         }
         if !text.is_empty() {
             let w = text_width(&text, FS_CAPTION, false).ceil() + 1.0;
-            right = right
-                .child(El::text(text, FS_CAPTION, muted()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)));
+            right = right.child(
+                El::text(text, FS_CAPTION, muted()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+            );
             right_w += w;
         }
     }
@@ -416,7 +421,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
         format!("{} · {}", branch.subject, age(state, branch.time))
     };
     let mut text_col = col()
-        .size(Size::Fixed(name_w), Size::Fixed(CONTROL_LARGE))
+        .size(Size::Fixed(name_w), Size::Fixed(2.0 * LINE_H_SMALL))
         .gap(0.0)
         .justify(Justify::Center)
         .child({
@@ -428,8 +433,12 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
         });
     if !sub.is_empty() {
         text_col = text_col.child(
-            El::text(fit_text(&sub, FS_CAPTION, name_w, false), FS_CAPTION, muted())
-                .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
+            El::text(
+                fit_text(&sub, FS_CAPTION, name_w, false),
+                FS_CAPTION,
+                muted(),
+            )
+            .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
         );
     }
     let press_name = branch.name.clone();

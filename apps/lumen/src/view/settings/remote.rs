@@ -12,11 +12,12 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row,
 };
-use crate::view::theme::{FS_SMALL, FS_CAPTION, FS_TITLE, SPACE_MD, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, FS_TITLE, LINE_H_SMALL, SPACE_MD,
+    SPACE_XS,
+};
 use crate::view::widgets::controls::{ButtonVariant, DIALOG_PAD, footer_button};
 use crate::view::widgets::controls::{IconButtonSpec, icon_button};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
 
 /// Most remote folders listed for one host; the rest are counted.
 const WORKSPACE_ROWS: usize = 40;
@@ -461,10 +462,10 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let inner = panel_w - 2.0 * PAD - 2.0;
     let title = crate::view::i18n::tr("terminal_browser.remote.askpass_title");
     // The whole question shows: a host key prompt ends with the fingerprint to compare.
-    let lines = crate::view::text::wrap_to_width(&question.prompt, FS_SMALL, inner, false);
+    let lines = crate::view::text::wrap_help(&question.prompt, FS_SMALL, inner);
     let shown = lines.len().clamp(1, 10);
     let line_h = LINE_H_SMALL;
-    let text_h = 30.0 + line_h * shown as f32;
+    let text_h = CONTROL_COMPACT + SPACE_XS + line_h * shown as f32;
     let text = col()
         .size(Size::Fixed(inner), Size::Fixed(text_h))
         .gap(SPACE_XS)
@@ -564,10 +565,13 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
             |s| s.settings_remote_dialog_close(),
         ));
     let field_col = |label: &str, field: SettingsField, placeholder: &str, desc: &str| {
-        let lines = crate::view::text::wrap_to_width(desc, FS_CAPTION, inner_w, false);
+        let lines = crate::view::text::wrap_help(desc, FS_CAPTION, inner_w);
         let mut col_el = col()
             // Label, field and hint at their own heights, so the next label keeps its gap.
-            .size(Size::Fixed(inner_w), Size::Fixed(77.0))
+            .size(
+                Size::Fixed(inner_w),
+                Size::Fixed(2.0 * LINE_H_SMALL + 2.0 * SPACE_XS + CONTROL_LARGE),
+            )
             .gap(SPACE_XS)
             .child(
                 El::text(label.to_owned(), FS_SMALL, crate::view::theme::muted())

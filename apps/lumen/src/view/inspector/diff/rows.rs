@@ -1,9 +1,10 @@
 //! The diff rows drawn for the visible window.
 
 use super::*;
-use crate::view::theme::{SPACE_XL, SPACE_3XL, SPACE_MD, SPACE_XS};
-use crate::view::theme::{FS_CAPTION, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_SM,
+    RADIUS_XS, SPACE_3XL, SPACE_MD, SPACE_XL, SPACE_XS, dim, fg_text, inspector_surface, over,
+};
 
 pub(in crate::view::inspector) fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
     let mut body = col()
@@ -19,8 +20,9 @@ pub(in crate::view::inspector) fn message(width: f32, height: f32, text: &str, d
         .into_iter()
         .take(8)
     {
-        body =
-            body.child(El::text(line, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)));
+        body = body.child(
+            El::text(line, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+        );
     }
     body
 }
@@ -153,9 +155,15 @@ pub(super) fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> E
             state.report_scm_field_rect(
                 ScmField::Note,
                 16.0,
-                header_height(diff, width) + 1.0 + summary_h + y + 27.0 + diff.draft_extra,
+                header_height(diff, width)
+                    + 1.0
+                    + summary_h
+                    + y
+                    + 3.0 * SPACE_XS
+                    + LINE_H_SMALL
+                    + diff.draft_extra,
                 (width - 32.0).max(40.0),
-                46.0,
+                48.0,
             );
         }
         canvas = canvas.child(el.absolute(0.0, y));
@@ -776,7 +784,9 @@ impl Ctx<'_> {
         let counts = format!("+{} −{}", h.added, h.removed);
         let counts_w = text_width(&counts, FS_CAPTION, false) + 1.0;
         let budget = (self.width - 16.0 - counts_w - actions_w - 16.0).max(30.0);
-        let max = (budget / mono_width("0", FS_CAPTION).max(1.0)).floor().max(4.0) as usize;
+        let max = (budget / mono_width("0", FS_CAPTION).max(1.0))
+            .floor()
+            .max(4.0) as usize;
         let header: String = if h.header.chars().count() > max {
             let mut cut: String = h.header.chars().take(max - 1).collect();
             cut.push('…');
@@ -790,7 +800,10 @@ impl Ctx<'_> {
             .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
             .gap(SPACE_MD)
             .align(Align::Center)
-            .child(El::mono(header, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)))
+            .child(
+                El::mono(header, FS_CAPTION, muted())
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+            )
             .child(
                 El::text(counts, FS_CAPTION, muted())
                     .size(Size::Fixed(counts_w), Size::Fixed(LINE_H_SMALL)),

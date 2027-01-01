@@ -9,8 +9,7 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::SettingsCols;
 use crate::view::text::{fit_mono_head, fit_text_weight, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ICON_LG, RADIUS_MD};
-use crate::view::theme::{dim, fg_text, muted, over, wash};
+use crate::view::theme::{ICON_LG, RADIUS_MD, dim, fg_text, muted, over, wash};
 
 /// `color` at an alpha of `a` out of 255.
 fn with_alpha(color: Color, a: u8) -> Color {
@@ -175,7 +174,7 @@ pub(in crate::view) fn link_row(
                 );
             }
             Subtitle::Text => {
-                let lines = wrap_to_width(subtitle, DESC_FS_PX, text_w, false);
+                let lines = crate::view::text::wrap_help(subtitle, DESC_FS_PX, text_w);
                 let sub_h = DESC_LINE_H_PX * lines.len().max(1) as f32;
                 text_h += sub_h;
                 let mut sub_col = col().size(Size::Fixed(text_w), Size::Fixed(sub_h));

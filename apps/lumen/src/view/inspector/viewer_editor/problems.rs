@@ -1,9 +1,9 @@
 //! The problems panel.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_XS};
-use crate::view::theme::{FS_SMALL, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{
+    ALPHA_SOFT, CONTROL_COMPACT, FS_SMALL, LINE_H_SMALL, RADIUS_XS, SPACE_MD, SPACE_XS, fg_text,
+};
 
 /// The problems list under the text (opened from the footer).
 pub(in crate::view::inspector) fn problems_panel(state: &State, width: f32) -> El {

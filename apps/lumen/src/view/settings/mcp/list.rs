@@ -2,12 +2,10 @@
 
 use super::*;
 use crate::view::settings::fields::fill_text;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::SPACE_2XL;
-use crate::view::theme::{SPACE_SM};
-use crate::view::theme::{CONTROL_COMPACT, ROW_DETAIL_H};
-use crate::view::theme::LINE_H_BODY;
-use crate::view::theme::LINE_H_SMALL;
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_SMALL, ICON_SM, LINE_H_BODY, LINE_H_SMALL, ROW_DETAIL_H, SPACE_2XL,
+    SPACE_SM, dim, fg_body, green, muted, yellow,
+};
 
 pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
     let toggle_name = entry.name.clone();
@@ -249,7 +247,7 @@ pub(super) fn text_block(lines: &[BlockLine], budget: f32) -> El {
         let body = line.text.trim_start_matches(' ');
         let indent = (line.text.len() - body.len()) as f32 * INDENT_PX;
         let width = (budget - margin - indent).max(80.0);
-        let wrapped = wrap_to_width(body, FS_SMALL, width, false);
+        let wrapped = crate::view::text::wrap_help(body, FS_SMALL, width);
         for (index, piece) in wrapped.into_iter().enumerate() {
             let mut el = row()
                 .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX))

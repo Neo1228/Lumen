@@ -1,7 +1,11 @@
 //! Header of the inspector's file viewer: title row, mode controls and the `N lines · size` note.
 
 use crate::theme_tokens::SPACE_LG;
-use crate::view::theme::{ICON_MD, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL,
+    ICON_MD, LINE_H_SMALL, RADIUS_SM, SPACE_MD, SPACE_SM, SPACE_XS, accent, divider, edges, muted,
+    over, sidebar_surface,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use std::fmt::Write as _;
 
@@ -12,14 +16,11 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::viewer_media::media_note;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_bytes, mono_width, shorten, text_width_px};
-use crate::view::theme::{ALPHA_HOVER, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_SMALL, RADIUS_SM, accent, divider, edges, muted, over, sidebar_surface};
 use crate::view::widgets::{
     badge_pill, fixed_label, hairline, icon_button, is_hovered, small_button,
     small_button_with_icon, spacer,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 /// `N lines · size · flags` summary of the open file, as shown under its path.
 pub(in crate::view) fn viewer_meta_note(state: &State) -> String {
     if let Some(note) = media_note(state) {
@@ -107,6 +108,9 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
 
 /// Height of the header above a buffer in the centre pane (31px row and its hairline).
 pub(in crate::view) const CENTRE_HEADER_H: f32 = CONTROL_LARGE;
+/// The path row over the facts and mode row of a file in the side panel.
+pub(in crate::view) const VIEWER_HEADER_H: f32 = 2.0 * CONTROL_LARGE;
+
 /// Height of the facts footer under a buffer shown for reading.
 pub(in crate::view) const CENTRE_FOOTER_H: f32 = CONTROL;
 
@@ -247,7 +251,7 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
     let modes = editable.then(|| viewer_mode_controls(state, preview_markdown, show_table_button));
     let meta_row = viewer_meta_row(state, &meta, show_wide, move_close, modes);
     col()
-        .size(Size::Grow(1.0), Size::Fixed(74.0))
+        .size(Size::Grow(1.0), Size::Fixed(VIEWER_HEADER_H))
         .gap(0.0)
         .clip()
         .child(
@@ -487,7 +491,7 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
         .key("viewer.mode.group")
         .size(
             Size::Fixed(if preview_markdown { 98.0 } else { 50.0 }),
-            Size::Fixed(26.0),
+            Size::Fixed(CONTROL_COMPACT),
         )
         .fill(fg_u8(ALPHA_SOFT))
         .border(over(t().border, sidebar_surface()), 1.0)

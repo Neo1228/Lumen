@@ -8,12 +8,11 @@ use crate::view::inspector::fit_path::fit_middle;
 use crate::view::prelude::*;
 use crate::view::shell::dialog_kit;
 use crate::view::text::wrap_to_width;
-use crate::view::theme::{FS_BODY, fg_text, muted};
+use crate::view::theme::{FS_BODY, LINE_H_BODY, fg_text, muted};
 use crate::view::widgets::controls::{
     ButtonVariant, DIALOG_TITLE_LINE, DIALOG_TITLE_PX, DialogButton,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::LINE_H_BODY;
 
 /// Findings listed before "and N more".
 const LISTED: usize = 6;

@@ -371,17 +371,17 @@ impl WorkspaceListView {
     }
 }
 
-/// Slot of a repository header: the 28px row plus the 6px before its first card.
-pub const WORKSPACE_GROUP_H: f32 = 34.0;
+/// Slot of a repository header: the 28px row plus the 4px before its first card.
+pub const WORKSPACE_GROUP_H: f32 = 32.0;
 /// Gap under every card (and under the group header), drawn as the row's bottom padding.
-pub const WORKSPACE_CARD_GAP: f32 = 6.0;
+pub const WORKSPACE_CARD_GAP: f32 = 4.0;
 /// Pitch of the tallest card: 64px (two lines and a review icon) plus the gap.
-pub const WORKSPACE_ROW_H: f32 = 70.0;
+pub const WORKSPACE_ROW_H: f32 = 68.0;
 /// Card heights by content: title, agent line and review icon / title and agent line / title only.
 pub const WORKSPACE_CARD_REVIEW_H: f32 = 64.0;
 pub const WORKSPACE_CARD_AGENT_H: f32 = 56.0;
-pub const WORKSPACE_CARD_SINGLE_H: f32 = 38.0;
-pub const WORKSPACE_NOTE_H: f32 = 28.0;
+pub const WORKSPACE_CARD_SINGLE_H: f32 = 32.0;
+pub const WORKSPACE_NOTE_H: f32 = 32.0;
 /// Height of the section header band: 4px above, the 32px header and the 1px before the list.
 pub const WORKSPACE_HEADER_H: f32 = 37.0;
 

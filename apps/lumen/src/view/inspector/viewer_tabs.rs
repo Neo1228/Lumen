@@ -2,22 +2,22 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::SymbolRow;
+use crate::theme_tokens::SPACE_XS;
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_XS};
 use crate::view::field::{FieldLook, query_line};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::viewer::split_code_body;
 use crate::view::pickers::{PICKER_EMPTY_H, picker_empty};
 use crate::view::prelude::*;
 use crate::view::text::{shorten, text_width_px};
-use crate::view::theme::ALPHA_HOVER;
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{ALPHA_FADED, ALPHA_PRESSED, ALPHA_SUBDUED, ALPHA_TINT, ALPHA_TRACK, RADIUS_XS, SPACE_MD, SPACE_SM, SPACE_LG};
-use crate::view::theme::{FS_SMALL, FS_CAPTION, RADIUS_MD, accent, divider, fg_text, muted, sidebar_surface};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, TARGET_MIN, edges};
+use crate::view::theme::{
+    ALPHA_FADED, ALPHA_HOVER, ALPHA_PRESSED, ALPHA_SUBDUED, ALPHA_TINT, ALPHA_TRACK,
+    CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_SM, TARGET_MIN, accent, divider,
+    edges, fg_text, muted, sidebar_surface,
+};
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
 
 /// Height of the tab strip row.
 pub(super) const TAB_STRIP_H: f32 = CONTROL_LARGE;
@@ -347,7 +347,7 @@ fn pane_head(
     })
     .child(
         row()
-            .size(Size::Fixed(5.0), Size::Fixed(5.0))
+            .size(Size::Fixed(SPACE_SM), Size::Fixed(SPACE_SM))
             .radius(RADIUS_XS)
             .fill(if focused { accent() } else { divider() }),
     )

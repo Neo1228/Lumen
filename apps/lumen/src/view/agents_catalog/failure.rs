@@ -1,8 +1,10 @@
 //! The card shown when an agent's command fails.
 
 use super::*;
-use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_INNER, SPACE_XS};
+use crate::view::theme::{
+    CONTROL, CONTROL_INNER, FS_CAPTION, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_XL, over, red,
+};
 
 /// Catalog id of the label for a failure kind.
 fn kind_key(kind: crate::state::AgentFailureKind) -> &'static str {
@@ -47,10 +49,10 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
     let output_h = if output_count == 0 {
         0.0
     } else {
-        output_count as f32 * 16.0 + 12.0
+        output_count as f32 * LINE_H_SMALL + 2.0 * SPACE_MD
     };
     let gaps = if output_h > 0.0 { 3.0 } else { 2.0 };
-    let card_h = 32.0 + 20.0 + 28.0 + output_h + 30.0 + 6.0 * gaps;
+    let card_h = 2.0 * SPACE_XL + LINE_H_BODY + 2.0 * CONTROL + output_h + SPACE_MD * gaps;
     let left = ((width - card_w) / 2.0).round().max(8.0);
     let top = ((height - card_h - 36.0).max(12.0)).round();
     let title_text = tr_args("agents.failed", &[("name", Arg::Str(&failure.name))]);
@@ -63,7 +65,7 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
         .border(over(red(), t().surface_raised), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::all(SPACE_XL))
-        .gap(SPACE_XS)
+        .gap(SPACE_MD)
         .absolute(left, top)
         .child(
             row()
@@ -98,7 +100,10 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
                         FS_SMALL,
                         fg_body(),
                     )
-                    .size(Size::Fixed((inner_w - 16.0).max(20.0)), Size::Fixed(LINE_H_SMALL)),
+                    .size(
+                        Size::Fixed((inner_w - 16.0).max(20.0)),
+                        Size::Fixed(LINE_H_SMALL),
+                    ),
                 ),
         );
     if output_h > 0.0 {
@@ -107,7 +112,7 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
             .fill(t().surface)
             .border(divider(), 1.0)
             .radius(RADIUS_SM)
-            .padding(Edges::xy(SPACE_MD, SPACE_SM))
+            .padding(Edges::xy(SPACE_MD, SPACE_MD))
             .gap(0.0);
         for line in failure
             .output
@@ -121,7 +126,10 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
                     FS_CAPTION,
                     muted(),
                 )
-                .size(Size::Fixed((inner_w - 20.0).max(20.0)), Size::Fixed(LINE_H_SMALL)),
+                .size(
+                    Size::Fixed((inner_w - 20.0).max(20.0)),
+                    Size::Fixed(LINE_H_SMALL),
+                ),
             );
         }
         card = card.child(output);

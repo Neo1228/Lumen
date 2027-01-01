@@ -1,9 +1,10 @@
 //! The branch line with sync counts.
 
 use super::*;
-use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_MD, SPACE_2XS,
+    SPACE_LG, SPACE_XS, dim, divider, edges, fg_text,
+};
 
 /// The HEAD row (branch or detached badge, ahead/behind, refresh) and a quiet status line with the
 /// comparison base.

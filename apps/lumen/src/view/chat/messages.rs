@@ -14,9 +14,10 @@ use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, WHOLE_RO
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, bubble_fill, dim, edges, fg_body, fg_text, inline_code, muted, over, red};
-use crate::view::theme::{FS_EMPHASIS, RADIUS_LG};
-use crate::view::theme::{ICON_MD, ICON_SM};
+use crate::view::theme::{
+    CONTROL, CONTROL_INNER, FS_BODY, FS_EMPHASIS, LINE_H_BODY, SPACE_XS, dim, edges, fg_body,
+    fg_text, muted, prose_measure, red,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::feedback::error_box;
 use crate::view::widgets::{
@@ -40,7 +41,7 @@ pub(in crate::view) use actions::{
     ASSISTANT_ACTIONS_H, USER_ACTIONS_H, assistant_actions_item, user_actions_item,
 };
 pub(in crate::view) use bubble::{
-    ATTACH_ROW_H, USER_FOLD_BTN_H, USER_FOLD_MAX_H, message_body, user_item,
+    ATTACH_ROW_H, QUOTE_H, USER_FOLD_BTN_H, USER_FOLD_MAX_H, message_body, user_item,
 };
 pub(in crate::view) use errors::DECISION_H;
 use errors::{
@@ -48,8 +49,6 @@ use errors::{
 };
 pub(in crate::view) use tool_run::worked_fold;
 use tool_run::{ToolRunHeader, tool_run_header};
-use crate::view::theme::{LINE_H_BODY};
-use crate::view::theme::{CONTROL, CONTROL_INNER};
 
 #[expect(
     clippy::too_many_arguments,
@@ -114,7 +113,7 @@ pub(in crate::view) fn assistant_items(
     }
     decision_lines(state, &mut items, msg, (&key, chat_w));
     if msg.text.trim().is_empty() && streaming {
-        items.push(30.0, |_| {
+        items.push(CONTROL, |_| {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
@@ -168,7 +167,7 @@ pub(in crate::view) fn assistant_items(
             state, session_id, index, &claims, chat_w,
         ));
     }
-    items.push(22.0, |_| blank(22.0));
+    items.push(SPACE_3XL, |_| blank(SPACE_3XL));
     items.finish()
 }
 
@@ -251,8 +250,14 @@ fn process_summary(
         });
         if expanded && !msg.thought.trim().is_empty() {
             // Faint prose at 13px / 20px, 4px under its row and indented to the row's text.
-            items.push(4.0, |_| blank(4.0));
-            for line in wrapped_plain(msg.thought.trim(), FS_BODY, chat_w - 22.0).iter() {
+            items.push(SPACE_XS, |_| blank(SPACE_XS));
+            for line in wrapped_plain(
+                msg.thought.trim(),
+                FS_BODY,
+                (chat_w - 22.0).min(prose_measure(FS_BODY)),
+            )
+            .iter()
+            {
                 items.push(20.0, |_| {
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
@@ -260,7 +265,7 @@ fn process_summary(
                         .child(fixed_label(line, FS_BODY, dim(), LINE_H_BODY))
                 });
             }
-            items.push(6.0, |_| blank(6.0));
+            items.push(SPACE_MD, |_| blank(SPACE_MD));
         }
     }
     process_shown

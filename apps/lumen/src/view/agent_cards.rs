@@ -4,16 +4,17 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::approval_reading::{approval_text_is_long, approval_text_key};
-use crate::theme_tokens::{SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::approval::{Excerpt, excerpt, shield_icon, show_all};
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
-use crate::view::theme::RADIUS_XS;
-use crate::view::theme::{FS_CAPTION, ICON_MD, ICON_SM, RADIUS_MD};
-use crate::view::theme::{FS_BODY, FS_SMALL, accent, dim, edges, fg_body, fg_text, muted, wash};
-use crate::view::theme::{HAIRLINE, ICON_LG, SPACE_4XL};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, HAIRLINE,
+    ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, ROW_DETAIL_H,
+    SPACE_4XL, TEXT_PAIR_H, accent, dim, edges, fg_body, fg_text, muted, wash,
+};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered};
 use lumen_i18n::Arg;
 use lumen_provider::{AgentQuestion, ApprovalKind};
@@ -21,8 +22,6 @@ use lumen_state::QUESTION_TYPED_PREFIX;
 
 mod question_parts;
 use question_parts::{footer_shadow, option_list, question_header, typed_answer};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, RADIUS_LG};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, ROW_DETAIL_H};
 
 /// Plan body lines shown before the rest is summarised.
 const PLAN_LINES: usize = 10;
@@ -172,10 +171,10 @@ const Q_HEAD_PAD: f32 = SPACE_MD;
 fn question_head_h(lines: usize) -> f32 {
     2.0 * Q_HEAD_PAD + (lines as f32 * 20.0 + 4.0).max(24.0)
 }
-const Q_SIDE: f32 = 14.0;
+const Q_SIDE: f32 = SPACE_LG;
 const Q_OPTION_H: f32 = ROW_DETAIL_H;
-const Q_OPTION_DESC_H: f32 = 58.0;
-const Q_OPTION_GAP: f32 = SPACE_SM;
+const Q_OPTION_DESC_H: f32 = TEXT_PAIR_H + 2.0 * SPACE_MD;
+const Q_OPTION_GAP: f32 = SPACE_XS;
 const Q_TYPED_H: f32 = CONTROL_LARGE;
 const Q_FOOTER_H: f32 = 56.0;
 const Q_RADIUS: f32 = RADIUS_LG;
@@ -256,8 +255,8 @@ fn q_preview_h(lines: &[String]) -> f32 {
     if lines.is_empty() {
         0.0
     } else {
-        // 16 px of padding around the lines and 10 below the box, which is pulled up by 8.
-        lines.len() as f32 * 16.0 + 16.0 + 10.0 - 8.0
+        // 16 px of padding around the lines and 8 below the box, which is pulled up by 8.
+        lines.len() as f32 * LINE_H_SMALL + 2.0 * SPACE_MD
     }
 }
 
@@ -299,7 +298,7 @@ fn q_options_h(
             q_option_h(question, n) + q_preview_h(&q_preview_lines(question, n, selected, width))
         })
         .sum();
-    10.0 + sum + (rows - 1) as f32 * Q_OPTION_GAP + 4.0
+    SPACE_MD + sum + (rows - 1) as f32 * Q_OPTION_GAP + 4.0
 }
 
 pub(super) fn question_metrics(state: &State, id: u64, chat_w: f32) -> AgentCardMetrics {
@@ -433,9 +432,15 @@ fn option_row(
                 ),
         );
     }
+    // One line sits in the middle of its row; two fill it.
+    let pad_y = if option.description.is_empty() {
+        SPACE_LG
+    } else {
+        SPACE_MD
+    };
     let mut text = col()
-        .size(Size::Fixed(text_w), Size::Fixed(height - 20.0))
-        .gap(SPACE_XS)
+        .size(Size::Fixed(text_w), Size::Fixed(height - 2.0 * pad_y))
+        .gap(0.0)
         .child(label_row);
     if !option.description.is_empty() {
         let description = lumen_core::visible::reveal_prose(&option.description);
@@ -449,9 +454,9 @@ fn option_row(
     let lines = q_preview_lines(question, o_index, selected, width);
     // With a preview the box is pulled up 8px: the row ends 8px early.
     let (button_h, pad_bottom) = if lines.is_empty() {
-        (height, 10.0)
+        (height, pad_y)
     } else {
-        (height - 8.0, 2.0)
+        (height - SPACE_MD, pad_y - SPACE_MD)
     };
     let mut button = crate::view::widgets::press::Pressable::new(key, &option.label)
         .frame(row())
@@ -459,7 +464,7 @@ fn option_row(
         .fill(fill)
         .fade_fill()
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, pad_bottom))
+        .padding(edges(SPACE_LG, pad_y, SPACE_LG, pad_bottom))
         .align(Align::Start)
         .gap(SPACE_MD);
     if selected {

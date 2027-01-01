@@ -26,9 +26,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Font sizes accepted by the interface type scale.
 /// The type scale; 10 px appears only in miniature drawings of the app.
-const TYPE_SCALE: &[f32] = &[
-    10.0, 11.0, 12.0, 13.0, 14.0, 18.0, 24.0, 48.0,
-];
+const TYPE_SCALE: &[f32] = &[10.0, 11.0, 12.0, 13.0, 14.0, 18.0, 24.0, 48.0];
 
 /// Inset values that sit off the 4/8 px rhythm when they appear as a direct parent-to-child step.
 const ODD_INSETS: &[f32] = &[

@@ -1,9 +1,10 @@
 //! The export dialog.
 
 use super::*;
-use crate::theme_tokens::{SPACE_MD, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_SM, fg_body,
+};
 
 // ---- session export ----------------------------------------------------------------
 
@@ -25,7 +26,6 @@ pub(super) fn export_overlay(state: &State, export: &ExportDialog, width: f32, h
     let note = tr("overlay.export.note");
     let (note_el, note_h) = wrapped_lines(&note, FS_SMALL, muted(), inner_w, LINE_H_SMALL);
     let panel_h = (2.0 * PANEL_PAD
-        + 2.0
         + 24.0
         + 8.0
         + 20.0

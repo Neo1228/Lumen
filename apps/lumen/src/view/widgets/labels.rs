@@ -3,8 +3,7 @@
 use super::keys;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, text_width_px_weight, wrap_to_width};
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{RADIUS_XS};
+use crate::view::theme::{ICON_SM, RADIUS_XS};
 
 /// Quick Open footer keycap: an 18px pill in the muted tone with 10px medium text.
 pub(in crate::view) fn keycap(key: &str) -> El {
@@ -200,11 +199,10 @@ pub(in crate::view) fn badge_pill_glyph(
     if let Some((key, color)) = glyph {
         el = el.child(El::icon(key, ICON_SM, color));
     }
-    el.child(
-        El::text(shown, font, fg)
-            .medium()
-            .size(Size::Fixed(text_w), Size::Fixed(lumen_framework::scale::line_height(font))),
-    )
+    el.child(El::text(shown, font, fg).medium().size(
+        Size::Fixed(text_w),
+        Size::Fixed(lumen_framework::scale::line_height(font)),
+    ))
 }
 
 /// Line box for a single-line text control: clamped to the 1.3–1.7 font ratio band and never

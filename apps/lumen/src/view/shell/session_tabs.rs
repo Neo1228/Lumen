@@ -12,11 +12,12 @@ use crate::view::shell::tabs::{
     tab_pin_glyph,
 };
 use crate::view::text::{distribute_tab_widths, fit_text_weight, tab_desired_width, text_width};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_SMALL, FS_CAPTION, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, TAB_ACTION_W_PX, TAB_GAP_PX, TAB_MIN_W_PX, edges, fg_text, muted, tab_active_for};
+use crate::view::theme::{
+    CONTROL_INNER, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
+    TAB_ACTION_W_PX, TAB_GAP_PX, TAB_MIN_W_PX, edges, fg_text, muted, tab_active_for,
+};
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
-use crate::view::theme::{CONTROL_INNER};
 
 pub(in crate::view) fn primary_tab_meta(
     state: &State,
@@ -258,7 +259,10 @@ fn primary_tab_pill(
         .label(raw_title.clone())
         .selected(active)
         .focusable(true)
-        .size(Size::Fixed(tab_w), Size::Fixed(lumen_framework::scale::CONTROL))
+        .size(
+            Size::Fixed(tab_w),
+            Size::Fixed(lumen_framework::scale::CONTROL),
+        )
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)

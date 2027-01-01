@@ -10,9 +10,11 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
-use crate::view::theme::ALPHA_FAINT;
-use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, FS_CAPTION, ICON_LG, ICON_MD, ICON_SM, RADIUS_MD, RADIUS_SM, SPACE_2XS, SPACE_MD, SPACE_SM};
-use crate::view::theme::{FS_BODY, FS_SMALL, composer_border, dim, divider, edges, fg_body, fg_text, muted, over, red, yellow};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_LG,
+    ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, SPACE_2XS, SPACE_3XL,
+    SPACE_LG, SPACE_MD, SPACE_SM, composer_border, dim, divider, edges, fg_text, muted, over,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     empty_state, ghost_hover_fill, hairline, is_hovered, keycap, loading_pane, popover_surface,
@@ -30,8 +32,6 @@ use pagination::{failure_row, pagination_bar};
 use row_menu::{row_menu, start_buttons};
 pub(in crate::view) use table::state_label;
 use table::{columns, provider_icon, provider_key, tab_kind_key, task_row};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_3XL, SPACE_LG};
-use crate::view::theme::{CONTROL, CONTROL_LARGE, ROW_DETAIL_H};
 
 const GUTTER: f32 = SPACE_3XL;
 const HEADER_H: f32 = 48.0;

@@ -11,7 +11,7 @@ use crate::view::pages::{pill_button, pill_button_capped, pill_width};
 use crate::view::prelude::*;
 use crate::view::settings::select;
 use crate::view::text::{fit_text, mono_width, text_width_px, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ALPHA_SOFT, FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, accent, cyan, dim, divider, edges, fg_text, green, muted, red, yellow};
+use crate::view::theme::{CONTROL_LARGE, SPACE_MD};
 use crate::view::widgets::controls::{
     Button, ButtonSize, ButtonSpec, ButtonVariant, DIALOG_GAP, DIALOG_PAD, DIALOG_TITLE_LINE,
     DIALOG_TITLE_PX, OVERFLOW_W, footer_button, row_overflow,
@@ -28,8 +28,6 @@ mod review;
 pub(in crate::view) use dialogs::skills_overlay;
 pub(super) use list::skills_body;
 use review::{cost_label, finding_label, kind_column_width, kind_label, review_block};
-use crate::view::theme::{SPACE_MD};
-use crate::view::theme::{CONTROL_LARGE};
 
 const TOOLBAR_H: f32 = CONTROL_LARGE;
 const ROW_H: f32 = 64.0;

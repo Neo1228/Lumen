@@ -14,10 +14,10 @@ use crate::view::chat::tools::{ToolPhase, activity_row_from_note, tool_phase};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_tokens, text_width_px};
-use crate::view::theme::{FS_SMALL, control_border, dim, edges};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_SMALL, LINE_H_SMALL, SPACE_2XL, control_border, dim, edges,
+};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL, SPACE_2XL};
-use crate::view::theme::{CONTROL_COMPACT};
 
 /// Height of one tool row.
 const ROW_H: f32 = CONTROL_COMPACT;
@@ -152,7 +152,8 @@ pub(in crate::view) fn tool_rows(
             let width = text_width_px(&label, FS_SMALL, false).ceil() + 1.0;
             trailing.push((
                 width,
-                El::text(label, FS_SMALL, dim()).size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL)),
+                El::text(label, FS_SMALL, dim())
+                    .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL)),
             ));
         }
         if running && delegates(tool, false) && state.can_stop_subagent() {

@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_3XL;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_SMALL, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
+};
 
 /// A text-only button in the Retry button's style, with its width.
 pub(super) fn recovery_button(

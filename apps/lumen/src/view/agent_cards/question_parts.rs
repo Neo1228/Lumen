@@ -1,8 +1,10 @@
 //! The parts of the question card.
 
 use super::*;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_XS, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
+};
 
 /// The question, which one of how many, and the way to step or stop.
 pub(super) fn question_header(state: &State, chat_w: f32, id: u64) -> Option<El> {
@@ -152,12 +154,12 @@ pub(super) fn option_list(state: &State, chat_w: f32, id: u64) -> Option<El> {
         let base = t().surface_raised;
         let mut fade = col()
             .key(format!("agent.question.fade.{id}"))
-            .size(Size::Fixed(width + 2.0 * Q_SIDE), Size::Fixed(14.0))
-            .absolute(0.0, (options_h - 14.0).max(0.0));
+            .size(Size::Fixed(width + 2.0 * Q_SIDE), Size::Fixed(SPACE_XL))
+            .absolute(0.0, (options_h - SPACE_XL).max(0.0));
         for alpha in [40u8, 84, 128, 176] {
             fade = fade.child(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(3.5))
+                    .size(Size::Grow(1.0), Size::Fixed(SPACE_XS))
                     .fill(wash(base, alpha)),
             );
         }

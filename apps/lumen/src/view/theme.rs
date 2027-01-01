@@ -243,12 +243,12 @@ pub(super) const COMPOSER_H: f32 = 120.0;
 
 pub(super) const STATUS_H: f32 = crate::theme_tokens::STATUS_H;
 
-pub(super) const PICKER_ROW_H: f32 = 30.0;
+pub(super) const PICKER_ROW_H: f32 = CONTROL_LARGE;
 
-pub(super) const PICKER_ROW_GAP: f32 = 2.0;
+pub(super) const PICKER_ROW_GAP: f32 = 0.0;
 
-/// Padding 24 + header 22 + hairline 1 + first 2px gap.
-pub(super) const PICKER_CHROME_H: f32 = 49.0;
+/// Padding 24, header 24, hairline 1 and the 2px gaps around it.
+pub(super) const PICKER_CHROME_H: f32 = 2.0 * SPACE_LG + CONTROL_COMPACT + 1.0 + 2.0 * SPACE_2XS;
 
 /// The 1px shell-card / rail edge: the sidebar border over the shell frame.
 pub(super) fn frame_divider() -> Color {
@@ -271,12 +271,12 @@ pub(super) use crate::theme_tokens::{
 };
 /// Every size of the interface: one scale, `docs/design/scale.md`.
 pub(super) use lumen_framework::scale::{
-    CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION,
-    FS_DISPLAY, FS_EMPHASIS, FS_SMALL, FS_TITLE, HAIRLINE, ICON_LG, ICON_MD, ICON_SM,
-    ICON_XL, LINE_H_BODY, LINE_H_DISPLAY, LINE_H_SMALL, LINE_H_TITLE,
-    RADIUS_LG, RADIUS_MD, RADIUS_NONE, RADIUS_PILL, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, ROW_H,
-    SPACE_2XL, SPACE_2XS, SPACE_3XL, SPACE_4XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
-    TARGET_MIN,
+    CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_DISPLAY,
+    FS_EMPHASIS, FS_SMALL, FS_TITLE, HAIRLINE, ICON_LG, ICON_MD, ICON_SM, ICON_XL, LINE_H_BODY,
+    LINE_H_DISPLAY, LINE_H_SMALL, LINE_H_TITLE, PROSE_MAX_W, RADIUS_LG, RADIUS_MD, RADIUS_NONE,
+    RADIUS_PILL, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, ROW_H, SPACE_2XL, SPACE_2XS, SPACE_3XL,
+    SPACE_4XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, TARGET_MIN, TEXT_PAIR_H,
+    help_measure, prose_measure,
 };
 
 /// A step of the type hierarchy: size, line box and weight.
@@ -320,11 +320,6 @@ pub(super) fn wash(base: Color, alpha: u8) -> Color {
 pub(super) fn readable_ink(fill: Color, candidates: &[Color]) -> Color {
     crate::theme_tokens::readable_ink(fill, candidates)
 }
-
-
-
-
-
 
 /// Text box height of a code line in a row `row_h` tall: the body line box at the default size.
 pub(super) fn code_line_h(font_size: f32, row_h: f32) -> f32 {

@@ -1,7 +1,6 @@
 //! Forge pages: the Tasks list (GitHub/GitLab/Linear/Jira issues and pull requests) and the
 //! pull/merge request page (description, comments, checks, merge with confirmation).
 
-use crate::view::theme::LINE_H_BODY;
 use crate::icons::{self, AppIcon};
 use crate::state::PrTab;
 use crate::state::{AutoMerge, MergeButton, MergeTone, PrEditScope, PrLifecycle, ReviewKind};
@@ -13,9 +12,7 @@ use crate::view::inspector::fit_path::text_width;
 use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::RADIUS_LG;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_MD, accent, canvas, divider, edges, fg_text, green, muted, over, readable_ink, red, t, yellow};
-use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
+use crate::view::theme::{CONTROL, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, SPACE_MD, fg_text};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 pub(super) use crate::view::widgets::text_line as line;
@@ -34,8 +31,6 @@ use checks::{check_row, checks_card_summary};
 use conversation::conversation_left;
 pub(super) use conversation::short_stamp;
 use details::pr_detail_sections;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL};
 pub(super) use pr_page::{header_button, pr_page};
 
 pub(super) const LINE_H: f32 = LINE_H_BODY;
@@ -48,7 +43,12 @@ pub(super) fn heading_row(key: &str, title: &str, width: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(fixed_label_semibold(title, FS_SMALL, fg_text(), LINE_H_SMALL))
+        .child(fixed_label_semibold(
+            title,
+            FS_SMALL,
+            fg_text(),
+            LINE_H_SMALL,
+        ))
 }
 
 pub(super) use crate::view::widgets::feedback::error_box;

@@ -8,14 +8,13 @@ use crate::view::composer_chrome;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_SMALL, RADIUS_MD, edges, fg_text, inline_code, muted, red, wash};
-use crate::view::theme::{ICON_SM, RADIUS_XS};
-use crate::view::theme::{RADIUS_LG};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_XS, edges,
+    fg_text, inline_code, muted, red, wash,
+};
 use crate::view::widgets::{ghost_hover_fill, is_hovered, spacer};
 use lumen_framework::AccessInfo;
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
 
 /// The microphone button at rest, with the chord that does the same.
 pub(in crate::view) fn idle_label(state: &State) -> String {

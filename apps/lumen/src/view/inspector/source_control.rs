@@ -18,8 +18,7 @@ use crate::view::inspector::metrics::{
 };
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
-use crate::view::theme::{FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_SM, dim, divider, edges, fg_text, inspector_surface, muted, over, sidebar_surface};
-use crate::view::theme::{ICON_MD, ICON_SM};
+use crate::view::theme::{CONTROL_LARGE, ICON_SM, RADIUS_SM, muted};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::panel_note;
 use crate::view::widgets::{hairline, is_hovered, spacer};
@@ -32,7 +31,6 @@ mod tabs;
 
 use branch::branch_block;
 use commit::{commit_block, commit_button_y, status_line};
-use crate::view::theme::{CONTROL_LARGE};
 pub(in crate::view) use list::inspector_source_control;
 pub(in crate::view) use tabs::activity_tabs;
 

@@ -2,8 +2,11 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, ROW_DETAIL_H};
+use crate::view::theme::{
+    ALPHA_HALF, ALPHA_TINT, CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD,
+    ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, SPACE_XS, dim, edges,
+    fg_text, muted, over, red,
+};
 
 // ---- ports -----------------------------------------------------------------------------------
 
@@ -13,7 +16,7 @@ pub(super) const PORTS_W: f32 = crate::view::shell::ports::W;
 pub(super) const PORTS_ROWS_MAX: usize = 8;
 
 /// Three-line row: `:port` + process, address, owning workspace.
-pub(super) const PORT_ROW_H: f32 = 52.0;
+pub(super) const PORT_ROW_H: f32 = 3.0 * LINE_H_SMALL + 2.0 * SPACE_XS;
 
 /// Two-line row of a forward.
 pub(super) const FORWARD_ROW_H: f32 = ROW_DETAIL_H;
@@ -59,7 +62,7 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
     let ports = state.ports_view();
     let forwards = state.port_forwards();
     let panel_w = PORTS_W.min(width - 16.0);
-    let inner = panel_w - 2.0 * (PAD + 1.0);
+    let inner = panel_w - 2.0 * PAD;
     let cursor = state.ports_cursor().min(ports.len().saturating_sub(1));
     let forward_h = if forwards.is_empty() {
         0.0
@@ -70,8 +73,7 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
     let (remote_rows, remote_h) = remote_port_rows(state, inner);
     let forward_h = forward_h + remote_h;
     // Rows that fit between the title bar and the status bar.
-    let chrome =
-        2.0 * (PAD + 1.0) + PORTS_HEADER_H + PORTS_FOOT_H + 2.0 * PORT_SECTION_H + forward_h;
+    let chrome = 2.0 * PAD + PORTS_HEADER_H + PORTS_FOOT_H + 2.0 * PORT_SECTION_H + forward_h;
     let fit = ((height - TOPBAR_H - STATUS_H - 16.0 - chrome) / PORT_ROW_H)
         .floor()
         .max(1.0) as usize;
@@ -95,7 +97,7 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
     } else {
         PORT_ROW_H * shown.len() as f32 + PORT_SECTION_H * section_count as f32 + forward_h
     };
-    let panel_h = 2.0 * (PAD + 1.0) + PORTS_HEADER_H + body_h + PORTS_FOOT_H + 2.0;
+    let panel_h = 2.0 * PAD + PORTS_HEADER_H + body_h + PORTS_FOOT_H;
     let mut menu = menu_surface("ports.panel")
         .role("dialog")
         .label(tr("shell.popovers.ports"))
@@ -461,7 +463,12 @@ fn forward_footer(state: &State) -> El {
                 })
                 .on_press(|s: &mut State| s.ports_open_forward(None))
                 .child(El::icon(icons::svg(AppIcon::Plug), ICON_MD, muted()))
-                .child(fixed_label_medium(&forward_label, FS_SMALL, muted(), LINE_H_SMALL)),
+                .child(fixed_label_medium(
+                    &forward_label,
+                    FS_SMALL,
+                    muted(),
+                    LINE_H_SMALL,
+                )),
         )
 }
 

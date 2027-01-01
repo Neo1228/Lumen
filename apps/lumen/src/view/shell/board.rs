@@ -2,7 +2,6 @@
 //! agent state, branch, pull request and CI status, last activity and quick actions.
 
 use crate::state::{BoardRowView, FieldBox};
-use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::fg_u8;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
@@ -10,18 +9,18 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::ALPHA_TINT;
-use crate::view::theme::{ALPHA_HOVER, FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SCRIM_ALPHA, cyan, dim, fg_body, fg_text, field_edge, green, muted, over, red, yellow};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_TINT, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL,
+    FS_TITLE, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, ROW_DETAIL_H, SCRIM_ALPHA,
+    SPACE_2XL, TEXT_PAIR_H, cyan, dim, fg_body, fg_text, field_edge, green, muted, over, red,
+    yellow,
+};
 use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant, OVERFLOW_W, row_overflow};
 use crate::view::widgets::inline_empty;
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, is_hovered, modal_overlay, scrim,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_2XL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
-use crate::view::theme::FS_TITLE;
-use crate::view::theme::LINE_H_TITLE;
 
 const BOARD_W: f32 = 920.0;
 const BOARD_PAD: f32 = SPACE_2XL;
@@ -104,7 +103,12 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         .size(Size::Fixed(name_w), Size::Fixed(LINE_H_BODY))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(&name, FS_BODY, fg_text(), LINE_H_SMALL));
+        .child(fixed_label_semibold(
+            &name,
+            FS_BODY,
+            fg_text(),
+            LINE_H_SMALL,
+        ));
     if !card.comment.is_empty() && comment_w > 40.0 {
         let comment = card.comment.replace('\n', " ");
         title = title.child(fixed_label(
@@ -213,8 +217,8 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                     .align(Align::Center)
                     .child(
                         col()
-                            .size(Size::Fixed(name_w), Size::Fixed(CONTROL_LARGE))
-                            .gap(HAIRLINE)
+                            .size(Size::Fixed(name_w), Size::Fixed(TEXT_PAIR_H))
+                            .gap(0.0)
                             .child(title)
                             .child(fixed_label(&subtitle, FS_SMALL, muted(), LINE_H_SMALL)),
                     )
@@ -381,7 +385,12 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
     let prompt_label = row()
         .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL))
         .align(Align::Center)
-        .child(fixed_label_semibold(&target, FS_SMALL, fg_body(), LINE_H_SMALL));
+        .child(fixed_label_semibold(
+            &target,
+            FS_SMALL,
+            fg_body(),
+            LINE_H_SMALL,
+        ));
     let prompt_field =
         crate::view::widgets::press::Pressable::new("board.prompt", tr("board.prompt_aria"))
             .rest(t().surface)
@@ -455,24 +464,24 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
     for (block, _) in blocks {
         panel = panel.child(block);
     }
-    let panel_h = 2.0 * BOARD_PAD + content + BOARD_GAP * count.saturating_sub(1) as f32 + 2.0;
+    let panel_h = 2.0 * BOARD_PAD + content + BOARD_GAP * count.saturating_sub(1) as f32;
     let Fitted { panel, panel_h, .. } =
         fit_panel(state, "board", panel, panel_w, panel_h, height, (1, 1));
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(16.0);
-    let prompt_y = top + panel_h - BOARD_PAD - 1.0 - prompt_h;
+    let prompt_y = top + panel_h - BOARD_PAD - prompt_h;
     state.report_field_box(
         "board.prompt",
         FieldBox {
-            x: left + BOARD_PAD + 1.0 + label_w + 8.0 + 1.0 + 10.0,
+            x: left + BOARD_PAD + label_w + 2.0 * SPACE_MD,
             y: prompt_y
                 + if prompt_compact {
-                    (32.0 - 18.0) / 2.0
+                    (CONTROL_LARGE - LINE_H_BODY) / 2.0
                 } else {
-                    (BOARD_PROMPT_H - 18.0) / 2.0
+                    (BOARD_PROMPT_H - LINE_H_BODY) / 2.0
                 },
             w: field_w,
-            h: 18.0,
+            h: LINE_H_BODY,
             font: FS_BODY,
         },
     );

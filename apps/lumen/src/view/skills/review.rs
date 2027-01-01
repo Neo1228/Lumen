@@ -1,8 +1,10 @@
 //! What a skill asks for, before it runs.
 
 use super::*;
-use crate::view::theme::{SPACE_LG, SPACE_SM};
-use crate::view::theme::{CONTROL};
+use crate::view::theme::{
+    CONTROL, FS_CAPTION, FS_SMALL, RADIUS_MD, SPACE_LG, SPACE_SM, cyan, edges, fg_text, green,
+    muted, red, yellow,
+};
 
 /// Inner side padding of the kind badge.
 pub(super) const KIND_PAD: f32 = SPACE_SM;
@@ -197,7 +199,7 @@ pub(super) fn review_block(
                     }),
                 ),
         );
-        height += 30.0;
+        height += CONTROL;
     }
     let block = col()
         .key("skills.review")

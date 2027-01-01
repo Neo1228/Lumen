@@ -2,12 +2,14 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_MD;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{
+    FS_BODY, FS_CAPTION, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, fg_text, muted, red,
+};
 
 pub(super) fn resources_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 320.0;
     let snap = state.status_resources();
-    let inner = PANEL_W - 2.0 * (PAD + 1.0);
+    let inner = PANEL_W - 2.0 * PAD;
     let memory = format!("{:.1} MB", snap.rss_kib as f64 / 1024.0);
     let rows: [(&str, &str, String); 5] = [
         ("resources.memory", "shell.status.memory", memory),

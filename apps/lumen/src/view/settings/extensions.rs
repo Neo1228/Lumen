@@ -14,15 +14,15 @@ use crate::view::settings::rows::{
     settings_group_marker, settings_group_marker_desc, settings_info_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::ALPHA_SOFT;
-use crate::view::theme::{CONTROL_COMPACT, FS_BODY, FS_EMPHASIS, ICON_LG, RADIUS_MD, RADIUS_SM, SPACE_2XS, SPACE_2XL, SPACE_MD, SPACE_SM};
-use crate::view::theme::{FS_SMALL, dim, fg_body, green};
+use crate::view::theme::{
+    ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_EMPHASIS, FS_SMALL, ICON_LG,
+    LINE_H_BODY, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_SM, dim,
+    fg_body, green,
+};
 use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::small_button;
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY};
-use crate::view::theme::{CONTROL, CONTROL_LARGE, ROW_DETAIL_H};
 
 /// Plugin rows: the wide plugin manager (filters, search, sort, list or empty state).
 pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> Vec<El> {

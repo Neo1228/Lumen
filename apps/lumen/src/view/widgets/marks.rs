@@ -66,14 +66,16 @@ pub(in crate::view) fn dot(color: Color) -> El {
 /// A cell of the worker dock dot grid : nine 2x2 dots in a 3x3 grid with 1px gaps.
 /// Each swings between .3 and .9 opacity in 2 s, offset by 250 ms * (row + col). Reduced motion holds the dots at .9.
 pub(in crate::view) fn worker_dock_dot_grid(color: Color) -> El {
-    let mut grid = col().size(Size::Fixed(11.0), Size::Fixed(11.0)).gap(HAIRLINE);
+    let mut grid = col()
+        .size(Size::Fixed(11.0), Size::Fixed(11.0)) // token-ignore: a glyph of nine dots
+        .gap(HAIRLINE);
     for row_i in 0..3u32 {
-        let mut dot_row = row().size(Size::Grow(1.0), Size::Fixed(3.0)).gap(HAIRLINE);
+        let mut dot_row = row().size(Size::Grow(1.0), Size::Fixed(3.0)).gap(HAIRLINE); // token-ignore: a row of that glyph
         for col_i in 0..3u32 {
             let delay = 250.0 * f32::from((row_i + col_i) as u16);
             dot_row = dot_row.child(
                 row()
-                    .size(Size::Fixed(3.0), Size::Fixed(3.0))
+                    .size(Size::Fixed(3.0), Size::Fixed(3.0)) // token-ignore: a dot of that glyph
                     .fill(color)
                     .radius(RADIUS_XS)
                     .pulse_wave(delay / 2000.0),

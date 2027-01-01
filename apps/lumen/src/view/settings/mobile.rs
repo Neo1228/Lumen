@@ -25,11 +25,13 @@ use crate::view::settings::rows::{
     settings_toggle_row_locked,
 };
 use crate::view::text::{fit_text, short_time_ago};
-use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_XL, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_LG, dim, fg_body, fg_text};
+use crate::view::theme::{
+    FS_SMALL, RADIUS_MD, ROW_DETAIL_H, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, dim,
+    fg_body,
+};
 use crate::view::widgets::controls::ConfirmButton;
 use lumen_core::qr;
 use lumen_i18n::Arg;
-use crate::view::theme::{ROW_DETAIL_H};
 
 const QR_SIZE: f32 = 192.0;
 const QR_QUIET: usize = 4;
@@ -136,7 +138,7 @@ fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str, 
     let height = QR_SIZE + 24.0;
     if cols.stacked {
         col()
-            .size(Size::Grow(1.0), Size::Fixed(height + 54.0))
+            .size(Size::Grow(1.0), Size::Fixed(height + LABEL_H_PX + SPACE_MD))
             .align(Align::Start)
             .gap(SPACE_MD)
             .padding(Edges::xy(0.0, SPACE_LG))

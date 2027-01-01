@@ -6,17 +6,18 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{pill_button, pill_width};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_tokens, short_time_ago};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_MD, SPACE_SM, cyan, dim, divider, fg_text, muted};
+use crate::view::theme::{
+    CONTROL, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_MD,
+    SPACE_SM, SPACE_XS, cyan, dim, divider, fg_text, muted,
+};
 use crate::view::widgets::text_line as line;
 use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, SPACE_XS};
 
 const MODE_H: f32 = CONTROL;
 const FILTER_H: f32 = CONTROL;
 const ROW_H: f32 = 60.0;
-const ROW_H_STACKED: f32 = 96.0;
+const ROW_H_STACKED: f32 = ROW_H + SPACE_MD + SPACE_XS + CONTROL;
 const ROW_TEXT_MIN: f32 = 160.0;
 const GAP: f32 = SPACE_MD;
 
@@ -123,7 +124,7 @@ pub(super) fn cli_blocks(state: &State, width: f32) -> (Vec<El>, f32) {
                     LINE_H_SMALL,
                 )),
         );
-        total += 18.0 + GAP;
+        total += LINE_H_SMALL + GAP;
     }
     blocks.push(hairline(divider(), 1.0));
     total += 1.0 + GAP;
@@ -237,10 +238,10 @@ fn session_row(state: &State, width: f32, item: &CliSessionRow, now: u64, stacke
     let content = col()
         .size(
             Size::Grow(1.0),
-            Size::Fixed(if stacked { 46.0 } else { 44.0 }),
+            Size::Fixed(LINE_H_BODY + 2.0 * LINE_H_SMALL),
         )
         .justify(Justify::Center)
-        .gap(SPACE_XS)
+        .gap(0.0)
         .child(fixed_label_medium(
             &fit_text(&title, FS_BODY, text_w, false),
             FS_BODY,
@@ -251,7 +252,7 @@ fn session_row(state: &State, width: f32, item: &CliSessionRow, now: u64, stacke
             fit_text(&second, FS_SMALL, text_w, false),
             FS_SMALL,
             muted(),
-            17.0,
+            LINE_H_SMALL,
         ))
         .child(line(
             fit_text(&meta, FS_CAPTION, text_w, false),

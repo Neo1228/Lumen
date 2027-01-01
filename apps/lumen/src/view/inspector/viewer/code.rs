@@ -2,11 +2,13 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_LG;
-use crate::view::theme::{SPACE_MD, SPACE_SM, TARGET_MIN, code_line_h};
+use crate::view::theme::{
+    ALPHA_FADED, ALPHA_PRESSED, ALPHA_SOFT, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, LINE_H_SMALL,
+    RADIUS_XS, SPACE_MD, TARGET_MIN, code_line_h, dim, edges, muted,
+};
 
 mod chrome;
 use chrome::{caret_popup, scroll_marks, sticky_row, truncated_note, visible_lines, wrap_chars};
-use crate::view::theme::{CONTROL_COMPACT};
 
 /// Most scrollbar markers drawn for one file (search hits and diagnostics).
 pub(super) const MAX_SCROLL_MARKS: usize = 200;
@@ -526,9 +528,7 @@ fn fold_row(
     );
 
     line_row
-        .child(
-            El::mono(number, FS_SMALL, dim()).size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL)),
-        )
+        .child(El::mono(number, FS_SMALL, dim()).size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL)))
         .child(code_type(state, El::mono(placeholder, font_size, muted())))
         .child(fold_chevron(line_index, "▸", unfold, row_h))
 }

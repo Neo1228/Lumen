@@ -11,19 +11,20 @@ use crate::view::shell::dialog_kit::{
     BUTTON_H, FIELD_BLOCK_H, PAD, button, field, footer, frame, surface,
 };
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_EMPHASIS, FS_SMALL, FS_CAPTION, fg_text, muted, red};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
+    ROW_DETAIL_H, SPACE_MD, SPACE_XS, fg_text, muted, red,
+};
 use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, segment_group, segment_group_height, spacer,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_MD};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, SPACE_XS};
 
 const PANEL_W: f32 = 640.0;
 const PANEL_H: f32 = 560.0;
 /// A result or file row: a name and a detail line.
-const ROW_H: f32 = CONTROL_LARGE;
+const ROW_H: f32 = ROW_DETAIL_H;
 /// A single line of text in the body.
 const LINE_H: f32 = LINE_H_BODY;
 const GAP: f32 = SPACE_MD;
@@ -883,7 +884,7 @@ pub(in crate::view) fn remote_panel_overlay(state: &State, width: f32, height: f
         RemoteTab::Model => model_rows(state, panel, inner, &mut rows),
         RemoteTab::Setup => setup_rows(state, panel, inner, &mut rows),
     }
-    let gap = GAP + 2.0;
+    let gap = GAP;
     let used: f32 = blocks.iter().map(|(_, h)| h + gap).sum::<f32>() + BUTTON_H;
     let view_h = (panel_h - used - 2.0 * PAD - 2.0).max(40.0);
     let body = col().gap(SPACE_XS).children(rows);

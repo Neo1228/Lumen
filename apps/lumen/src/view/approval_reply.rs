@@ -11,13 +11,13 @@ use crate::icons::{self, AppIcon};
 use crate::theme_tokens::{SPACE_MD, SPACE_SM};
 use crate::view::prelude::*;
 use crate::view::text::text_width_px_weight;
-use crate::view::theme::{FS_CAPTION, ICON_SM, RADIUS_XS};
-use crate::view::theme::{FS_BODY, accent, accent_ink, dim, edges, fg_body, fg_text, wash};
+use crate::view::theme::{
+    CONTROL_INNER, FS_BODY, FS_CAPTION, ICON_SM, LINE_H_SMALL, RADIUS_XS, accent, accent_ink, dim,
+    edges, fg_body, fg_text, wash,
+};
 use crate::view::widgets::is_hovered;
 use lumen_framework::FontWeight;
 use lumen_state::APPROVAL_REPLY_KEY;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_INNER};
 
 /// Minimum width of the field: less than this shows too few words of a reply.
 const FIELD_MIN_W: f32 = 192.0;

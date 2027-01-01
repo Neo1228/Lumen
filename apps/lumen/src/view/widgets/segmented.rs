@@ -2,10 +2,11 @@
 
 use crate::icons::{self, AppIcon};
 use crate::view::prelude::*;
-use crate::view::theme::{ICON_MD, RADIUS_MD, RADIUS_XS, fg_text, muted, over, wash};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, ICON_MD, LINE_H_SMALL, RADIUS_MD, RADIUS_XS, SPACE_2XS,
+    SPACE_XS, fg_text, muted, over, wash,
+};
 use crate::view::widgets::is_hovered;
-use crate::view::theme::{SPACE_2XS, SPACE_XS};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, LINE_H_SMALL};
 
 /// Segmented control (regular size): an inline bordered group with 2px padding around 14px options;
 /// the active one takes the accent colours and medium weight, idle ones are muted and turn to the
@@ -173,7 +174,7 @@ pub(in crate::view) const SWITCH_W: f32 = 36.0;
 const SWITCH_H: f32 = CONTROL_INNER;
 /// The pointer target around the 20px track (WCAG 2.5.8).
 const SWITCH_TARGET_H: f32 = CONTROL_COMPACT;
-const SWITCH_INSET: f32 = 3.0;
+const SWITCH_INSET: f32 = 3.0; // token-ignore: the track, 20, less the 14 px thumb, halved
 const SWITCH_THUMB: f32 = 14.0;
 
 fn switch_track_fill(on: bool, hovered: bool) -> Color {

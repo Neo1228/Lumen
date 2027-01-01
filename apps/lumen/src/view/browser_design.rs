@@ -11,11 +11,11 @@ use crate::state::{BrowserClearKind, DESIGN_NOTE_KEY, DesignPick};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{text_width_px, wrap_to_width};
-use crate::view::theme::Elevation;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_2XL, SPACE_MD, SPACE_LG, fg_text, muted, over};
+use crate::view::theme::{
+    CONTROL, CONTROL_LARGE, Elevation, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, fg_text, muted, over,
+};
 use crate::view::widgets::DialogScaffold;
-use crate::view::theme::{LINE_H_BODY};
-use crate::view::theme::{CONTROL, CONTROL_LARGE, LINE_H_SMALL};
 
 /// Widest the note card grows.
 const CARD_W: f32 = 420.0;
@@ -62,7 +62,13 @@ fn button(state: &State, key: &str, label: &str, primary: bool) -> El {
 }
 
 fn line(text: &str, size: f32, color: Color, width: f32) -> El {
-    fitted_line(text, size, color, width, (size + 6.0).round())
+    fitted_line(
+        text,
+        size,
+        color,
+        width,
+        lumen_framework::scale::line_height(size),
+    )
 }
 
 /// The note card for the picked element, along the bottom of the pane `(x, y, w, h)`.
@@ -72,10 +78,18 @@ pub(in crate::view) fn design_card(
     (x, y, w, h): (f32, f32, f32, f32),
 ) -> El {
     let card_w = CARD_W.min(w - 24.0).max(200.0);
-    let inner = card_w - 26.0;
+    let inner = card_w - 2.0 * SPACE_LG;
     let shot = pick.shot.as_deref().and_then(decoded);
     let shot_h = if shot.is_some() { SHOT_H + 8.0 } else { 0.0 };
-    let card_h = 24.0 + 20.0 + 6.0 + 17.0 + 8.0 + shot_h + 32.0 + 10.0 + 28.0;
+    let card_h = 2.0 * SPACE_LG
+        + LINE_H_BODY
+        + SPACE_XS
+        + LINE_H_SMALL
+        + SPACE_MD
+        + shot_h
+        + CONTROL_LARGE
+        + SPACE_LG
+        + CONTROL;
     let input_fill = over(t().wash, t().surface_raised);
     let input = El::text_input(DESIGN_NOTE_KEY, pick.note.clone(), FS_BODY, fg_text())
         .placeholder(tr("shell_ux.design.note"))
@@ -107,7 +121,7 @@ pub(in crate::view) fn design_card(
                 .semibold()
                 .size(Size::Fixed(inner), Size::Fixed(LINE_H_BODY)),
         )
-        .child(row().size(Size::Fixed(inner), Size::Fixed(6.0)))
+        .child(row().size(Size::Fixed(inner), Size::Fixed(SPACE_XS)))
         .child(line(&pick.selector, FS_CAPTION, muted(), inner))
         .child(row().size(Size::Fixed(inner), Size::Fixed(8.0)));
     if let Some(image) = shot {
@@ -125,7 +139,7 @@ pub(in crate::view) fn design_card(
             .child(row().size(Size::Fixed(inner), Size::Fixed(8.0)));
     }
     card.child(input)
-        .child(row().size(Size::Fixed(inner), Size::Fixed(10.0)))
+        .child(row().size(Size::Fixed(inner), Size::Fixed(SPACE_LG)))
         .child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(CONTROL))
@@ -166,8 +180,9 @@ pub(in crate::view) fn clear_confirm(
     });
     let inner = CONFIRM_W - 40.0;
     let body = wrap_to_width(&tr("shell_ux.browser.clear_body"), FS_SMALL, inner, false);
-    let panel_h = 40.0 + 20.0 + 8.0 + body.len() as f32 * 18.0 + 16.0 + 28.0;
-    let mut text = col().size(Size::Fixed(inner), Size::Fixed(body.len() as f32 * 18.0));
+    let body_h = body.len() as f32 * LINE_H_SMALL;
+    let panel_h = 2.0 * SPACE_2XL + LINE_H_BODY + SPACE_MD + body_h + SPACE_XL + CONTROL;
+    let mut text = col().size(Size::Fixed(inner), Size::Fixed(body_h));
     for part in body {
         text = text.child(line(&part, FS_SMALL, muted(), inner));
     }
@@ -185,7 +200,7 @@ pub(in crate::view) fn clear_confirm(
         )
         .child(row().size(Size::Fixed(inner), Size::Fixed(8.0)))
         .child(text)
-        .child(row().size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)))
+        .child(row().size(Size::Fixed(inner), Size::Fixed(SPACE_XL)))
         .child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(CONTROL))

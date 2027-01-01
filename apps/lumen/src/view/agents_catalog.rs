@@ -1,9 +1,12 @@
 //! External CLI agent catalog: the launcher overlay (installed agents, install hints, per-agent
 //! launch settings, resumable Claude/Codex sessions) and the quick-failure card.
 
-use crate::view::theme::RADIUS_XS;
-use crate::view::theme::{FS_TITLE, SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{HAIRLINE, ICON_LG};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_HOVER_STRONG, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL,
+    FS_TITLE, HAIRLINE, ICON_LG, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H,
+    SCRIM_ALPHA, SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+    control_border, dim, divider, edges, fg_body, fg_text, green, muted, select_fill, yellow,
+};
 use std::fmt::Write as _;
 
 use crate::state::{AgentCli, AgentCliStatus, AgentField, AgentSessionEntry, FieldBox};
@@ -14,7 +17,6 @@ use crate::view::prelude::*;
 use crate::view::text::{
     fit_mono_text, fit_text, fit_text_owned, format_tokens, short_time_ago, text_width_px,
 };
-use crate::view::theme::{ALPHA_HOVER, ALPHA_HOVER_STRONG, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA, control_border, dim, divider, edges, fg_body, fg_text, green, muted, over, red, select_fill, yellow};
 use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
     is_hovered, modal_overlay, overlay_root, scrim, scroll_thumb, small_button, spacer, thumb_len,
@@ -26,8 +28,6 @@ use lumen_i18n::Arg;
 mod failure;
 
 use failure::failure_overlay;
-use crate::view::theme::{LINE_H_SMALL, SPACE_2XL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 const ICON_MARK: f32 = ICON_LG;
 
@@ -39,9 +39,12 @@ const BODY_PAD_Y: f32 = SPACE_MD;
 const BLOCK_GAP: f32 = SPACE_MD;
 const SECTION_H: f32 = CONTROL;
 const AGENT_ROW_H: f32 = 56.0;
-const SETTINGS_H: f32 = 312.0;
-const FIELD_H: f32 = 56.0;
-const INSTALL_H: f32 = 74.0;
+/// Padding, the model row and the four fields, 8 px apart.
+const SETTINGS_H: f32 = 2.0 * SPACE_LG + CONTROL_LARGE + 4.0 * (FIELD_H + SPACE_MD);
+/// The label line, a small gap and the field.
+const FIELD_H: f32 = LINE_H_SMALL + SPACE_XS + CONTROL_LARGE;
+/// The note line over the command and its buttons.
+const INSTALL_H: f32 = 2.0 * SPACE_2XS + LINE_H_SMALL + SPACE_XS + CONTROL_LARGE;
 const SESSION_ROW_H: f32 = 52.0;
 const EMPTY_H: f32 = CONTROL_LARGE;
 
@@ -143,17 +146,24 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
             col()
                 .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
                 .gap(SPACE_XS)
-                .child(El::text(title.clone(), FS_TITLE, fg_text()).semibold().size(
-                    Size::Fixed(text_width_px(&title, FS_TITLE, true) + 1.0),
-                    Size::Fixed(24.0),
-                ))
+                .child(
+                    El::text(title.clone(), FS_TITLE, fg_text())
+                        .semibold()
+                        .size(
+                            Size::Fixed(text_width_px(&title, FS_TITLE, true) + 1.0),
+                            Size::Fixed(24.0),
+                        ),
+                )
                 .child(
                     El::text(
                         fit_text(&subtitle, FS_SMALL, (panel_w - 240.0).max(120.0), false),
                         FS_SMALL,
                         muted(),
                     )
-                    .size(Size::Fixed((panel_w - 240.0).max(120.0)), Size::Fixed(LINE_H_SMALL)),
+                    .size(
+                        Size::Fixed((panel_w - 240.0).max(120.0)),
+                        Size::Fixed(LINE_H_SMALL),
+                    ),
                 ),
         )
         .child(
@@ -281,7 +291,12 @@ fn section_header(title: &str, note: Option<&str>, content_w: f32) -> El {
         .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(title, FS_SMALL, fg_text(), LINE_H_SMALL));
+        .child(fixed_label_semibold(
+            title,
+            FS_SMALL,
+            fg_text(),
+            LINE_H_SMALL,
+        ));
     if let Some(note) = note {
         line = line.child(fixed_label(
             &fit_text(note, FS_CAPTION, (content_w - 220.0).max(60.0), false),
@@ -305,7 +320,10 @@ fn empty_row(text: &str, content_w: f32) -> (El, f32) {
                     FS_SMALL,
                     muted(),
                 )
-                .size(Size::Fixed((content_w - 24.0).max(80.0)), Size::Fixed(LINE_H_SMALL)),
+                .size(
+                    Size::Fixed((content_w - 24.0).max(80.0)),
+                    Size::Fixed(LINE_H_SMALL),
+                ),
             ),
         EMPTY_H,
     )
@@ -363,9 +381,14 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
         )
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
-                .gap(SPACE_XS)
-                .child(fixed_label_semibold(cli.name, FS_SMALL, name_color, LINE_H_SMALL))
+                .size(Size::Grow(1.0), Size::Fixed(2.0 * LINE_H_SMALL))
+                .gap(0.0)
+                .child(fixed_label_semibold(
+                    cli.name,
+                    FS_SMALL,
+                    name_color,
+                    LINE_H_SMALL,
+                ))
                 .child(
                     El::text(
                         fit_text_owned(detail, FS_CAPTION, detail_w, false),
@@ -421,7 +444,7 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
 
 fn dot(color: Color) -> El {
     row()
-        .size(Size::Fixed(7.0), Size::Fixed(7.0))
+        .size(Size::Fixed(SPACE_MD), Size::Fixed(SPACE_MD))
         .fill(color)
         .radius(RADIUS_XS)
 }
@@ -480,7 +503,10 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
                                 FS_SMALL,
                                 fg_body(),
                             )
-                            .size(Size::Fixed((command_w - 16.0).max(20.0)), Size::Fixed(LINE_H_SMALL)),
+                            .size(
+                                Size::Fixed((command_w - 16.0).max(20.0)),
+                                Size::Fixed(LINE_H_SMALL),
+                            ),
                         ),
                 )
                 .then_if(installable, |line| {
@@ -563,9 +589,13 @@ fn settings_card(
                         .radius(RADIUS_SM)
                         .center()
                         .child(
-                            El::text(label, FS_CAPTION, if selected { fg_text() } else { muted() })
-                                .medium()
-                                .size(Size::Fixed(chip_w - 8.0), Size::Fixed(LINE_H_SMALL)),
+                            El::text(
+                                label,
+                                FS_CAPTION,
+                                if selected { fg_text() } else { muted() },
+                            )
+                            .medium()
+                            .size(Size::Fixed(chip_w - 8.0), Size::Fixed(LINE_H_SMALL)),
                         ),
                     move |s: &mut State| {
                         s.set_agent_model(&chip_id, &chosen);
@@ -584,9 +614,16 @@ fn settings_card(
         .child(model_row);
     for (index, field) in AgentField::ALL.into_iter().enumerate() {
         let key = format!("agents.{}.field.{}", cli.id, field.slug());
-        // Card padding 12, model row 32, gap 8, then field rows of 56 with gap 8; the input
-        // box sits 19 px into its row and its text is centered in the 32 px box.
-        let y = card_y + 1.0 + 12.0 + 32.0 + 8.0 + index as f32 * (FIELD_H + 8.0) + 19.0 + 8.0;
+        // Card padding, model row, gap, then the field rows; the input
+        // box sits under its label and its text is centred in the box.
+        let y = card_y
+            + SPACE_LG
+            + CONTROL_LARGE
+            + SPACE_MD
+            + index as f32 * (FIELD_H + SPACE_MD)
+            + LINE_H_SMALL
+            + SPACE_XS
+            + (CONTROL_LARGE - LINE_H_SMALL) / 2.0;
         field_ys.push((key, y));
         card = card.child(field_row(state, cli, field, inner_w));
     }
@@ -648,7 +685,10 @@ fn field_row(state: &State, cli: &AgentCli, field: AgentField, width: f32) -> El
                 FS_SMALL,
                 dim(),
             )
-            .size(Size::Fixed((box_w - 20.0).max(20.0)), Size::Fixed(LINE_H_SMALL)),
+            .size(
+                Size::Fixed((box_w - 20.0).max(20.0)),
+                Size::Fixed(LINE_H_SMALL),
+            ),
         );
     }
     col()
@@ -710,8 +750,8 @@ fn session_row(state: &State, entry: &AgentSessionEntry, content_w: f32, now: u6
         .child(dot(t().info))
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
-                .gap(SPACE_XS)
+                .size(Size::Grow(1.0), Size::Fixed(2.0 * LINE_H_SMALL))
+                .gap(0.0)
                 .child(
                     El::text(
                         fit_text(title, FS_SMALL, text_w, false),

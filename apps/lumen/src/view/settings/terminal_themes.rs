@@ -2,8 +2,10 @@
 //! A card previews the scheme's background, foreground text and eight ANSI colours; pressing
 //! one makes it the terminal's colour scheme, and the first card returns to the named palette.
 
-use crate::view::theme::ALPHA_ROW_HOVER;
-use crate::view::theme::RADIUS_XS;
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, FS_CAPTION, FS_SMALL, LINE_H_SMALL, RADIUS_SM, RADIUS_XS, SPACE_LG, SPACE_MD,
+    SPACE_SM, SPACE_XS, accent, divider, fg_text, muted, over, t,
+};
 use lumen_framework::{Align, Color, Edges, El, Size, col, row};
 use lumen_terminal::terminal::theme_library::BundledScheme;
 
@@ -12,9 +14,6 @@ use crate::state::State;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_SMALL, RADIUS_SM, SPACE_MD, SPACE_SM, SPACE_XS, accent, divider, fg_text, muted, over, t};
-use crate::view::theme::{FS_CAPTION, SPACE_LG};
-use crate::view::theme::{LINE_H_SMALL};
 
 const MIN_CARD_W: f32 = 148.0;
 const SWATCH_H: f32 = 44.0;
@@ -80,8 +79,7 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
             .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
             .child(
-                El::text(name, FS_SMALL, if selected { fg_text() } else { muted() })
-                    .fit_content(),
+                El::text(name, FS_SMALL, if selected { fg_text() } else { muted() }).fit_content(),
             ),
     )
     .on_press(move |s: &mut State| s.set_terminal_scheme(id))

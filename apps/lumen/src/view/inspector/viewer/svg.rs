@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::state::SvgSnapshot;
-use crate::view::theme::{SPACE_MD, SPACE_XS};
-use crate::view::theme::{CONTROL_LARGE, LINE_H_SMALL};
+use crate::view::theme::{
+    CONTROL_LARGE, FS_CAPTION, LINE_H_SMALL, RADIUS_XS, SPACE_MD, SPACE_XS, fg_text, muted,
+};
 
 /// Largest magnification of an SVG document.
 pub(super) const SVG_MAX_SCALE: f32 = 16.0;

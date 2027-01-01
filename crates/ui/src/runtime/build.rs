@@ -152,91 +152,6 @@ impl<S: 'static> Runtime<S> {
         }
     }
 
-    /// The hover/press tint over the hovered and pressed pressables, faded in and out.
-    fn paint_hover_overlay(&mut self) {
-        // The pressed target keeps its tint even when the pointer leaves it while held, and a
-        // keyboard activation leaves the pointer hover on another element.
-        let now = self.time;
-        let instant = self.instant_frame || self.reduce_motion;
-        let pressed = self.pressed.clone();
-        let hovered = self
-            .hovered
-            .clone()
-            .filter(|key| Some(key) != pressed.as_ref());
-        let mut keep: Vec<&str> = Vec::new();
-        if let Some(key) = pressed.as_deref() {
-            keep.push(key);
-            self.fades.retarget(
-                &format!("tint:{key}"),
-                20.0,
-                now,
-                transitions::PRESS,
-                instant,
-            );
-        }
-        if let Some(key) = hovered.as_deref() {
-            keep.push(key);
-            // Leaving press back to hover eases down; arriving on a fresh target eases up.
-            let transition =
-                if pressed.is_some() || self.fades.value(&format!("tint:{key}"), now) > 8.0 {
-                    transitions::HOVER_OUT
-                } else {
-                    transitions::HOVER_IN
-                };
-            self.fades
-                .retarget(&format!("tint:{key}"), 8.0, now, transition, instant);
-        }
-        for key in self.fades.others("tint:", &keep) {
-            self.fades.retarget(
-                &format!("tint:{key}"),
-                0.0,
-                now,
-                transitions::HOVER_OUT,
-                instant,
-            );
-        }
-        for (key, alpha) in self.fades.live("tint:", now, 0.5) {
-            self.paint_pressable_tint(Some(&key), alpha.round().clamp(1.0, 255.0) as u8);
-        }
-    }
-
-    fn paint_pressable_tint(&mut self, key: Option<&str>, alpha: u8) {
-        let Some(key) = key else {
-            return;
-        };
-        // All candidates share `active_layer`, so the topmost is the last in paint order.
-        let target = self
-            .scene
-            .hits
-            .iter()
-            .rev()
-            .find(|hit| {
-                hit.key.as_deref() == Some(key) && hit.press && hit.takes_input(self.active_layer)
-            })
-            .map(|hit| (outline_of(hit), hit.clip, hit.clip_round, hit.layer));
-        let Some(((rect, radii), clip, clip_round, layer)) = target else {
-            return;
-        };
-        let fill = if self.theme.dark {
-            Color::rgba(255, 255, 255, alpha)
-        } else {
-            Color::rgba(0, 0, 0, alpha)
-        };
-        self.scene.rects.push(RectPrimitive {
-            rect,
-            radius: 0.0,
-            radii: Some(radii),
-            fill,
-            border_width: 0.0,
-            border_color: Color::TRANSPARENT,
-            backdrop: false,
-            glass: false,
-            clip,
-            clip_round,
-            layer,
-        });
-    }
-
     /// The keyboard focus ring around the focused element, faded in and out.
     fn paint_focus_ring(&mut self) {
         let now = self.time;
@@ -312,7 +227,7 @@ impl<S: 'static> Runtime<S> {
 }
 
 /// The shape and corner radii the hover tint and focus ring of `hit` follow.
-fn outline_of(hit: &HitTarget) -> (Rect, [f32; 4]) {
+pub(super) fn outline_of(hit: &HitTarget) -> (Rect, [f32; 4]) {
     hit.outline.map_or((hit.shape, hit.radii), |rect| {
         (rect, [rect.w.min(rect.h) * 0.5; 4])
     })

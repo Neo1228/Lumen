@@ -10,13 +10,11 @@ use crate::state::approval_reading::{
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{mono_width, text_width_px};
-use crate::view::theme::{FS_SMALL, edges, muted};
+use crate::view::theme::{CONTROL, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, edges, muted};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::spacer;
 use lumen_i18n::Arg;
 use lumen_provider::{ApprovalPreview, PreviewHunk};
-use crate::view::theme::{CONTROL, LINE_H_SMALL};
-use crate::view::theme::LINE_H_BODY;
 
 /// Height of one row of request text.
 pub(in crate::view) const ROW_H: f32 = LINE_H_SMALL;

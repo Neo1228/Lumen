@@ -1,9 +1,9 @@
 //! Check rows and the checks card summary.
 
 use super::*;
-use crate::view::theme::ICON_MD;
-use crate::view::theme::SPACE_MD;
-use crate::view::theme::{CONTROL_LARGE};
+use crate::view::theme::{
+    CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, SPACE_MD, green, muted, red, yellow,
+};
 
 pub(super) fn checks_card_summary(
     checks: &[lumen_integrations::forge::CheckItem],

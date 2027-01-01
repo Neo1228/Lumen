@@ -2,9 +2,10 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_LG;
-use crate::view::theme::SPACE_MD;
-use crate::view::theme::{CONTROL};
-use crate::view::theme::LINE_H_BODY;
+use crate::view::theme::{
+    CONTROL, FS_BODY, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_MD, edges,
+    fg_body, muted, red,
+};
 
 pub(super) fn action_button_width(label: &str) -> f32 {
     (text_width_px(label, FS_SMALL, true) + 28.0).max(72.0)
@@ -66,17 +67,17 @@ pub(super) fn browser_prompt_layer(
     let measure = |gap: f32, pad: f32, body_max: usize, realm: bool| {
         let mut heights = vec![
             LINE_H_BODY * title_lines as f32,
-            17.0 * body_lines.min(body_max).max(1) as f32,
+            LINE_H_SMALL * body_lines.min(body_max).max(1) as f32,
             28.0, // buttons
         ];
         match prompt.kind {
             PagePromptKind::HttpAuth { retry } => {
                 heights.extend([28.0, 28.0]);
                 if retry {
-                    heights.push(17.0);
+                    heights.push(LINE_H_SMALL);
                 }
                 if realm && !prompt.message.is_empty() {
-                    heights.push(17.0);
+                    heights.push(LINE_H_SMALL);
                 }
             }
             PagePromptKind::Prompt => heights.push(28.0),
@@ -114,7 +115,10 @@ pub(super) fn browser_prompt_layer(
                 .medium()
                 .wrap()
                 .max_lines(2)
-                .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_BODY * title_lines as f32)),
+                .size(
+                    Size::Fixed(inner_w),
+                    Size::Fixed(LINE_H_BODY * title_lines as f32),
+                ),
         )
         .child(
             El::text(body, FS_SMALL, fg_body())
@@ -122,7 +126,7 @@ pub(super) fn browser_prompt_layer(
                 .max_lines(body_max as u16)
                 .size(
                     Size::Fixed(inner_w),
-                    Size::Fixed(17.0 * body_lines.min(body_max).max(1) as f32),
+                    Size::Fixed(LINE_H_SMALL * body_lines.min(body_max).max(1) as f32),
                 ),
         );
     if let PagePromptKind::HttpAuth { retry: true } = prompt.kind {

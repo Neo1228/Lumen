@@ -1,12 +1,12 @@
 //! The detail pane of the chosen template.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_LG,
+    ICON_MD, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, RADIUS_XS, ROW_DETAIL_H, SPACE_LG,
+    SPACE_MD, SPACE_SM, SPACE_XS, edges, fg_text, muted, select_fill,
+};
 use crate::view::widgets::paragraph;
-use crate::view::theme::{FS_TITLE, LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_INNER, CONTROL_LARGE, ROW_DETAIL_H};
-use crate::view::theme::FS_EMPHASIS;
-use crate::view::theme::LINE_H_TITLE;
 
 pub(super) fn section_title(text: &str, w: f32) -> El {
     row()
@@ -65,13 +65,18 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
                                 let label_w = text_width_px(&label, FS_SMALL, false) + 1.0;
                                 row_el.child(
                                     row()
-                                        .size(Size::Fixed(label_w + 12.0), Size::Fixed(LINE_H_SMALL))
+                                        .size(
+                                            Size::Fixed(label_w + 12.0),
+                                            Size::Fixed(LINE_H_SMALL),
+                                        )
                                         .fill(select_fill())
                                         .radius(RADIUS_XS)
                                         .center()
                                         .child(
-                                            El::text(label, FS_CAPTION, muted())
-                                                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
+                                            El::text(label, FS_CAPTION, muted()).size(
+                                                Size::Fixed(label_w),
+                                                Size::Fixed(LINE_H_SMALL),
+                                            ),
                                         ),
                                 )
                             }),
@@ -106,8 +111,8 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
         ),
     );
     // A preview of the bot in its chat.
-    let card_w = inner_w - 30.0;
-    let mut card_h = 24.0 + 20.0;
+    let card_w = inner_w - 2.0 * SPACE_LG;
+    let mut card_h = 2.0 * SPACE_LG + CONTROL_INNER;
     let preview = preview_lines(template);
     for line in &preview {
         card_h += 8.0 + wrapped_h(line, card_w, FS_BODY);
@@ -120,7 +125,10 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
         .gap(SPACE_MD)
         .child(
             row()
-                .size(Size::Fixed(inner_w - 30.0), Size::Fixed(CONTROL_INNER))
+                .size(
+                    Size::Fixed(inner_w - 2.0 * SPACE_LG),
+                    Size::Fixed(CONTROL_INNER),
+                )
                 .align(Align::Center)
                 .gap(SPACE_SM)
                 .child(avatar(template.id, &title, 16.0))
@@ -130,10 +138,15 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
                     fg_text(),
                     LINE_H_SMALL,
                 ))
-                .child(fixed_label(&tr("in its chat"), FS_SMALL, muted(), LINE_H_SMALL)),
+                .child(fixed_label(
+                    &tr("in its chat"),
+                    FS_SMALL,
+                    muted(),
+                    LINE_H_SMALL,
+                )),
         );
     for line in &preview {
-        chat = chat.child(wrapped(line, inner_w - 30.0, FS_BODY, fg_text()));
+        chat = chat.child(wrapped(line, inner_w - 2.0 * SPACE_LG, FS_BODY, fg_text()));
     }
     pane = pane.child(chat);
     pane = pane.child(section_title("What it does first", inner_w));
@@ -189,7 +202,14 @@ pub(super) fn wrapped_h(text: &str, w: f32, font: f32) -> f32 {
 
 /// Text wrapped to `w`, one fixed-height line per row.
 pub(super) fn wrapped(text: &str, w: f32, font: f32, color: Color) -> El {
-    paragraph(text, font, color, w, lumen_framework::scale::line_height(font)).0
+    paragraph(
+        text,
+        font,
+        color,
+        w,
+        lumen_framework::scale::line_height(font),
+    )
+    .0
 }
 
 pub(super) fn comes_with(
@@ -210,7 +230,7 @@ pub(super) fn comes_with(
     let detail_h = if detail.is_empty() {
         0.0
     } else {
-        2.0 + wrapped_h(detail, text_w, FS_SMALL)
+        SPACE_XS + wrapped_h(detail, text_w, FS_SMALL)
     };
     let mut text = col()
         .size(Size::Fixed(text_w), Size::Fixed(20.0 + detail_h))

@@ -27,8 +27,8 @@ const SESSIONS_HEAD_H: f32 = 36.0;
 /// One task row of the Tasks section.
 pub const TASK_SIDEBAR_ROW_H: f32 = 28.0;
 /// Height of the search field and of the checklist row, and the gap between them.
-const NAV_ROW_H: f32 = 31.5;
-const NAV_ROW_GAP: f32 = 1.0;
+const NAV_ROW_H: f32 = 32.0;
+const NAV_ROW_GAP: f32 = 0.0;
 
 /// Dense windows trim the agent and activity lists; as many session rows as fit are kept
 /// (the rest scroll behind a "more" row).

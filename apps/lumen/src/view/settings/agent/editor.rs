@@ -1,8 +1,7 @@
 //! The editor pane and the value steppers.
 
 use super::*;
-use crate::view::theme::{LINE_H_BODY};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{CONTROL_COMPACT, FS_BODY, LINE_H_BODY, fg_text};
 
 pub(in crate::view) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut rows = editor_import_rows(state, cols, kp);

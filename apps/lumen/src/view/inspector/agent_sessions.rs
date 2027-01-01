@@ -1,6 +1,6 @@
 //! The inspector's sessions tab: this workspace's past agent CLI sessions, ready to resume.
 
-use crate::theme_tokens::{HAIRLINE, SPACE_XS};
+use crate::theme_tokens::SPACE_XS;
 use crate::view::widgets::{inline_empty, loading_row};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -9,9 +9,11 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::shell::dialog_kit::FIELD_BLOCK_H;
 use crate::view::text::{fit_text, short_time_ago};
-use crate::view::theme::{ALPHA_ROW_HOVER, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_MD, edges, fg_text, muted, wash};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, FS_CAPTION, FS_SMALL, LINE_H_SMALL, RADIUS_MD, SPACE_MD, edges, fg_text,
+    muted, wash,
+};
 use crate::view::widgets::{ScrollThumb, fixed_label, is_hovered, scroll_thumb, thumb_len};
-use crate::view::theme::{LINE_H_SMALL};
 
 const PAD_X: f32 = SPACE_MD;
 
@@ -89,7 +91,7 @@ pub(in crate::view) fn inspector_sessions_body(state: &State, width: f32, height
                 .focusable(true)
                 .size(Size::Fixed(inner_w), Size::Fixed(ROW_H))
                 .padding(Edges::xy(SPACE_MD, SPACE_XS))
-                .gap(HAIRLINE)
+                .gap(0.0)
                 .fill(fill)
                 .radius(RADIUS_MD)
                 .on_press(move |s: &mut State| {

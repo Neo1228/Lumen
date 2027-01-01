@@ -1,17 +1,17 @@
 //! The pull/merge request page: header actions, tabs and merge controls.
 
 use super::*;
-use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::{SPACE_XL, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL,
+    FS_TITLE, ICON_LG, ICON_MD, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, ROW_DETAIL_H,
+    SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, canvas, divider, edges, green, muted, over,
+    readable_ink, red,
+};
 use lumen_integrations::forge::PrDetail;
 use lumen_integrations::forge::merge_state::MergeDecision;
 
 mod merge;
 use merge::{pr_merge_bar, pr_move_bar};
-use crate::view::theme::{FS_SMALL, FS_TITLE, LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, ROW_DETAIL_H};
-use crate::view::theme::LINE_H_TITLE;
-use crate::view::theme::FS_CAPTION;
 
 /// Width of a labelled header button.
 fn header_button_w(label: &str, icon: bool) -> f32 {
@@ -64,7 +64,10 @@ pub(super) fn branch_chip(text: &str) -> El {
         .border(divider(), 1.0)
         .radius(RADIUS_MD)
         .center()
-        .child(El::mono(text, FS_SMALL, fg_text()).size(Size::Fixed(w - 12.0), Size::Fixed(LINE_H_SMALL)))
+        .child(
+            El::mono(text, FS_SMALL, fg_text())
+                .size(Size::Fixed(w - 12.0), Size::Fixed(LINE_H_SMALL)),
+        )
 }
 
 pub(super) fn tab_button(
@@ -94,7 +97,7 @@ pub(super) fn tab_button(
     let inner_w =
         6.0 + 14.0 + 4.0 + label_w + if badge.is_some() { 4.0 + badge_w } else { 0.0 } + 6.0;
     let mut content = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE - SPACE_2XS))
         .align(Align::Center)
         .gap(SPACE_XS)
         .padding(Edges::xy(SPACE_SM, 0.0))
@@ -164,7 +167,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
     if let Some(detail) = &pr.detail {
         header = header.child(pr_title_row(detail, title, main_w, gutter));
         header = header.child(pr_meta_row(detail, main_w, gutter));
-        fixed_h += 35.0 + 34.0;
+        fixed_h += 2.0 * CONTROL_LARGE;
         if let Some(chips) = pr_chip_row(detail, main_w, gutter) {
             header = header.child(chips);
             fixed_h += 28.0;
@@ -178,7 +181,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
         header = header
             .child(pr_tabs(state, is_pr, main_w, gutter, key_prefix))
             .child(hairline(divider(), 1.0));
-        fixed_h += 39.0;
+        fixed_h += CONTROL_LARGE + 1.0;
         // Tracker issues (Linear, Jira): the statuses the issue can move to.
         if !pr.source.is_empty() && !pr.moves.is_empty() {
             let bar = pr_move_bar(state, main_w, gutter, key_prefix);
@@ -287,7 +290,12 @@ fn pr_top_row(
         .child(spacer());
     top = pr_work_actions(state, top, compact, key_prefix);
     if pr.is_busy() {
-        top = top.child(line(tr("forge.pr.working"), FS_SMALL, muted(), 17.0));
+        top = top.child(line(
+            tr("forge.pr.working"),
+            FS_SMALL,
+            muted(),
+            LINE_H_SMALL,
+        ));
     }
     let refresh = tr("forge.tasks.refresh");
     let refresh_key = format!("{key_prefix}pr.refresh");
@@ -464,7 +472,12 @@ fn pr_title_row(detail: &PrDetail, title: String, main_w: f32, gutter: f32) -> E
         .size(Size::Fixed(main_w), Size::Fixed(CONTROL_LARGE))
         .padding(edges(gutter, SPACE_XS, gutter, 0.0))
         .align(Align::Center)
-        .child(fixed_label_semibold(&shown, FS_TITLE, fg_text(), LINE_H_TITLE))
+        .child(fixed_label_semibold(
+            &shown,
+            FS_TITLE,
+            fg_text(),
+            LINE_H_TITLE,
+        ))
 }
 
 /// Row 3: state pill, author, base <- head.
@@ -518,7 +531,10 @@ fn pr_meta_row(detail: &PrDetail, main_w: f32, gutter: f32) -> El {
         )
         .child(
             row()
-                .size(Size::Fixed(16.0 + 6.0 + author_w), Size::Fixed(LINE_H_SMALL))
+                .size(
+                    Size::Fixed(16.0 + 6.0 + author_w),
+                    Size::Fixed(LINE_H_SMALL),
+                )
                 .align(Align::Center)
                 .gap(SPACE_SM)
                 .child(crate::view::widgets::blob::blob_avatar(

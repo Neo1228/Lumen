@@ -1,9 +1,12 @@
 //! Quick open rows and footer.
 
 use super::*;
-use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 use crate::view::field::{FieldLook, query_line};
-use crate::view::theme::{LINE_H_SMALL, RADIUS_MD};
+use crate::view::theme::{
+    FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_MD, RADIUS_PILL, divider, fg_text, muted,
+    over, wash,
+};
 
 /// The Quick Open dialog body: input row, result list, keycap footer.
 pub(super) fn quick_open_row(
@@ -101,10 +104,12 @@ pub(super) fn quick_footer(show_filter: bool, truncated: bool) -> El {
         ("↑↓", tr("picker.key.move")),
     ];
     for (key, caption) in captions {
-        footer =
-            footer
-                .child(quick_keycap(key))
-                .child(fixed_label(&caption, FS_CAPTION, muted(), LINE_H_SMALL));
+        footer = footer.child(quick_keycap(key)).child(fixed_label(
+            &caption,
+            FS_CAPTION,
+            muted(),
+            LINE_H_SMALL,
+        ));
     }
     if show_filter {
         footer = footer.child(quick_keycap("Tab")).child(fixed_label(

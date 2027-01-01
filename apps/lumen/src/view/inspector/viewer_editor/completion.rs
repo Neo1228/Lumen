@@ -1,9 +1,10 @@
 //! Hover and completion popups.
 
 use super::*;
-use crate::view::theme::{SPACE_SM, SPACE_XS};
-use crate::view::theme::{FS_CAPTION, FS_SMALL, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_INNER};
+use crate::view::theme::{
+    ALPHA_TRACK, CONTROL_INNER, FS_CAPTION, FS_SMALL, LINE_H_SMALL, RADIUS_XS, SPACE_SM, SPACE_XS,
+    fg_text,
+};
 
 /// Wrap `text` to lines of at most `chars` characters (hover text is prose and code).
 pub(super) fn wrap_lines(text: &str, chars: usize, max_lines: usize) -> Vec<String> {

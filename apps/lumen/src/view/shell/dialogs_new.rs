@@ -5,7 +5,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{CreateField, FieldBox, NewWorkspaceView, SourceTab, WorkspaceAgent};
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_MD, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -14,9 +14,11 @@ use crate::view::shell::dialogs::{
     new_workspace_creating,
 };
 use crate::view::text::{fit_text, mono_width, monogram, text_width_px, wrap_to_width};
-use crate::view::theme::ALPHA_HALF;
-use crate::view::theme::{ALPHA_HOVER, FS_BODY, FS_SMALL, FS_CAPTION, FS_TITLE, RADIUS_MD, RADIUS_SM, control_border, dim, edges, fg_text, green, muted, over, red, yellow};
-use crate::view::theme::{ICON_MD, ICON_SM};
+use crate::view::theme::{
+    ALPHA_HALF, ALPHA_HOVER, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_EMPHASIS,
+    FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H,
+    control_border, dim, fg_text, muted, over,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     checkbox, dialog_surface, fixed_label, fixed_label_medium, hairline, is_hovered, spacer,
@@ -32,9 +34,6 @@ pub(super) use dialog::new_workspace_dialog;
 use header::{TITLE_ROW_H, close_button, title_row};
 use options::{also_section, create_button, disclosure, property_row, rule, setup_detail};
 use sources::{field_action, source_tabs};
-use crate::view::theme::{FS_EMPHASIS, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
-use crate::view::theme::LINE_H_BODY;
 
 const FOLDER_PLUS: &str = include_str!("../../../../../assets/icons/folder-plus.svg");
 const SMILE: &str = include_str!("../../../../../assets/icons/smile.svg");
@@ -44,8 +43,6 @@ const SEARCH: &str = include_str!("../../../../../assets/icons/search.svg");
 
 /// Input and select.
 const FIELD_H: f32 = CONTROL_LARGE;
-/// Input text.
-const INPUT_FS: f32 = FS_EMPHASIS;
 /// Property key column of the Advanced rows.
 const KEY_W: f32 = 107.0;
 /// An Advanced row below its 1px rule.
@@ -66,7 +63,7 @@ impl Stack {
     fn new() -> Self {
         Self {
             blocks: Vec::new(),
-            y: NEW_PAD + 1.0,
+            y: NEW_PAD,
         }
     }
 
@@ -80,14 +77,6 @@ impl Stack {
 
     fn gap(&mut self, h: f32) {
         self.push(row().size(Size::Grow(1.0), Size::Fixed(h)), h);
-    }
-
-    /// Move down to `top` (measured from the panel's top edge).
-    fn at(&mut self, top: f32) {
-        let gap = top - self.y;
-        if gap > 0.0 {
-            self.gap(gap);
-        }
     }
 }
 
@@ -113,7 +102,12 @@ fn label_row_with(label: &str, optional: bool, height: f32, trailing: Option<El>
         .gap(SPACE_XS)
         .child(fixed_label_medium(label, FS_SMALL, muted(), LINE_H_SMALL));
     if optional {
-        line = line.child(fixed_label(&tr("newws.optional"), FS_SMALL, dim(), LINE_H_SMALL));
+        line = line.child(fixed_label(
+            &tr("newws.optional"),
+            FS_SMALL,
+            dim(),
+            LINE_H_SMALL,
+        ));
     }
     line = line.child(spacer());
     if let Some(trailing) = trailing {

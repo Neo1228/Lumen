@@ -12,15 +12,13 @@ use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_CAPTION, RADIUS_MD, edges, muted, over};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H,
+    edges, muted, over,
+};
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, spacer, thumb_len};
 use lumen_i18n::Arg;
 use unicode_segmentation::UnicodeSegmentation;
-use crate::view::theme::{FS_SMALL, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
-use crate::view::theme::CONTROL;
-use crate::view::theme::ROW_DETAIL_H;
 
 /// Row height: a 18 px token line, 6 px above and below, plus a 16 px description line when
 /// present.
@@ -144,7 +142,11 @@ fn row_content(
     let has_description = !description.is_empty();
     let mut lines = col().gap(0.0).size(
         Size::Fixed(text_w),
-        Size::Fixed(if has_description { 2.0 * LINE_H_SMALL } else { LINE_H_SMALL }),
+        Size::Fixed(if has_description {
+            2.0 * LINE_H_SMALL
+        } else {
+            LINE_H_SMALL
+        }),
     );
     lines = lines.child(first);
     if has_description {
@@ -430,9 +432,9 @@ fn suggestion_row(
             false,
         )
     });
-    let scope_w = scope
-        .as_ref()
-        .map_or(0.0, |text| text_width_px(text, FS_CAPTION, false).ceil() + 1.0);
+    let scope_w = scope.as_ref().map_or(0.0, |text| {
+        text_width_px(text, FS_CAPTION, false).ceil() + 1.0
+    });
     // Right padding is the same as the left; the thumb gutter lives inside that padding.
     let text_w =
         (inner_w - ROW_PX * 2.0 - glyph_w - scope_w - if scope_w > 0.0 { 4.0 } else { 0.0 })

@@ -5,11 +5,12 @@ use crate::state::{OrchestrationTask as Task, OrchestrationTaskState as TaskStat
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_LG, cyan, edges, fg_text, over};
+use crate::view::theme::{
+    CONTROL, FS_SMALL, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H, SPACE_LG, SPACE_MD, cyan, edges,
+    fg_text, over,
+};
 use crate::view::widgets::{fixed_label, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, ROW_DETAIL_H};
 
 /// Height of a task waiting for a review, with its two answers.
 pub(super) const REVIEW_H: f32 = ROW_DETAIL_H;

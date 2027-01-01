@@ -2,10 +2,10 @@
 #![allow(clippy::type_complexity, reason = "boxed press handlers")]
 
 use crate::view::prelude::*;
-use crate::view::theme::{Elevation, FS_SMALL, SPACE_MD, SPACE_LG, over, wash};
+use crate::view::theme::{
+    CONTROL_COMPACT, Elevation, FS_SMALL, LINE_H_SMALL, SPACE_LG, SPACE_MD, over, wash,
+};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
 
 /// Line height of a wrapped banner.
 const BANNER_LINE_H: f32 = LINE_H_SMALL;
@@ -209,7 +209,10 @@ impl<'a> Banner<'a> {
             .size(Size::Fixed(self.width), Size::Fixed(self.height))
             .padding(Edges::xy(SPACE_LG, 0.0))
             .child(crate::view::widgets::fixed_label(
-                &text, FS_SMALL, color, LINE_H_SMALL,
+                &text,
+                FS_SMALL,
+                color,
+                LINE_H_SMALL,
             ))
     }
 

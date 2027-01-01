@@ -1,11 +1,12 @@
 //! Confirm and rename dialogs.
 
 use super::*;
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::view::dialog_scroll::scroll_body;
-use crate::view::theme::ICON_XL;
-use crate::view::theme::{LINE_H_BODY};
-use crate::view::theme::{CONTROL_LARGE, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, ICON_LG, ICON_MD, ICON_XL, LINE_H_BODY, RADIUS_MD,
+    RADIUS_SM, SPACE_XS, red, yellow,
+};
 
 // ---- confirmation ------------------------------------------------------------------
 
@@ -68,7 +69,9 @@ pub(super) fn confirm_warning_row(warning: &str, inner_w: f32) -> (El, f32) {
     let words = lines.into_iter().fold(
         col().size(Size::Fixed(room), Size::Fixed(height)),
         |words, (line, color)| {
-            words.child(El::text(line, FS_BODY, color).size(Size::Fixed(room), Size::Fixed(LINE_H_BODY)))
+            words.child(
+                El::text(line, FS_BODY, color).size(Size::Fixed(room), Size::Fixed(LINE_H_BODY)),
+            )
         },
     );
     let block = row()
@@ -194,12 +197,12 @@ pub(super) fn confirm_overlay(
     let panel_w = (width - 48.0).clamp(320.0, 420.0);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let focus = confirm.focus;
-    // Unified dialog typography: 18px semibold title over a 13px/19.5 description line.
+    // Unified dialog typography: 18px semibold title over a 13px description line.
     let title_h = 24.0;
-    let desc_line_h = 19.5;
+    let desc_line_h = LINE_H_BODY;
     let (body_el, body_h) = confirm_body(state, confirm, inner_w, desc_line_h, height);
     let title_fit = fit_text(&confirm.title, FS_TITLE, inner_w, true);
-    let header_h = title_h + 2.0 + body_h;
+    let header_h = title_h + SPACE_XS + body_h;
     let mut content = col()
         .size(Size::Fixed(inner_w), Size::Grow(1.0))
         .gap(SPACE_LG)
@@ -214,7 +217,7 @@ pub(super) fn confirm_overlay(
                 )
                 .child(body_el),
         );
-    let mut used_h = 2.0 + 2.0 * PANEL_PAD + header_h;
+    let mut used_h = 2.0 * PANEL_PAD + header_h;
     if let ConfirmKind::DeleteWorkspaceIgnored { files, .. } = &confirm.kind {
         let (el, h) = confirm_file_list(files, inner_w);
         content = content.child(el);
@@ -265,7 +268,7 @@ pub(super) fn confirm_overlay(
                         .size(Size::Fixed(inner_w - 24.0), Size::Fixed(LINE_H_BODY)),
                 ),
         );
-        used_h += 12.0 + 36.0;
+        used_h += SPACE_LG + CONTROL_LARGE;
     }
     if let Some(error) = &confirm.error {
         // A path and the system's reason are read whole.

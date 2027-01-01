@@ -1,8 +1,10 @@
 //! Projects and their repositories.
 
 use super::*;
-use crate::view::theme::{FS_SMALL, LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_LARGE};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, CONTROL, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, ICON_MD, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_SM, SPACE_2XL, SPACE_4XL, SPACE_MD, SPACE_XS,
+};
 
 /// Each project with its repositories, then the repositories outside any project.
 pub(super) fn project_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -146,7 +148,7 @@ fn repo_row(
             )
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
+                    .size(Size::Grow(1.0), Size::Fixed(2.0 * LINE_H_SMALL))
                     .justify(Justify::Center)
                     .gap(0.0)
                     .child(

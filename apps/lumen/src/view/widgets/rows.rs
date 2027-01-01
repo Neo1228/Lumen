@@ -7,9 +7,11 @@ use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, slug, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, ICON_MD, PICKER_ROW_H, RADIUS_MD, TextRole, dim, edges, fg_text, muted, sidebar_surface};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_BODY,
+    LINE_H_SMALL, PICKER_ROW_H, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_XS, TextRole, dim, edges,
+    fg_text, muted, sidebar_surface,
+};
 
 /// Sidebar section header: a 32px row with 8px above it (the sidebar's 4px stack gap plus 4px of
 /// top padding); the title is 12px semibold in the muted tone at 80%.
@@ -133,7 +135,10 @@ pub(in crate::view) fn choice_row<F: Fn(&mut State) + 'static>(
         } else {
             row().size(Size::Fixed(ICON_MD), Size::Fixed(ICON_MD))
         })
-        .child(El::text(label, FS_BODY, fg_text()).size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)))
+        .child(
+            El::text(label, FS_BODY, fg_text())
+                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)),
+        )
         .child(spacer())
         .child(
             El::text(note, FS_SMALL, if selected { t().text } else { dim() })

@@ -11,13 +11,13 @@ use crate::view::approval::{Excerpt, excerpt};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_LG, edges, fg_text, muted, over};
+use crate::view::theme::{
+    FS_BODY, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_LG, SPACE_MD, SPACE_XS, edges,
+    fg_text, muted, over,
+};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, spacer};
 use lumen_framework::FontWeight;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{SPACE_XS};
-use crate::view::theme::LINE_H_BODY;
 
 /// How an answered request reads: who answered it, or that nobody did in time.
 pub(super) fn decided_line(request: &Permission) -> String {

@@ -1,9 +1,10 @@
 //! The unsaved-change and on-disk conflict banners above the editor.
 
 use super::*;
-use crate::view::theme::{SPACE_XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{
+    ALPHA_GHOST, ALPHA_HOVER, CONTROL_COMPACT, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_SM,
+    SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, edges, fg_text, muted, over,
+};
 
 /// Height of the unsaved/conflict banner above the editor.
 pub(super) const PROMPT_H: f32 = 68.0;

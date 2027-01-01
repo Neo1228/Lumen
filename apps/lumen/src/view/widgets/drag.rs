@@ -3,7 +3,7 @@
 
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::{RADIUS_XS, wash};
+use crate::view::theme::{RADIUS_XS, SPACE_LG, wash};
 
 /// Orientation of a resize seam: `Vertical` means a vertical divider line (left/right split),
 /// `Horizontal` means a horizontal divider line (top/bottom split).
@@ -130,8 +130,8 @@ impl<'a> ResizeHandle<'a> {
                 .then_if(self.active && self.visible, |el| {
                     el.child(
                         col()
-                            .size(Size::Fixed(self.width), Size::Fixed(10.0))
-                            .absolute(0.0, (self.height - 10.0) / 2.0)
+                            .size(Size::Fixed(self.width), Size::Fixed(SPACE_LG))
+                            .absolute(0.0, (self.height - SPACE_LG) / 2.0)
                             .fill(band_color)
                             .radius(RADIUS_XS),
                     )

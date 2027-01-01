@@ -13,9 +13,8 @@ use crate::view::settings::rows::{
     SettingsCols, controls_width, settings_action_row, settings_control_row,
     settings_group_marker_desc, settings_info_row,
 };
-use crate::view::theme::SPACE_SM;
+use crate::view::theme::{CONTROL_LARGE, SPACE_SM};
 use lumen_i18n::Arg;
-use crate::view::theme::{CONTROL_LARGE};
 
 pub(super) fn overview_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut rows = vec![settings_group_marker_desc(

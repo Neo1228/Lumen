@@ -2,8 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_XS;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, FS_SMALL, ICON_MD, LINE_H_SMALL};
 
 /// Hover group of a message row: any of its hit rows or its own action buttons
 /// (`msg.hit.{index}.{session_id}.…` / `msg.act.{index}.{session_id}.…`), matched in place
@@ -280,8 +279,9 @@ pub(in crate::view) fn assistant_actions_item(
     if shown && let Some(label) = state.message_time_label(index) {
         // Faint 12px tabular time, one gap after the last button.
         let label_w = text_width_px(&label, FS_SMALL, false).ceil() + 1.0;
-        buttons = buttons
-            .child(El::text(label, FS_SMALL, dim()).size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)));
+        buttons = buttons.child(
+            El::text(label, FS_SMALL, dim()).size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
+        );
         buttons_w += 4.0 + label_w;
     }
     // The usage line may run to the row's end unless Retry sits beside it.

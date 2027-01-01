@@ -6,8 +6,8 @@ use super::{fg_u8, is_dark, tokens};
 
 // Sizes come from the one scale every surface shares (`docs/design/scale.md`).
 pub(crate) use lumen_framework::scale::{
-    HAIRLINE,
-    SPACE_2XL, SPACE_2XS, SPACE_3XL, SPACE_4XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+    HAIRLINE, SPACE_2XL, SPACE_2XS, SPACE_3XL, SPACE_4XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL,
+    SPACE_XS,
 };
 
 /// Opacity of a disabled control's ink and fills.

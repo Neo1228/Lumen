@@ -2,7 +2,6 @@
 //! tab with run history and open-run actions, the editor dialog with schedule builder (preset,
 //! time, IANA time zone, catch-up policy, fresh worktree per run) and the delete confirmation.
 
-use crate::view::theme::LINE_H_BODY;
 use crate::icons::{self, AppIcon};
 use crate::state::{AutomationField, AutomationPreset, AutomationTab, State};
 use crate::view::dialog_scroll::scroll_body;
@@ -10,9 +9,10 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{ALPHA_HOVER, FS_TITLE};
-use crate::view::theme::{ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_SM, dim, divider, edges, fg_text, green, muted, red, yellow};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL, ICON_MD, LINE_H_BODY, RADIUS_SM, SPACE_LG,
+    divider, fg_text,
+};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::{
     ButtonVariant, DIALOG_GAP, DIALOG_PAD, DIALOG_TITLE_LINE, DIALOG_TITLE_PX, OVERFLOW_W,
@@ -116,8 +116,6 @@ pub(in crate::view) use editor_dialog::automations_overlay;
 pub(super) use list::automations_body;
 use list::schedule_summary;
 use sidebar::editor_sidebar;
-use crate::view::theme::SPACE_LG;
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Explanatory text on as many lines as `width` needs, so no language loses its ending.
 fn wrapped_text(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El, f32) {

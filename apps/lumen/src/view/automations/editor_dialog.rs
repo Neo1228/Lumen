@@ -1,11 +1,11 @@
 //! The create and edit dialog and the delete confirmation.
 
 use super::*;
-use crate::view::theme::{SPACE_XL, SPACE_2XL, SPACE_MD, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
-use crate::view::theme::LINE_H_BODY;
-use crate::view::theme::LINE_H_TITLE;
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, LINE_H_BODY,
+    LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, dim,
+    edges, muted, red,
+};
 
 /// Overlay layer for the editor dialog and the delete confirmation.
 pub(in crate::view) fn automations_overlay(state: &State, width: f32, height: f32) -> Option<El> {
@@ -17,6 +17,13 @@ pub(in crate::view) fn automations_overlay(state: &State, width: f32, height: f3
     }
     None
 }
+
+/// A labelled field: the label line, a small gap and the field.
+const FIELD_BLOCK_H: f32 = LINE_H_SMALL + SPACE_XS + CONTROL_LARGE;
+/// The agent picker: the same label over a regular control.
+const AGENT_BLOCK_H: f32 = LINE_H_SMALL + SPACE_XS + CONTROL;
+/// The prompt's text box.
+const PROMPT_FIELD_H: f32 = 112.0;
 
 pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
     let Some(draft) = state.automation_editor() else {
@@ -47,7 +54,12 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         .padding(edges(SPACE_2XL, 0.0, SPACE_LG, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(fixed_label_semibold(&title, FS_TITLE, fg_text(), LINE_H_TITLE))
+        .child(fixed_label_semibold(
+            &title,
+            FS_TITLE,
+            fg_text(),
+            LINE_H_TITLE,
+        ))
         .child(spacer())
         .child(crate::view::widgets::controls::dialog_close(
             state,
@@ -72,7 +84,7 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
             draft.field == AutomationField::Name,
             34.0,
         ),
-        62.0,
+        FIELD_BLOCK_H,
     ));
 
     main_blocks.push(prompt_block(
@@ -93,11 +105,11 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
             draft.field == AutomationField::Workspace,
             34.0,
         ),
-        62.0,
+        FIELD_BLOCK_H,
     ));
 
     // Agent
-    main_blocks.push((agent_block(state, main_inner), 74.0));
+    main_blocks.push((agent_block(state, main_inner), AGENT_BLOCK_H));
 
     // Precheck
     main_blocks.push((
@@ -112,7 +124,7 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
             draft.field == AutomationField::Precheck,
             34.0,
         ),
-        62.0,
+        FIELD_BLOCK_H,
     ));
     main_blocks.push(wrapped_text(
         &tr("automations.editor.precheck_hint"),
@@ -192,7 +204,7 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
 /// The prompt field with its label, and the height the block takes.
 fn prompt_block(state: &State, focused: bool, main_inner: f32) -> (El, f32) {
     // Prompt: taller editor area.
-    let prompt_field_h = 112.0;
+    let prompt_field_h = PROMPT_FIELD_H;
     let prompt_body = state
         .automation_editor_field(AutomationField::Prompt)
         .map_or_else(
@@ -212,7 +224,7 @@ fn prompt_block(state: &State, focused: bool, main_inner: f32) -> (El, f32) {
                     &display,
                     focused,
                     &tr("automations.editor.prompt_placeholder"),
-                    main_inner - 20.0,
+                    main_inner - 2.0 * SPACE_MD,
                     FieldLook {
                         font: FS_BODY,
                         color: if display.is_empty() { dim() } else { fg_text() },
@@ -240,14 +252,20 @@ fn prompt_block(state: &State, focused: bool, main_inner: f32) -> (El, f32) {
             .build(
                 row()
                     .role("text")
-                    .size(Size::Fixed(main_inner - 20.0), Size::Fixed(CONTROL_COMPACT))
-                    .absolute(10.0, 7.0),
+                    .size(
+                        Size::Fixed(main_inner - 2.0 * SPACE_MD),
+                        Size::Fixed(CONTROL_COMPACT),
+                    )
+                    .absolute(SPACE_MD, SPACE_XS),
                 |_s: &mut State| {},
             ),
         );
     let prompt_label = tr("automations.editor.prompt");
     let prompt_block = col()
-        .size(Size::Fixed(main_inner), Size::Fixed(prompt_field_h + 22.0))
+        .size(
+            Size::Fixed(main_inner),
+            Size::Fixed(LINE_H_SMALL + SPACE_XS + prompt_field_h),
+        )
         .gap(SPACE_XS)
         .child(fixed_label_semibold(
             &prompt_label,
@@ -256,7 +274,7 @@ fn prompt_block(state: &State, focused: bool, main_inner: f32) -> (El, f32) {
             LINE_H_SMALL,
         ))
         .child(prompt_card);
-    (prompt_block, prompt_field_h + 26.0)
+    (prompt_block, LINE_H_SMALL + SPACE_XS + prompt_field_h)
 }
 
 /// The note beside Cancel and Save.
@@ -301,9 +319,14 @@ pub(super) fn agent_block(state: &State, width: f32) -> El {
         &[("agent", Arg::Str(&label))],
     );
     col()
-        .size(Size::Fixed(width), Size::Fixed(48.0))
+        .size(Size::Fixed(width), Size::Fixed(AGENT_BLOCK_H))
         .gap(SPACE_XS)
-        .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), LINE_H_SMALL))
+        .child(fixed_label_semibold(
+            &title,
+            FS_SMALL,
+            fg_text(),
+            LINE_H_SMALL,
+        ))
         .child(
             row()
                 .key("automations.editor.agent")
@@ -332,7 +355,7 @@ pub(super) fn field_block(
     field_h: f32,
 ) -> El {
     let Some(value) = state.field_by_key(field_key) else {
-        return row().size(Size::Fixed(width), Size::Fixed(56.0));
+        return row().size(Size::Fixed(width), Size::Fixed(FIELD_BLOCK_H));
     };
     let _ = field;
     let body = single_line_body(
@@ -341,7 +364,7 @@ pub(super) fn field_block(
         value,
         focused,
         placeholder,
-        width - 20.0,
+        width - 2.0 * SPACE_MD,
         FieldLook {
             font: FS_BODY,
             color: if value.is_empty() { dim() } else { fg_text() },
@@ -353,9 +376,14 @@ pub(super) fn field_block(
     let _ = field_h;
     col()
         .key(key)
-        .size(Size::Fixed(width), Size::Fixed(56.0))
+        .size(Size::Fixed(width), Size::Fixed(FIELD_BLOCK_H))
         .gap(SPACE_XS)
-        .child(fixed_label_semibold(label, FS_SMALL, fg_text(), LINE_H_SMALL))
+        .child(fixed_label_semibold(
+            label,
+            FS_SMALL,
+            fg_text(),
+            LINE_H_SMALL,
+        ))
         .child(
             crate::view::widgets::press::Pressable::new(field_key, label.to_owned())
                 .rest(t().surface)
@@ -382,22 +410,26 @@ pub(super) fn report_editor_fields(
     pad: f32,
     main_w: f32,
 ) {
-    let x = left + pad + 11.0;
-    let width = main_w - pad * 2.0 - 20.0;
-    let base = top + header_h + 1.0 + 16.0;
+    let x = left + pad + SPACE_MD;
+    let width = main_w - pad * 2.0 - 2.0 * SPACE_MD;
+    let base = top + header_h + 1.0 + SPACE_XL;
+    // The text line inside a labelled field.
+    let line = LINE_H_SMALL + SPACE_XS + (CONTROL_LARGE - LINE_H_BODY) / 2.0;
+    let step = FIELD_BLOCK_H + SPACE_MD;
     let boxed = |y: f32| crate::state::FieldBox {
         x,
         y,
         w: width,
-        h: 18.0,
+        h: LINE_H_BODY,
         font: FS_BODY,
     };
-    state.report_field_box("automation.field.name", boxed(base + 29.0));
-    let prompt_y = base + 54.0 + 10.0 + 17.0 + 4.0 + 10.0 + 18.0 + 4.0;
+    state.report_field_box("automation.field.name", boxed(base + line));
+    let prompt_y = base + step + LINE_H_SMALL + SPACE_XS + SPACE_MD;
     state.report_field_box("automation.field.prompt", boxed(prompt_y));
-    let workspace_y = base + 54.0 + 10.0 + 134.0 + 10.0 + 29.0;
+    let workspace_top = base + step + LINE_H_SMALL + SPACE_XS + PROMPT_FIELD_H + SPACE_MD;
+    let workspace_y = workspace_top + line;
     state.report_field_box("automation.field.workspace", boxed(workspace_y));
-    let precheck_y = workspace_y + 54.0 + 10.0 + 21.0;
+    let precheck_y = workspace_y + step + AGENT_BLOCK_H + SPACE_MD;
     state.report_field_box("automation.field.precheck", boxed(precheck_y));
 }
 

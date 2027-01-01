@@ -10,15 +10,14 @@ use crate::view::text::{
     distribute_tab_widths, fit_text_exact, fit_text_weight, tab_desired_width, tab_title_width,
     text_width,
 };
-use crate::view::theme::ICON_SM;
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{ALPHA_HOVER_STRONG, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_SM, RADIUS_XS, dim, edges, fg_text, muted, tab_active_for};
-use crate::view::theme::{ALPHA_SECONDARY, ALPHA_SUBDUED, ALPHA_TRACK};
+use crate::view::theme::{
+    ALPHA_HOVER_STRONG, ALPHA_SECONDARY, ALPHA_SUBDUED, ALPHA_TRACK, CONTROL_COMPACT, FS_CAPTION,
+    FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, dim, edges, fg_text,
+    muted, tab_active_for,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{fixed_label, is_hovered, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
 
 pub(in crate::view) fn group_tab_meta(
     state: &State,
@@ -200,7 +199,10 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
     let dragging = drag.drag_group == group_id && drag.dragging == Some(&kind);
     let drop_target = drag.drop_group == group_id && drag.drop_target == Some(&kind);
     let mut tab = row()
-        .size(Size::Fixed(tab_w), Size::Fixed(lumen_framework::scale::CONTROL))
+        .size(
+            Size::Fixed(tab_w),
+            Size::Fixed(lumen_framework::scale::CONTROL),
+        )
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
@@ -337,7 +339,10 @@ pub(super) fn tab_label_row_styled(
 ) -> El {
     let foreground = if active { t().text } else { t().text_muted };
     row()
-        .size(Size::Grow(1.0), Size::Fixed(lumen_framework::scale::CONTROL))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(lumen_framework::scale::CONTROL),
+        )
         .padding(Edges::xy(0.0, 0.0))
         .align(Align::Center)
         .gap(SPACE_XS)
@@ -512,7 +517,7 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
     } else {
         0
     };
-    let panel_h = 28.0 + visible as f32 * row_h + 8.0;
+    let panel_h = CONTROL_COMPACT + visible as f32 * row_h + 2.0 * SPACE_XS;
     let inner_w = panel_w - 8.0;
     let mut panel = col()
         .key("tab.switcher")
@@ -582,7 +587,10 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
                     FS_CAPTION,
                     dim(),
                 )
-                .size(Size::Fixed((inner_w * 0.32).max(30.0)), Size::Fixed(LINE_H_SMALL)),
+                .size(
+                    Size::Fixed((inner_w * 0.32).max(30.0)),
+                    Size::Fixed(LINE_H_SMALL),
+                ),
             );
         }
         if item.dirty {

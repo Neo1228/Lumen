@@ -8,12 +8,13 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_EDGE, ALPHA_FADED, ALPHA_MUTED, ALPHA_TRACK, SPACE_2XS, SPACE_MD, SPACE_SM};
-use crate::view::theme::{ALPHA_SOFT, FS_SMALL, RADIUS_XS, fg_text, muted};
+use crate::view::theme::{
+    ALPHA_EDGE, ALPHA_FADED, ALPHA_MUTED, ALPHA_SOFT, ALPHA_TRACK, CONTROL, CONTROL_COMPACT,
+    CONTROL_INNER, FS_SMALL, LINE_H_SMALL, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_SM, fg_text,
+    muted,
+};
 use crate::view::widgets::{small_button, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER};
 
 const ROW_H: f32 = CONTROL_INNER;
 const LINE_H: f32 = LINE_H_SMALL;
@@ -405,8 +406,12 @@ fn console_pane(state: &State, view: &DebugView, width: f32, lines: usize) -> El
     .padding(Edges::xy(SPACE_SM, 0.0))
     .align(Align::Center)
     .child(
-        El::mono(shown, FS_SMALL, if placeholder { muted() } else { fg_text() })
-            .size(Size::Grow(1.0), Size::Fixed(LINE_H)),
+        El::mono(
+            shown,
+            FS_SMALL,
+            if placeholder { muted() } else { fg_text() },
+        )
+        .size(Size::Grow(1.0), Size::Fixed(LINE_H)),
     );
     let _ = state;
     pane.child(spacer()).child(

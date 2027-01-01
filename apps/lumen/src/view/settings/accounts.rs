@@ -11,15 +11,14 @@ use crate::view::settings::rows::{
     settings_info_row, settings_select_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, short_time_ago, text_width_px};
-use crate::view::theme::FS_BODY;
-use crate::view::theme::ICON_LG;
-use crate::view::theme::{FS_SMALL, SPACE_MD, dim, fg_body, green};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, LINE_H_BODY, LINE_H_SMALL,
+    ROW_DETAIL_H, SPACE_MD, SPACE_XS, dim, fg_body, green,
+};
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::small_button;
 use lumen_core::timeutil::now_secs;
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H, SPACE_XS};
 
 const ROW_H: f32 = 48.0;
 

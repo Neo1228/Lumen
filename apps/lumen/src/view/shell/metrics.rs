@@ -1,9 +1,7 @@
 //! Metrics of the window chrome: app header chips and toggles, tab strip controls and the status
 //! bar.
 
-use crate::view::theme::{ICON_LG, ICON_MD};
-use crate::view::theme::{SPACE_MD, SPACE_XS};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{CONTROL_COMPACT, ICON_LG, ICON_MD, SPACE_MD, SPACE_XS};
 
 /// Header breakpoints and paddings (px): compact below 620.
 pub(super) const HEADER_COMPACT_BELOW_PX: f32 = 620.0;

@@ -2,9 +2,10 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_4XL;
-use crate::view::theme::{SPACE_MD, SPACE_LG};
-use crate::view::theme::{FS_EMPHASIS, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
+use crate::view::theme::{
+    ALPHA_SOFT, CONTROL_INNER, FS_CAPTION, FS_EMPHASIS, ICON_XL, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_LG, RADIUS_PILL, SPACE_LG, SPACE_MD, muted,
+};
 
 /// New Tab page: a centered empty state, or Suggested tiles from bookmarks and recent visits.
 pub(super) fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El {
@@ -25,13 +26,15 @@ pub(super) fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El
         let hint = tr("terminal_browser.newtab.empty_hint");
         let hint_w = (width - 80.0).clamp(200.0, 384.0);
         let lines = crate::view::text::wrap_to_width(&hint, FS_EMPHASIS, hint_w, false);
-        let hint_h = lines.len().max(1) as f32 * 22.0;
+        let hint_h = lines.len().max(1) as f32 * LINE_H_BODY;
         let mut hint_col = col()
             .size(Size::Fixed(hint_w), Size::Fixed(hint_h))
             .gap(0.0);
         for line in lines {
-            hint_col = hint_col
-                .child(El::text(line, FS_EMPHASIS, muted()).size(Size::Fixed(hint_w), Size::Fixed(CONTROL_COMPACT)));
+            hint_col = hint_col.child(
+                El::text(line, FS_EMPHASIS, muted())
+                    .size(Size::Fixed(hint_w), Size::Fixed(LINE_H_BODY)),
+            );
         }
         return col()
             .key("browser.newtab")
@@ -133,7 +136,7 @@ pub(super) fn newtab_section(
                     .on_press(move |s: &mut State| s.browser_navigate_to(&url_owned))
                     .child(favicon_tile(
                         &state.browser().favicon_letter_for(title, url),
-                        34.0,
+                        32.0,
                     ))
                     .child(
                         row()
@@ -151,7 +154,10 @@ pub(super) fn newtab_section(
     }
     grid.style.height = Size::Fixed(rows_h);
     col()
-        .size(Size::Fixed(inner_w), Size::Fixed(23.0 + rows_h))
+        .size(
+            Size::Fixed(inner_w),
+            Size::Fixed(LINE_H_SMALL + SPACE_MD + rows_h),
+        )
         .gap(SPACE_MD)
         .child(
             El::text(tr(label_key).to_uppercase(), FS_CAPTION, muted())

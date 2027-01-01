@@ -11,17 +11,17 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::agents::run_state_color;
 use crate::view::text::{fit_text, fit_text_owned, format_duration, format_tokens, text_width_px};
-use crate::view::theme::{ALPHA_ROW_HOVER, FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_SM, SHEET_SCRIM_ALPHA, dim, edges, fg_body, fg_text, muted, over};
-use crate::view::theme::{ICON_LG, ICON_SM};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_LG,
+    ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_SM, SHEET_SCRIM_ALPHA, dim, edges,
+    fg_body, fg_text, muted, over,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ScrollThumb, dot, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
     modal_overlay, scrim, scroll_thumb, small_button_with_icon, spacer, thumb_len,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL, RADIUS_LG};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
-use crate::view::theme::LINE_H_BODY;
 
 pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body_h: f32) -> El {
     let Some(id) = state.panels().worker_sheet else {
@@ -233,7 +233,7 @@ fn worker_sheet_output(state: &State, output: &str, card_w: f32, sheet_h: f32) -
     }
     row()
         .size(Size::Grow(1.0), Size::Fixed(output_h + 8.0))
-        .padding(edges(SPACE_LG + HAIRLINE, SPACE_MD, 0.0, 0.0))
+        .padding(edges(SPACE_LG, SPACE_MD, 0.0, 0.0))
         .child(output_view)
 }
 

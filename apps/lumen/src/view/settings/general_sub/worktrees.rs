@@ -15,11 +15,10 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_group_marker, settings_group_marker_desc,
 };
 use crate::view::text::text_width_px;
-use crate::view::theme::{RADIUS_MD, SPACE_MD, SPACE_LG};
-use crate::view::theme::{divider, edges, fg_text, muted};
+use crate::view::theme::{
+    FS_BODY, LINE_H_BODY, RADIUS_MD, SPACE_LG, SPACE_MD, divider, edges, fg_text, muted,
+};
 use crate::view::widgets::{blank, fixed_label_medium, is_hovered, switch_control_with};
-use crate::view::theme::FS_BODY;
-use crate::view::theme::LINE_H_BODY;
 
 pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let width = cols.content_w;
@@ -121,7 +120,12 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
                             .radius(RADIUS_MD)
                             .padding(Edges::xy(SPACE_LG, 0.0))
                             .align(Align::Center)
-                            .child(fixed_label_medium(&add_label, TITLE_FS_PX, fg_text(), LINE_H_BODY)),
+                            .child(fixed_label_medium(
+                                &add_label,
+                                TITLE_FS_PX,
+                                fg_text(),
+                                LINE_H_BODY,
+                            )),
                         |s: &mut State| s.pick_settings_folder(SettingsField::WorktreeRoot),
                     ),
             ),
@@ -169,7 +173,7 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
     let intro =
         tr("The sidebar lists the worktrees of every source that is on, also ones added later.");
     let intro_lines = hint_lines(&intro, width);
-    let height = 13.0
+    let height = SPACE_LG
         + TITLE_LINE_H_PX
         + intro_lines.len() as f32 * DESC_LINE_H_PX
         + 8.0
@@ -178,7 +182,7 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         + 12.0;
     let mut block = col()
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(edges(0.0, SPACE_LG + HAIRLINE, 0.0, SPACE_LG))
+        .padding(edges(0.0, SPACE_LG, 0.0, SPACE_LG))
         .child(fixed_label_medium(
             &tr("Sources"),
             TITLE_FS_PX,

@@ -9,9 +9,12 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, monogram, text_width_px};
-use crate::view::theme::{ALPHA_FAINT, ALPHA_SOFT, SPACE_MD, SPACE_SM};
-use crate::view::theme::{ALPHA_ROW_HOVER, FS_CAPTION, ICON_MD, ICON_SM, RADIUS_MD, RADIUS_SM, RADIUS_XS};
-use crate::view::theme::{FS_BODY, FS_SMALL, blue, composer_border, dim, divider, edges, fg_body, fg_text, green, muted, over, red, yellow};
+use crate::view::theme::{
+    ALPHA_FAINT, ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER,
+    CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, blue,
+    composer_border, dim, divider, edges, fg_text, green, muted, over, red, yellow,
+};
 use crate::view::widgets::chip::{Chip, ChipTone};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::surfaces::Banner;
@@ -53,10 +56,6 @@ use board::board_view;
 use pickers::{option_overlay, picker_overlay};
 use roadmap::roadmap_view;
 use table::table_view;
-use crate::view::theme::{SPACE_3XL, SPACE_LG};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, ROW_DETAIL_H, SPACE_XS};
-use crate::view::theme::LINE_H_SMALL;
-use crate::view::theme::LINE_H_BODY;
 
 const EXTERNAL_LINK: &str = lucide!(
     r#"<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#

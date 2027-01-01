@@ -3,13 +3,14 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{PageKind, State};
-use crate::theme_tokens::{SPACE_3XL, SPACE_SM, SPACE_LG};
+use crate::theme_tokens::{SPACE_3XL, SPACE_LG, SPACE_SM};
 use crate::view::i18n::{align_start, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::rail::{HistoryDir, history_button};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::RADIUS_XS;
-use crate::view::theme::{FS_SMALL, RADIUS_MD, canvas, divider, edges, fg_text, frame_divider, muted};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_EMPHASIS, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_XS, SPACE_MD, canvas, divider, edges, fg_text, frame_divider, muted,
+};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
@@ -17,10 +18,6 @@ use crate::view::widgets::{
     scroll_thumb, spacer, thumb_len,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL, SPACE_MD};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
-use crate::view::theme::FS_EMPHASIS;
-use crate::view::theme::LINE_H_BODY;
 
 const PAGE_HEADER_H: f32 = 48.0;
 /// Gap between the page header's hairline and the first control of the page.
@@ -178,7 +175,12 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
             row()
                 .heading(1)
                 .label(title.clone())
-                .child(fixed_label_semibold(&title, FS_EMPHASIS, fg_text(), LINE_H_BODY)),
+                .child(fixed_label_semibold(
+                    &title,
+                    FS_EMPHASIS,
+                    fg_text(),
+                    LINE_H_BODY,
+                )),
         )
         .child(spacer())
         .then_if(kind == PageKind::Skills, |el| {
@@ -232,7 +234,12 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                             .center()
                             .gap(SPACE_SM)
                             .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, t().on_accent))
-                            .child(fixed_label_medium(&new, FS_SMALL, t().on_accent, LINE_H_SMALL)),
+                            .child(fixed_label_medium(
+                                &new,
+                                FS_SMALL,
+                                t().on_accent,
+                                LINE_H_SMALL,
+                            )),
                         |s: &mut State| s.open_row_menu("page.skills.new"),
                     )
                     .access(lumen_framework::AccessInfo::default().with_menu_popup())

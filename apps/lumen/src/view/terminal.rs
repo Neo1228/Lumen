@@ -1,7 +1,5 @@
 //! The terminal pane: toolbar, scrolled cell grid (coloured runs per row), cursor, search bar and hints.
 
-use crate::view::theme::{ALPHA_FADED, ICON_SM, ICON_LG, RADIUS_LG, RADIUS_XS};
-use crate::view::theme::{ICON_MD, RADIUS_MD};
 use lumen_state::{GridRect, RenameView, SearchBarView, TerminalGrid, TerminalView};
 
 use crate::icons::{self, AppIcon};
@@ -13,7 +11,6 @@ use crate::view::prelude::*;
 use crate::view::terminal_chips::{recent_images_row_h, terminal_chip_row};
 use crate::view::terminal_images::inline_image_el;
 use crate::view::text::{fit_text, mono_width_family, shorten, text_width_px};
-use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_SM, dim, divider, edges, muted, over, red, wash, yellow};
 use crate::view::widgets::{
     ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, pane_focus_rim,
     scroll_thumb, small_button, spacer, thumb_len,

@@ -8,20 +8,20 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
-use crate::view::theme::{ALPHA_DIM, ALPHA_PRESSED, ALPHA_TINT, ALPHA_TRACK, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{FS_SMALL, RADIUS_XS, divider, fg_text, muted};
+use crate::view::theme::{
+    ALPHA_DIM, ALPHA_PRESSED, ALPHA_TINT, ALPHA_TRACK, CONTROL_INNER, FS_CAPTION, FS_SMALL,
+    LINE_H_SMALL, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS, divider, fg_text, muted,
+};
 use crate::view::widgets::hairline;
-use crate::view::theme::{FS_CAPTION, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_INNER};
 
 /// Height of one row of popup text.
 const ROW_H: f32 = LINE_H_SMALL;
 /// Height of one row of a list.
 const MENU_ROW_H: f32 = CONTROL_INNER;
 /// Space between blocks of a document.
-const GAP_H: f32 = 6.0;
+const GAP_H: f32 = SPACE_XS;
 /// Height of a rule between blocks.
-const RULE_H: f32 = 9.0;
+const RULE_H: f32 = 2.0 * SPACE_XS + 1.0;
 
 pub(super) fn popup_shell(width: f32, height: f32) -> El {
     col()
@@ -142,7 +142,10 @@ pub(super) fn markdown_row(line: &MdLine) -> El {
 pub(super) fn signature_popup(sig: &SignaturePopup, width: f32, x: f32, y: f32) -> El {
     let max_w = (width - 40.0).clamp(160.0, 560.0);
     let docs = layout(&sig.documentation, max_w - 16.0, 8);
-    let label_w = mono_width(&format!("{}{}{}", sig.before, sig.active, sig.after), FS_SMALL);
+    let label_w = mono_width(
+        &format!("{}{}{}", sig.before, sig.active, sig.after),
+        FS_SMALL,
+    );
     let count_w = if sig.count > 1 { 40.0 } else { 0.0 };
     let w =
         (label_w.max(rows_width(&docs)) + count_w + 18.0).clamp(140.0, (width - 16.0).max(140.0));
@@ -206,7 +209,8 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
     let w = (width - 24.0).clamp(220.0, 520.0);
     let has_input = view.query.is_some();
     let rows = view.rows.len().max(usize::from(view.rows.is_empty()));
-    let h = 22.0 + if has_input { MENU_ROW_H + 2.0 } else { 0.0 } + rows as f32 * MENU_ROW_H + 10.0;
+    let listed = rows + usize::from(has_input);
+    let h = 2.0 * SPACE_XS + CONTROL_INNER + listed as f32 * MENU_ROW_H;
     let mut shell = popup_shell(w, h)
         .key("editor.lsp.menu")
         .role("listbox")
@@ -215,7 +219,7 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
         .padding(Edges::xy(SPACE_XS, SPACE_XS));
     shell = shell.child(
         El::text(view.title.clone(), FS_SMALL, muted())
-            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
             .padding(Edges::xy(SPACE_XS, SPACE_2XS)),
     );
     if let Some(query) = &view.query {
@@ -270,15 +274,23 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
             .align(Align::Center);
         if tag_w > 0.0 {
             line = line.child(
-                El::mono(fit_text(&item.tag, FS_CAPTION, tag_w, true), FS_CAPTION, muted())
-                    .size(Size::Fixed(tag_w - 6.0), Size::Fixed(LINE_H_SMALL)),
+                El::mono(
+                    fit_text(&item.tag, FS_CAPTION, tag_w, true),
+                    FS_CAPTION,
+                    muted(),
+                )
+                .size(Size::Fixed(tag_w - 6.0), Size::Fixed(LINE_H_SMALL)),
             );
         }
         line = line
             .child(row().size(Size::Fixed(indent), Size::Fixed(1.0)))
             .child(
-                El::mono(fit_text(&item.label, FS_SMALL, label_w, true), FS_SMALL, fg_text())
-                    .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
+                El::mono(
+                    fit_text(&item.label, FS_SMALL, label_w, true),
+                    FS_SMALL,
+                    fg_text(),
+                )
+                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
             )
             .child(
                 El::text(

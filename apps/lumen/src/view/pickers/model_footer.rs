@@ -2,18 +2,18 @@
 //! failed, the effort slider and, for an agent with a speed option, the fast switch.
 
 use crate::state::AgentOptionsLine;
-use crate::theme_tokens::{SPACE_MD, SPACE_LG};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_SMALL, RADIUS_XS, edges, fg_text, wash, yellow};
+use crate::view::theme::{
+    CONTROL, CONTROL_INNER, CONTROL_LARGE, FS_EMPHASIS, FS_SMALL, LINE_H_SMALL, RADIUS_XS, edges,
+    fg_text, wash, yellow,
+};
 use crate::view::widgets::{fixed_label, hairline, is_hovered, loading_row, switch_control};
 use lumen_framework::AccessInfo;
 use lumen_i18n::Arg;
 use lumen_provider::Effort;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_INNER, CONTROL_LARGE};
-use crate::view::theme::FS_EMPHASIS;
 
 pub(super) const FOOTER_H: f32 = CONTROL_LARGE;
 /// Effort slider: 28px hit area, 16px track, 22px thumb.

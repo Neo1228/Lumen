@@ -13,10 +13,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, list_entry_row, settings_action_row, settings_group_marker,
     settings_group_marker_desc,
 };
-use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::{ALPHA_FAINT, ALPHA_TINT, FS_TITLE};
-use crate::view::theme::{ALPHA_SOFT, FS_SMALL, FS_CAPTION, ICON_XL, RADIUS_MD};
-use crate::view::theme::{dim, fg_body, fg_text, green, muted, yellow};
+use crate::view::text::fit_text;
 use crate::view::widgets::controls::row_overflow;
 use lumen_i18n::{Arg, relative_time};
 use lumen_provider::{McpDiffKind, McpToolChange};

@@ -6,18 +6,18 @@
 use crate::icons::{self, AppIcon};
 use crate::state::State;
 use crate::state::ToolNote;
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::chat::tools::{ToolPhase, tool_phase};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, mono_width, text_width_px};
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{FS_SMALL, FS_CAPTION, RADIUS_MD, dim, edges, fg_body, fg_text, green, inline_code, muted, red};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL,
+    RADIUS_MD, SPACE_2XL, dim, edges, fg_body, fg_text, green, inline_code, muted, red,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{is_hovered, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL, SPACE_2XL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 /// First line of a shell tool result (written by the shell tool, not UI text).
 const EXIT_PREFIX: &str = "exit code: "; // i18n-ignore
@@ -32,7 +32,7 @@ const HEADER_H: f32 = CONTROL;
 const LINE_H: f32 = LINE_H_SMALL;
 const PAD_BOTTOM: f32 = SPACE_MD;
 /// Space under the card.
-const GAP_BELOW: f32 = SPACE_SM;
+const GAP_BELOW: f32 = SPACE_MD;
 /// Left indent: under the tool row's text, past its glyph.
 const INDENT: f32 = SPACE_2XL;
 
@@ -160,9 +160,10 @@ fn search_card_height(parsed: &Parsed) -> f32 {
     if parsed.hits.is_empty() {
         return 0.0;
     }
-    // 8px of padding (16) around 16px rows with 2px gaps, plus the shell around the card.
-    16.0 + parsed.hits.len() as f32 * 16.0
-        + (parsed.hits.len().saturating_sub(1)) as f32 * 2.0
+    // The padding around the rows and their gaps, plus the shell around the card.
+    2.0 * SPACE_MD
+        + parsed.hits.len() as f32 * LINE_H_SMALL
+        + (parsed.hits.len().saturating_sub(1)) as f32 * SPACE_XS
         + GAP_BELOW
 }
 
@@ -400,10 +401,10 @@ pub(in crate::view) fn tool_card(
             let note_shown = fit_mono_head(&note, FS_CAPTION, note_room);
             let note_w = text_width_px(&note_shown, FS_CAPTION, false).ceil() + 1.0;
             footer = footer
-                .child(
-                    El::text(note_shown, FS_CAPTION, dim())
-                        .size(Size::Fixed(note_w.min(note_room)), Size::Fixed(LINE_H_SMALL)),
-                )
+                .child(El::text(note_shown, FS_CAPTION, dim()).size(
+                    Size::Fixed(note_w.min(note_room)),
+                    Size::Fixed(LINE_H_SMALL),
+                ))
                 .child(spacer());
         } else {
             footer = footer.child(spacer());

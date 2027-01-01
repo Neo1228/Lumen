@@ -1,9 +1,9 @@
 //! The Notifications pane.
 
 use super::*;
-use crate::view::theme::{SPACE_2XL, SPACE_MD, SPACE_SM};
-use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY};
-use crate::view::theme::{ROW_DETAIL_H};
+use crate::view::theme::{
+    FS_BODY, FS_EMPHASIS, LINE_H_BODY, ROW_DETAIL_H, SPACE_2XL, SPACE_MD, SPACE_SM, fg_text,
+};
 
 /// One edge of the quiet-hours window: earlier, time value, later (30 minute steps).
 pub(super) fn quiet_time_row(state: &State, cols: SettingsCols, kp: &str, start: bool) -> El {

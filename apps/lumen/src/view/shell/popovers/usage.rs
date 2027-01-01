@@ -1,10 +1,12 @@
 //! The usage popover.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_LG};
+use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD};
+use crate::view::theme::{
+    ALPHA_TINT, CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, RADIUS_XS, dim, fg_text, muted,
+};
 use lumen_core::pricing::format_usd;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
 // ---- usage ------------------------------------------------------------------------------------
 
@@ -57,7 +59,7 @@ pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
     quota_lines(state, &mut lines);
     external_lines(state, &mut lines);
     let panel_w = USAGE_W.min(width - 16.0);
-    let inner = panel_w - 2.0 * (PAD + 1.0);
+    let inner = panel_w - 2.0 * PAD;
     // The offer's explanation is read whole, on as many lines as the language needs.
     let note = wrap_to_width(
         &tr("sidebar_home.usage_limits.offer_desc"),
@@ -77,7 +79,7 @@ pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
             UsageLine::OfferLimits => offer_h,
         })
         .sum();
-    let panel_h = 2.0 * (PAD + 1.0) + 30.0 + body_h + 2.0;
+    let panel_h = 2.0 * PAD + CONTROL + body_h;
     let mut menu = menu_surface("usage.panel")
         .role("dialog")
         .label(tr("shell.popovers.usage"))
@@ -370,7 +372,12 @@ fn usage_header(state: &State, total_cost: f64) -> El {
             LINE_H_SMALL,
         ))
         .child(spacer())
-        .child(fixed_label(&format_usd(total_cost), FS_CAPTION, dim(), LINE_H_SMALL))
+        .child(fixed_label(
+            &format_usd(total_cost),
+            FS_CAPTION,
+            dim(),
+            LINE_H_SMALL,
+        ))
         .child(crate::view::widgets::controls::icon_button(
             state,
             IconButtonSpec::new(
@@ -468,11 +475,7 @@ fn value_line(label: &str, value: &str, id: &str, inner: f32) -> El {
         .align(Align::Center)
         .child(fixed_label(
             &label,
-            if value.is_empty() {
-                FS_BODY
-            } else {
-                FS_SMALL
-            },
+            if value.is_empty() { FS_BODY } else { FS_SMALL },
             muted(),
             if value.is_empty() { 18.0 } else { 16.0 },
         ))

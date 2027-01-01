@@ -1,8 +1,10 @@
 //! Full-size image viewer over the window: dim scrim, the picture scaled to fit, a caption with
 //! name, dimensions and position, previous/next buttons for a set and a close button.
 
-use crate::theme_tokens::{SPACE_MD, SPACE_LG};
-use crate::view::theme::ICON_MD;
+use crate::theme_tokens::{SPACE_LG, SPACE_MD};
+use crate::view::theme::{
+    CONTROL, CONTROL_LARGE, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_MD, edges,
+};
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -14,11 +16,8 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::text::text_width_px;
-use crate::view::theme::{FS_SMALL, RADIUS_MD, edges};
 use crate::view::widgets::{icon_button, is_hovered, modal_overlay, scrim, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_LARGE};
 
 /// Scrim darkness behind the picture.
 pub(in crate::view) const SCRIM_A: u8 = 200;

@@ -21,13 +21,10 @@ use crate::view::chat::select::{self, Aligner, LineMeta};
 use crate::view::chat::table::table_items;
 use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, memo};
 use crate::view::prelude::*;
-use crate::view::theme::muted;
+use crate::view::theme::{FS_DISPLAY, FS_EMPHASIS, FS_TITLE, muted, prose_measure};
 use crate::view::widgets::blank;
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
-use crate::view::theme::FS_DISPLAY;
-use crate::view::theme::FS_TITLE;
-use crate::view::theme::FS_EMPHASIS;
 
 /// Inputs every markdown block builder shares.
 pub(super) struct MarkdownCtx<'a> {
@@ -57,7 +54,14 @@ fn markdown_ctx<'a>(
         chat_w: blocks_w,
         body_size,
         body_color,
-        lane_w: (blocks_w - LANE_INSET_PX).max(LANE_MIN_W_PX),
+        lane_w: {
+            let lane = (blocks_w - LANE_INSET_PX).max(LANE_MIN_W_PX);
+            if mermaid {
+                lane
+            } else {
+                lane.min(prose_measure(body_size))
+            }
+        },
         line_h: if mermaid {
             (body_size * DOC_LINE_HEIGHT_RATIO).floor()
         } else {

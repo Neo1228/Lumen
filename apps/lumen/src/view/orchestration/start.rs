@@ -10,7 +10,10 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::dialog_kit::{FIELD_BLOCK_H, field};
 use crate::view::text::{fit_text, mono_width, text_width_px};
-use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_LG, SPACE_XS, edges, fg_text, muted, over, red};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_LG, SPACE_MD,
+    SPACE_XS, edges, fg_text, muted, over, red,
+};
 use crate::view::widgets::text_area::text_area;
 use crate::view::widgets::{
     fixed_label, fixed_label_semibold, paragraph, segment_group, segment_group_height, spacer,
@@ -19,9 +22,6 @@ use lumen_core::textfield::TextField;
 use lumen_core::visible::reveal;
 use lumen_i18n::Arg;
 use lumen_provider::approval_risk::{ApprovalRisk, classify};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL};
-use crate::view::theme::LINE_H_BODY;
 
 const ROW_H: f32 = CONTROL;
 
@@ -194,14 +194,21 @@ fn command_block(line: &str, risk: Option<ApprovalRisk>, width: f32) -> (El, f32
         .max(8.0);
     let shown = reveal(line);
     let rows = approval_rows(&shown, cells as usize);
-    let mut height = 18.0 * rows.len() as f32;
+    let mut height = LINE_H_SMALL * rows.len() as f32;
     let mut block = col();
     for (_, line) in rows {
-        block = block
-            .child(El::mono(line, FS_SMALL, fg_text()).size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL)));
+        block = block.child(
+            El::mono(line, FS_SMALL, fg_text()).size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL)),
+        );
     }
     if let Some(risk) = risk {
-        let (warning, h) = paragraph(&tr(risk.message_key()), FS_SMALL, red(), width, LINE_H_SMALL);
+        let (warning, h) = paragraph(
+            &tr(risk.message_key()),
+            FS_SMALL,
+            red(),
+            width,
+            LINE_H_SMALL,
+        );
         height += h;
         block = block.child(warning.role("alert"));
     }
@@ -227,7 +234,7 @@ pub(super) fn commands_card(state: &State, run: &Run, width: f32) -> Option<(El,
                 fg_text(),
                 LINE_H_BODY,
             ));
-            height += 18.0;
+            height += LINE_H_BODY;
             shown.push(task);
         }
         let (block, h) = command_block(&line, classify("run_command", &line), inner);
@@ -430,7 +437,10 @@ pub(super) fn start_card(state: &State, width: f32) -> Option<(El, f32)> {
         rows: Vec::new(),
         height: 2.0 * SPACE_MD - SPACE_MD,
     };
-    blocks.push(section_title(&tr("orchestration.start.title"), inner), 26.0);
+    blocks.push(
+        section_title(&tr("orchestration.start.title"), inner),
+        CONTROL_COMPACT,
+    );
     let goal = multiline(
         state,
         ORCHESTRATION_GOAL_KEY,
@@ -466,7 +476,7 @@ pub(super) fn start_card(state: &State, width: f32) -> Option<(El, f32)> {
         let line = tr("orchestration.start.planning");
         blocks.push(
             fixed_label(&line, FS_SMALL, muted(), LINE_H_SMALL).role("status"),
-            LINE_H_BODY,
+            LINE_H_SMALL,
         );
     }
     plan_rows(state, &form, inner, &mut blocks);

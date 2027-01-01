@@ -1,6 +1,5 @@
 //! App rail, sidebar header and search row, and the session rows of the sidebar.
 
-use lumen_core::layout::RAIL_PITCH;
 use crate::icons::{self, AppIcon};
 use crate::state::FeatureFlag;
 use crate::state::{PageKind, Session, SettingsPane};
@@ -11,17 +10,19 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_EDGE, ALPHA_TINT, RADIUS_XS, RADIUS_PILL};
-use crate::view::theme::{ALPHA_SOFT, ICON_LG, ICON_SM, SPACE_LG};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_SM, edges, fg_body, fg_text, frame_divider, muted, sidebar_surface, wash};
+use crate::view::theme::{
+    ALPHA_EDGE, ALPHA_SOFT, ALPHA_TINT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY,
+    FS_CAPTION, FS_SMALL, ICON_LG, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_PILL,
+    RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, SPACE_LG, edges, fg_body, fg_text, frame_divider, muted,
+    sidebar_surface, wash,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
 };
+use lumen_core::layout::RAIL_PITCH;
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 /// Titlebar over the sidebar column: the traffic-light gutter, the app name, then the sidebar
 /// toggle right after it. The name chip is a 12px semibold name with 8px before it and 10px after
@@ -533,18 +534,18 @@ pub(in crate::view) fn rail_button(
                 .center()
                 .child(El::icon(icons::stroke_width(icon, 1.75), ICON_LG, color))
                 .then_if(unread, |button| {
-                    // A 7px blue dot 5px from the button's top and right edges, ringed 2px in the
+                    // An 8px blue dot 5px from the button's top and right edges, ringed 2px in the
                     // sidebar colour so it reads over the glyph.
                     button.child(
                         row()
-                            .size(Size::Fixed(11.0), Size::Fixed(11.0))
+                            .size(Size::Fixed(SPACE_LG), Size::Fixed(SPACE_LG))
                             .absolute(14.0, 3.0)
                             .fill(sidebar_surface())
                             .radius(RADIUS_SM)
                             .center()
                             .child(
                                 row()
-                                    .size(Size::Fixed(7.0), Size::Fixed(7.0))
+                                    .size(Size::Fixed(SPACE_MD), Size::Fixed(SPACE_MD))
                                     .fill(unread_blue())
                                     .radius(RADIUS_XS),
                             ),
@@ -558,7 +559,10 @@ pub(in crate::view) fn rail_button(
         button = button.fill(fg_u8(ALPHA_SOFT));
     }
     row()
-        .size(Size::Fixed(crate::theme_tokens::RAIL_W), Size::Fixed(CONTROL))
+        .size(
+            Size::Fixed(crate::theme_tokens::RAIL_W),
+            Size::Fixed(CONTROL),
+        )
         .center()
         .child(button)
 }
@@ -573,9 +577,9 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
     let shortcut = (!searching && state.input().search.is_empty() && hovered)
         .then(|| state.shortcut_label("sidebar.search.toggle"))
         .filter(|label| !label.is_empty());
-    let shortcut_w = shortcut
-        .as_deref()
-        .map_or(0.0, |label| text_width_px(label, FS_CAPTION, false) + 16.0 + 8.0);
+    let shortcut_w = shortcut.as_deref().map_or(0.0, |label| {
+        text_width_px(label, FS_CAPTION, false) + 16.0 + 8.0
+    });
     let has_clear = !state.input().search.is_empty();
     let clear_w = if has_clear { 24.0 } else { 0.0 };
     let children: f32 =
@@ -778,6 +782,7 @@ pub(in crate::view) fn session_row(
         );
     }
     row_el.child(
-        fixed_label(&age, FS_CAPTION, muted(), LINE_H_SMALL).size(Size::Fixed(age_w), Size::Fixed(LINE_H_SMALL)),
+        fixed_label(&age, FS_CAPTION, muted(), LINE_H_SMALL)
+            .size(Size::Fixed(age_w), Size::Fixed(LINE_H_SMALL)),
     )
 }

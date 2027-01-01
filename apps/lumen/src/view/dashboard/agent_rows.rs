@@ -10,12 +10,12 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{ALPHA_HOVER, FS_CAPTION, RADIUS_XS, SPACE_XS, dim, fg_text, muted};
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL_COMPACT, FS_CAPTION, ICON_SM, LINE_H_SMALL, RADIUS_XS, SPACE_2XS,
+    SPACE_XS, dim, fg_text, muted,
+};
 use crate::view::widgets::{fixed_label, icon_button, is_hovered, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{SPACE_2XS};
-use crate::view::theme::{CONTROL_COMPACT, LINE_H_SMALL};
 
 /// Text line with name, model and age.
 const TITLE_H: f32 = 16.0;

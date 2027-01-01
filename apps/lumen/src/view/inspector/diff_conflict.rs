@@ -18,16 +18,17 @@ use crate::view::inspector::metrics::{
 };
 use crate::view::prelude::*;
 use crate::view::text::{file_lang, fit_text, mono_width};
-use crate::view::theme::{FS_CAPTION, ICON_SM, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim, divider_strong, edges, fg_text, inspector_surface, muted, over};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_2XS,
+    SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, dim, divider_strong, edges, fg_text, inspector_surface,
+    muted, over,
+};
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
 };
 use lumen_i18n::Arg;
 
 use super::super::source_control::git_color;
-use crate::view::theme::{CONTROL_COMPACT};
-use crate::view::theme::FS_SMALL;
 
 pub(in crate::view) fn inspector_conflict(state: &State, width: f32, height: f32) -> El {
     let Some(view) = state.conflict() else {
@@ -61,7 +62,12 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
     let dir_budget = name_budget - name_w - HEADER_GAP_PX;
     if !dir.is_empty() && dir_budget > 30.0 {
         let prefix = super::fit_path_tail(&format!("{dir}/"), FS_CAPTION, dir_budget);
-        title = title.child(fixed_label(&prefix, FS_CAPTION, muted(), SUBTITLE_LINE_H_PX));
+        title = title.child(fixed_label(
+            &prefix,
+            FS_CAPTION,
+            muted(),
+            SUBTITLE_LINE_H_PX,
+        ));
     }
     title = title.child(
         El::text(shown, TITLE_FS_PX, fg_text())
@@ -341,7 +347,10 @@ impl Ctx<'_> {
             .gap(SPACE_SM)
             .align(Align::Center)
             .key(format!("scm.conflict.line.{index}"))
-            .child(El::mono(number, FS_CAPTION, dim()).size(Size::Fixed(gutter_w), Size::Fixed(LINE_H_SMALL)))
+            .child(
+                El::mono(number, FS_CAPTION, dim())
+                    .size(Size::Fixed(gutter_w), Size::Fixed(LINE_H_SMALL)),
+            )
             .child(
                 code_line_el_sized(&shown, self.lang, FS_SMALL, CONFLICT_LINE_H)
                     .size(Size::Fixed(budget), Size::Fixed(CONFLICT_LINE_H)),

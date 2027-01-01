@@ -1,9 +1,10 @@
 //! The commit message field, button and status line.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, disabled};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, FS_CAPTION, ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_MD,
+    RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, dim, disabled, edges, fg_text, over,
+};
 
 pub(super) fn status_line(state: &State, inner: f32) -> El {
     let snapshot = state.scm_snapshot();
@@ -31,10 +32,16 @@ pub(super) fn status_line(state: &State, inner: f32) -> El {
     let compare = state.scm().compare();
     match compare {
         Some(c) if c.error.is_some() => {
-            let shown = fit_text(&tr("scm.compare_unavailable"), FS_CAPTION, inner - 28.0, false);
+            let shown = fit_text(
+                &tr("scm.compare_unavailable"),
+                FS_CAPTION,
+                inner - 28.0,
+                false,
+            );
             let shown_w = text_width(&shown, FS_CAPTION, false) + 1.0;
             line = line.child(
-                El::text(shown, FS_CAPTION, muted()).size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)),
+                El::text(shown, FS_CAPTION, muted())
+                    .size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)),
             );
             let hovered = is_hovered(state, "scm.compare.retry");
             line = line
@@ -79,8 +86,9 @@ pub(super) fn status_line(state: &State, inner: f32) -> El {
         None if snapshot.is_some_and(|s| !s.has_commits) => {
             let text = tr("scm.no_commits");
             let w = text_width(&text, FS_CAPTION, false) + 1.0;
-            line = line
-                .child(El::text(text, FS_CAPTION, muted()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)));
+            line = line.child(
+                El::text(text, FS_CAPTION, muted()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+            );
         }
         None => {}
     }
@@ -112,7 +120,7 @@ pub(super) fn status_line(state: &State, inner: f32) -> El {
 
 /// y of the commit button row inside the commit block.
 pub(super) fn commit_button_y(state: &State, width: f32) -> f32 {
-    6.0 + field_height(field_rows(state, ScmField::Message, width - 24.0, 8), 56.0) + 11.0
+    SPACE_MD + field_height(field_rows(state, ScmField::Message, width - 24.0, 8), 56.0) + SPACE_MD
 }
 
 /// Every action that can be pressed is filled, so that none looks like a disabled one; Cancel
@@ -138,7 +146,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         &tr("scm.commit_message"),
     );
     let field_h = field_height(rows, 56.0);
-    state.report_scm_field_rect(ScmField::Message, 12.0, BRANCH_H + 2.0, inner, field_h);
+    state.report_scm_field_rect(ScmField::Message, 12.0, BRANCH_H + SPACE_MD, inner, field_h);
     let pending_ai = state.scm().ai_commit_pending();
     let ai_label = if pending_ai {
         tr("scm.drafting_short")
@@ -207,7 +215,12 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         PrimaryKind::Publish => Some(glyphs::PUBLISH),
         PrimaryKind::Pull | PrimaryKind::Cancel => None,
     };
-    let label = fit_text(&primary.label, FS_CAPTION, (primary_w - 36.0).max(30.0), true);
+    let label = fit_text(
+        &primary.label,
+        FS_CAPTION,
+        (primary_w - 36.0).max(30.0),
+        true,
+    );
     let label_w = text_width(&label, FS_CAPTION, true) + 1.0;
     let has_glyph = glyph.is_some() && !primary.spinning;
     let mut label_row = row().gap(SPACE_XS).align(Align::Center).size(
@@ -294,12 +307,12 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         );
     let mut block = col()
         .size(Size::Fixed(width), Size::Auto)
-        .padding(edges(SPACE_LG, SPACE_SM, SPACE_LG, SPACE_MD))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .gap(0.0)
         .child(field)
-        .child(row().size(Size::Fixed(inner), Size::Fixed(11.0)))
+        .child(row().size(Size::Fixed(inner), Size::Fixed(SPACE_MD)))
         .child(buttons);
-    let mut height = 6.0 + field_h + 11.0 + 24.0 + 8.0;
+    let mut height = 3.0 * SPACE_MD + field_h + CONTROL_COMPACT;
     if let Some(notice) = state.scm().notice() {
         let color = match notice.kind {
             NoticeKind::Error => t().danger,
@@ -314,8 +327,9 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         let notice_h = lines.len() as f32 * LINE_H_SMALL;
         let mut text = col().size(Size::Fixed(text_w), Size::Fixed(notice_h));
         for line in lines {
-            text =
-                text.child(El::text(line, FS_CAPTION, color).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)));
+            text = text.child(
+                El::text(line, FS_CAPTION, color).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+            );
         }
         // The dismiss target is 24px tall, so a one-line notice keeps that much room.
         let row_h = notice_h.max(24.0);

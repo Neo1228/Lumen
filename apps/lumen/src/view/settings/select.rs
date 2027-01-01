@@ -4,7 +4,11 @@
 //! not part of the page flow: it is parked here until the page knows where the trigger landed
 //! ([`place`]) and the window root draws it above everything ([`settings_select_overlay`]).
 
-use crate::view::theme::ICON_MD;
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_EMPHASIS,
+    FS_SMALL, HAIRLINE, ICON_MD, LINE_H_BODY, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, SPACE_LG,
+    SPACE_MD, SPACE_XS, control_border, fg_text, green, muted,
+};
 use std::cell::RefCell;
 
 use crate::icons::{self, AppIcon};
@@ -13,12 +17,7 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::control_fill;
 use crate::view::settings::i18n::tr;
 use crate::view::text::fit_text_weight;
-use crate::view::theme::{ALPHA_HOVER, ALPHA_SOFT, FS_SMALL, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_LG, control_border, fg_text, green, muted};
 use crate::view::widgets::{is_hovered, overlay_root, popover_surface, scrim};
-use crate::view::theme::{FS_EMPHASIS, SPACE_XS};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
-use crate::view::theme::{HAIRLINE};
-use crate::view::theme::LINE_H_BODY;
 
 /// Height of the trigger (`min-height: 28px` in the settings shell).
 pub(in crate::view) const TRIGGER_H: f32 = CONTROL;
@@ -36,7 +35,7 @@ pub(in crate::view) const FILTER_TRIGGER_H: f32 = CONTROL_COMPACT;
 /// Height of one choice.
 const ITEM_H: f32 = CONTROL_LARGE;
 /// Panel padding: 4px plus the 1px border.
-const PANEL_PAD: f32 = SPACE_XS + HAIRLINE;
+const PANEL_PAD: f32 = SPACE_XS;
 /// Gap between trigger and list.
 const OFFSET: f32 = 4.0;
 /// Narrowest choice panel.

@@ -7,20 +7,19 @@ use crate::state::PluginSurface;
 use crate::state::plugin_ui::{
     ButtonVariant, Column, Direction, FieldKind, FormField, ListItem, Tone, UiNode, Value, json,
 };
-use crate::view::theme::ALPHA_HOVER;
-use crate::view::theme::{ALPHA_EDGE, ALPHA_FAINT, ALPHA_SOFT, ALPHA_TINT, RADIUS_XS, SPACE_2XL, SPACE_3XL, SPACE_MD, SPACE_LG, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_EDGE, ALPHA_FAINT, ALPHA_HOVER, ALPHA_SOFT, ALPHA_TINT, CONTROL, CONTROL_COMPACT,
+    CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, FS_TITLE, LINE_H_BODY, LINE_H_SMALL,
+    LINE_H_TITLE, RADIUS_MD, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, SPACE_2XL, SPACE_3XL, SPACE_LG,
+    SPACE_MD, SPACE_SM, SPACE_XS, accent, accent_ink, dim, divider, edges, fg_body, fg_text, green,
+    muted, red, yellow,
+};
 
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, accent, accent_ink, dim, divider, edges, fg_body, fg_text, green, muted, red, yellow};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered};
 use lumen_i18n::Arg;
-use crate::view::theme::{SPACE_SM};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
-use crate::view::theme::FS_TITLE;
-use crate::view::theme::LINE_H_TITLE;
-use crate::view::theme::FS_EMPHASIS;
 
 const GAP_UNIT: f32 = SPACE_SM;
 const BUTTON_H: f32 = CONTROL_LARGE;
@@ -119,7 +118,7 @@ pub(super) fn plugin_dock_body(state: &State, width: f32, height: f32) -> El {
                         move |s: &mut State| s.select_plugin_dock(surface.clone()),
                     ),
             );
-            chooser_h += 26.0;
+            chooser_h += CONTROL_COMPACT;
         }
         chooser.style.height = Size::Fixed(chooser_h);
         body = body.child(chooser).child(

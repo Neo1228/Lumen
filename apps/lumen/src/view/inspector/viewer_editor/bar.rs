@@ -1,9 +1,10 @@
 //! The find, replace, go to line and rename bar above the editor text.
 
 use super::*;
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS, TARGET_MIN};
-use crate::view::theme::{FS_SMALL, LINE_H_SMALL};
+use crate::view::theme::{
+    ALPHA_FADED, ALPHA_MUTED, ALPHA_SOFT, ALPHA_TRACK, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_XS,
+    SPACE_MD, SPACE_SM, SPACE_XS, TARGET_MIN, fg_text,
+};
 
 pub(super) fn toggle(
     state: &State,

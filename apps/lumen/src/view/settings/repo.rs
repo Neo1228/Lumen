@@ -2,7 +2,7 @@
 //! mute and checkpoint settings.
 
 use crate::state::{SettingsField, WorkspaceMcpTrust};
-use crate::theme_tokens::{SPACE_4XL, SPACE_XS};
+
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
@@ -12,13 +12,11 @@ use crate::view::settings::rows::{
     settings_group_marker, settings_group_marker_desc, settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::FS_SMALL;
-use crate::view::theme::{ALPHA_ROW_HOVER, FS_BODY, ICON_LG, ICON_MD, RADIUS_SM, SPACE_2XL, SPACE_MD, SPACE_SM};
+use crate::view::theme::{FS_BODY, FS_SMALL, LINE_H_SMALL, SPACE_MD, SPACE_SM};
 use lumen_i18n::Arg;
 
 mod projects;
 use projects::project_rows;
-use crate::view::theme::{LINE_H_SMALL};
 
 fn budget(cols: SettingsCols) -> f32 {
     (cols.content_w - 32.0).max(120.0)

@@ -2,11 +2,12 @@
 
 use super::*;
 use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::{SPACE_XL, SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    FS_CAPTION, FS_EMPHASIS, FS_SMALL, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
+    ROW_DETAIL_H, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, control_border, dim, fg_body,
+    fg_text, muted, red, wash,
+};
 use crate::view::widgets::paragraph;
-use crate::view::theme::{FS_CAPTION, FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL, SPACE_LG, SPACE_MD};
-use crate::view::theme::{ROW_DETAIL_H};
-use crate::view::theme::RADIUS_SM;
 
 /// Row geometry of the narrow layout (title, chip line, chords).
 pub(super) const ROW_PAD_TOP: f32 = SPACE_LG;
@@ -25,7 +26,7 @@ pub(super) fn heading_row(state: &State, outer_w: f32, kp: &str) -> El {
         &[("file", &state.shortcuts_file())],
     );
     let text_w = (outer_w - trigger_w - 16.0).max(160.0);
-    let lines = wrap_to_width(&text, DESC_FS_PX, text_w, false);
+    let lines = crate::view::text::wrap_help(&text, DESC_FS_PX, text_w);
     let text_h = lines.len() as f32 * DESC_LINE_H_PX;
     let mut block = col().size(Size::Fixed(text_w), Size::Fixed(text_h));
     for line in &lines {
@@ -43,13 +44,15 @@ pub(super) fn heading_row(state: &State, outer_w: f32, kp: &str) -> El {
 }
 
 pub(super) fn problem_row(problem: &str, outer_w: f32) -> El {
-    let lines = wrap_to_width(problem, FS_SMALL, (outer_w - 8.0).max(120.0), false);
+    let lines = crate::view::text::wrap_help(problem, FS_SMALL, (outer_w - 8.0).max(120.0));
     let height = lines.len() as f32 * 16.0 + 16.0;
     let mut out = col()
         .size(Size::Fixed(outer_w), Size::Fixed(height))
         .justify(Justify::Center);
     for line in lines {
-        out = out.child(El::text(line, FS_SMALL, red()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)));
+        out = out.child(
+            El::text(line, FS_SMALL, red()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+        );
     }
     out
 }
@@ -71,7 +74,7 @@ pub(super) fn reset_bar(state: &State, outer_w: f32, kp: &str) -> El {
     let (cancel_w, confirm_w) = (button_w(&cancel), button_w(&confirm));
     let buttons_w = cancel_w + confirm_w + CONTROL_GAP;
     let text_w = (outer_w - buttons_w - 16.0 - 24.0).max(120.0);
-    let lines = wrap_to_width(&text, FS_EMPHASIS, text_w, false);
+    let lines = crate::view::text::wrap_help(&text, FS_EMPHASIS, text_w);
     let h = (lines.len() as f32 * 20.0).max(BUTTON_H) + 24.0;
     let mut label = col()
         .size(Size::Fixed(text_w), Size::Fixed(lines.len() as f32 * 20.0))
@@ -279,8 +282,9 @@ pub(in crate::view) fn shortcut_row(
     let repeats_scope =
         shortcut.scope == ShortcutScope::Global && shortcut.category == ShortcutCategory::Global;
     if inner_w - used > 48.0 && !repeats_scope {
-        chips =
-            chips.child(El::text(desc, FS_CAPTION, dim()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)));
+        chips = chips.child(
+            El::text(desc, FS_CAPTION, dim()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+        );
     }
 
     // Chord controls.
@@ -318,7 +322,8 @@ pub(in crate::view) fn shortcut_row(
                 });
                 let width = text_width_px(&label, FS_SMALL, false) + 1.0;
                 controls.push(
-                    El::text(label, FS_SMALL, dim()).size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL)),
+                    El::text(label, FS_SMALL, dim())
+                        .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL)),
                 );
             }
             _ => {}
@@ -389,7 +394,7 @@ pub(in crate::view) fn shortcut_row(
     let hint = hint_text(shortcut);
     let hint_lines: Vec<String> = hint
         .as_ref()
-        .map(|(text, _)| wrap_to_width(text, FS_SMALL, inner_w, false))
+        .map(|(text, _)| crate::view::text::wrap_help(text, FS_SMALL, inner_w))
         .unwrap_or_default();
     let hint_h = if hint.is_some() {
         6.0 + hint_lines.len() as f32 * HINT_LINE_H

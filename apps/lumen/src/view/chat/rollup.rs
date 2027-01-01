@@ -2,11 +2,10 @@
 //! list and `+/-` stats, a chevron per file that unfolds the file's real line diff (read from the
 //! turn's checkpoint snapshots), and the turn actions Review and Restore files.
 
-use crate::view::theme::LINE_H_BODY;
 use crate::icons::{self, AppIcon};
 use crate::state::ScmKind;
 use crate::state::{FileAction, State};
-use crate::theme_tokens::{SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
 use crate::view::inspector::source_control::git_color;
@@ -14,13 +13,13 @@ use crate::view::prelude::*;
 use crate::view::text::{
     file_lang, fit_mono_head, fit_text, mono_width, text_width_px, wrap_to_width,
 };
-use crate::view::theme::{FS_SMALL, code_bg, code_border, dim, edges, fg_body, muted, wash};
-use crate::view::theme::{ICON_MD, RADIUS_XS};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_INNER, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_XS, SPACE_3XL, code_bg, code_border, dim, edges, fg_body, muted, wash,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{blank, fixed_label, is_hovered};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL, RADIUS_MD, SPACE_3XL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER};
 
 /// Files listed before "Show N more".
 const FILE_LIMIT: usize = 20;
@@ -309,7 +308,10 @@ fn file_row(
             .center()
             .child(El::icon(icons::svg(file_glyph), ICON_MD, dim())),
     )
-    .child(El::mono(name_shown, FS_SMALL, fg_body()).size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)));
+    .child(
+        El::mono(name_shown, FS_SMALL, fg_body())
+            .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
+    );
     let dir_el = if dir_budget >= 24.0 && !dir.is_empty() {
         let shown = fit_mono_head(dir, FS_SMALL, dir_budget);
         let w = mono_width(&shown, FS_SMALL).ceil() + 1.0;
@@ -326,7 +328,9 @@ fn file_row(
             .gap(SPACE_XS)
             .align(Align::Center)
             .child(counts_el)
-            .child(El::text(tag, FS_SMALL, dim()).size(Size::Fixed(tag_w), Size::Fixed(LINE_H_SMALL))),
+            .child(
+                El::text(tag, FS_SMALL, dim()).size(Size::Fixed(tag_w), Size::Fixed(LINE_H_SMALL)),
+            ),
     );
     let path = file.path.clone();
     let line = if file.action == FileAction::Deleted {
@@ -502,7 +506,9 @@ pub(in crate::view) fn rollup_item(
         .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
-        .child(El::text(title, FS_SMALL, dim()).size(Size::Fixed(title_w), Size::Fixed(LINE_H_SMALL)))
+        .child(
+            El::text(title, FS_SMALL, dim()).size(Size::Fixed(title_w), Size::Fixed(LINE_H_SMALL)),
+        )
         .child(totals.size(Size::Fixed(totals_w), Size::Fixed(LINE_H_SMALL)))
         .child(row().size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)))
         .child(review)

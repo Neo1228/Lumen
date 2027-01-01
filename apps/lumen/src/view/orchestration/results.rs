@@ -1,7 +1,6 @@
 //! What the run's results ask of a person: a held result to accept, what each finished task
 //! changed and what to doubt about it, and applying the work to their files.
 
-use crate::view::theme::LINE_H_BODY;
 use super::{button_width, decision_button};
 use crate::state::{
     ORCHESTRATION_BUDGET_STEP, OrchestrationRun as Run, OrchestrationSpend as Spend,
@@ -11,10 +10,12 @@ use crate::state::{
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::text_width_px;
-use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_LG, edges, fg_text, muted, over, red, yellow};
+use crate::view::theme::{
+    CONTROL, FS_SMALL, LINE_H_BODY, RADIUS_MD, SPACE_LG, SPACE_MD, edges, fg_text, muted, over,
+    red, yellow,
+};
 use crate::view::widgets::{fixed_label, paragraph, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{CONTROL};
 
 /// Paths named on one line.
 const NAMED: usize = 5;

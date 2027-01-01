@@ -3,8 +3,10 @@
 
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_XS};
 
-use crate::view::theme::RADIUS_MD;
-use crate::view::theme::{ICON_MD, ICON_SM, RADIUS_XS};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_MD,
+    RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, edges, fg_text, muted, over, red, wash,
+};
 use lumen_state::{QuickEditor, QuickEditorError, QuickEditorField, quick_matches};
 
 use crate::icons::{self, AppIcon};
@@ -18,18 +20,15 @@ use crate::view::shell::dialog_kit::{
     footer, frame, menu_frame, panel_height, stacked, title_block,
 };
 use crate::view::text::{fit_mono_text, fit_text, mono_width};
-use crate::view::theme::{FS_SMALL, FS_CAPTION, RADIUS_SM, edges, fg_text, muted, over, red, wash};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, is_hovered, popover_surface, switch_control,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, ROW_DETAIL_H};
 
 const W: f32 = 480.0;
-const ROW_H: f32 = 52.0;
+const ROW_H: f32 = ROW_DETAIL_H;
 /// Row plus its 2px margins.
-const PITCH: f32 = 56.0;
+const PITCH: f32 = ROW_H + SPACE_XS;
 /// 9px top inset (border, panel padding and the search wrapper's inset), 44px search row and the
 /// 1px divider under it.
 const SEARCH_H: f32 = 56.0;
@@ -231,7 +230,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                                 ))
                                 .child(
                                     col()
-                                        .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
+                                        .size(Size::Grow(1.0), Size::Fixed(2.0 * LINE_H_SMALL))
                                         .child(fixed_label_medium(
                                             &label,
                                             FS_SMALL,

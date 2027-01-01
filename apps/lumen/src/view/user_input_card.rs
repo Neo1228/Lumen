@@ -3,21 +3,21 @@
 //! the composer and take no text from it.
 
 use crate::theme_tokens::HAIRLINE;
-use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_LG};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL};
 use crate::view::approval::shield_icon;
 use crate::view::approval_context::context_block;
 use crate::view::approval_reply::{Look, answer};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::ICON_LG;
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, edges, fg_text, muted, over, t};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, edges, fg_text, muted, over, t,
+};
 use crate::view::widgets::{fixed_label, fixed_label_semibold};
 use lumen_core::visible::reveal_prose;
 use lumen_i18n::Arg;
 use lumen_state::secret_field_key;
-use crate::view::theme::{LINE_H_BODY};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, LINE_H_SMALL};
 
 /// Lines of the agent's reason or instructions shown.
 const TEXT_LINES: usize = 8;
@@ -124,7 +124,12 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(shield_icon(muted(), ICON_LG))
-                .child(fixed_label_semibold(&title, FS_BODY, fg_text(), LINE_H_BODY))
+                .child(fixed_label_semibold(
+                    &title,
+                    FS_BODY,
+                    fg_text(),
+                    LINE_H_BODY,
+                ))
                 .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
                 .child(cancel),
         )

@@ -5,10 +5,11 @@ use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_BODY, FS_CAPTION, PICKER_ROW_H, fg_text, muted, yellow};
+use crate::view::theme::{
+    FS_BODY, FS_CAPTION, LINE_H_BODY, LINE_H_SMALL, PICKER_ROW_H, fg_text, muted, yellow,
+};
 use crate::view::widgets::fixed_label;
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
     let rows = state.context_panel_rows();

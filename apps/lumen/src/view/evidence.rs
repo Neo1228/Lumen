@@ -1,7 +1,7 @@
 //! The evidence ledger's two surfaces: the note under a reply whose claims the record does not
 //! back up, and the page listing what each turn ran, changed and spent.
 
-use crate::theme_tokens::{SPACE_MD, SPACE_LG};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD};
 use lumen_core::pricing::format_usd;
 use lumen_core::visible::reveal;
 
@@ -12,12 +12,13 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{ToolPill, pill_toolbar};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_tokens, text_width_px};
-use crate::view::theme::{FS_SMALL, FS_CAPTION, ICON_MD, RADIUS_MD, fg_text, green, muted, red, yellow};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL,
+    RADIUS_MD, fg_text, green, muted, red, yellow,
+};
 use crate::view::widgets::press::Pressable;
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Height of one claim note under a reply.
 pub(in crate::view) const CLAIM_H: f32 = CONTROL;
@@ -546,7 +547,7 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
                 _ => clock(record.ts),
             });
         let header = fit_text(&header, FS_CAPTION, inner, false);
-        let height = CARD_PAD * 2.0 + 18.0 + lines.len() as f32 * ROW_H;
+        let height = CARD_PAD * 2.0 + LINE_H_SMALL + lines.len() as f32 * ROW_H;
         let mut card = col()
             .key(format!("evidence.turn.{turn_index}"))
             .size(Size::Fixed(width), Size::Fixed(height))
@@ -554,7 +555,12 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
             .border(t().border, 1.0)
             .radius(RADIUS_MD)
             .padding(Edges::all(CARD_PAD))
-            .child(fixed_label_medium(&header, FS_CAPTION, muted(), LINE_H_SMALL));
+            .child(fixed_label_medium(
+                &header,
+                FS_CAPTION,
+                muted(),
+                LINE_H_SMALL,
+            ));
         for line in &lines {
             card = card.child(line_row(line, inner));
         }

@@ -254,6 +254,17 @@ pub(super) fn mono_width_family(text: &str, size: f32, family: Option<&str>) -> 
     }
 }
 
+/// [`wrap_to_width`] for help and dialog text: no line is longer than reading allows, however wide
+/// the page is.
+pub(super) fn wrap_help(text: &str, size: f32, width: f32) -> Vec<String> {
+    wrap_to_width(
+        text,
+        size,
+        width.min(crate::view::theme::help_measure(size)),
+        false,
+    )
+}
+
 pub(super) fn wrap_to_width(text: &str, size: f32, width: f32, bold: bool) -> Vec<String> {
     let limit = width.max(size * 2.0);
     let mut lines = Vec::new();

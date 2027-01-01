@@ -1,6 +1,7 @@
 //! Per-language tables: labels, comment and quote rules, keywords and identifier colors.
 
 use super::*;
+use crate::view::theme::{code_constant, code_text, code_type, code_variable};
 
 /// Code-fence language label: picker labels, then aliases, then the raw fence tag.
 pub(in crate::view) fn code_fence_language_label(tag: &str) -> String {

@@ -3,20 +3,19 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{State, Toast, ToastKind};
 use crate::theme_tokens::{Elevation, fg_u8};
-use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_SM, SPACE_LG};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ALPHA_PRESSED, ALPHA_STRONG, green, muted, red, yellow};
-use crate::view::theme::{FS_BODY, RADIUS_MD, edges, fg_text, over};
-use crate::view::theme::{ICON_LG, ICON_SM};
+use crate::view::theme::{
+    ALPHA_PRESSED, ALPHA_STRONG, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_DISPLAY, FS_EMPHASIS,
+    ICON_LG, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_XS, edges, fg_text, green, muted,
+    over, red, yellow,
+};
 use crate::view::widgets::is_hovered;
 use lumen_framework::FontWeight;
 use lumen_framework::{AccessInfo, Live};
 use lumen_i18n::Arg;
-use crate::view::theme::{FS_DISPLAY, FS_EMPHASIS};
-use crate::view::theme::{CONTROL_INNER, CONTROL_LARGE, LINE_H_SMALL};
-use crate::view::theme::LINE_H_BODY;
 
 /// `min(26rem, calc(100vw - 2rem))`.
 const TOAST_W: f32 = 416.0;
@@ -29,8 +28,8 @@ const PAD_LEFT: f32 = SPACE_LG;
 const PAD_RIGHT: f32 = SPACE_XL;
 const ROW_GAP: f32 = SPACE_LG;
 const TITLE_H: f32 = LINE_H_BODY;
-const DESC_H: f32 = 19.0;
-const CONTENT_GAP: f32 = SPACE_SM;
+const DESC_H: f32 = LINE_H_BODY;
+const CONTENT_GAP: f32 = SPACE_XS;
 const ACTIONS_GAP: f32 = SPACE_LG;
 const ACTION_H: f32 = CONTROL_LARGE;
 const ACTION_RADIUS: f32 = RADIUS_MD;
@@ -267,19 +266,21 @@ fn toast_card(
         }
         text_col = text_col.child(body_col);
     }
-    let icon_box = row().size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL)).child(
-        if toast.kind == ToastKind::Test {
-            // The icon turns while the test is under way.
-            crate::view::widgets::loading_spinner(ICON_LG, fg_text())
-        } else {
-            El::icon(
-                icons::svg(icon_for(toast.kind)),
-                ICON_LG,
-                icon_ink(toast.kind),
-            )
-        }
-        .absolute(0.0, 2.0),
-    );
+    let icon_box = row()
+        .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
+        .child(
+            if toast.kind == ToastKind::Test {
+                // The icon turns while the test is under way.
+                crate::view::widgets::loading_spinner(ICON_LG, fg_text())
+            } else {
+                El::icon(
+                    icons::svg(icon_for(toast.kind)),
+                    ICON_LG,
+                    icon_ink(toast.kind),
+                )
+            }
+            .absolute(0.0, 2.0),
+        );
     let header = row()
         .size(Size::Fixed(inner_w), Size::Fixed(content_h))
         .align(Align::Start)

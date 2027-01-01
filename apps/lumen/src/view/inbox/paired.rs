@@ -4,19 +4,18 @@ use crate::icons::{self, AppIcon};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, short_time_ago};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, edges, fg_text, muted};
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL,
+    SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, edges, fg_text, muted,
+};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
 /// Paired clients section at the end of the Activity page: phones/devices paired through the
 /// companion server, newest seen first, or a short hint when none are paired.
 pub(super) fn paired_clients_section(state: &State, content_w: f32, now: u64) -> (El, f32) {
     let devices = state.settings_ui().mobile().devices();
-    let header_h = 30.0;
+    let header_h = CONTROL;
     let mut rows: Vec<El> = Vec::new();
     let mut height = header_h;
     let title = tr("inbox.paired.title");
@@ -28,7 +27,12 @@ pub(super) fn paired_clients_section(state: &State, content_w: f32, now: u64) ->
             .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
             .align(Align::Center)
             .gap(SPACE_SM)
-            .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), LINE_H_SMALL))
+            .child(fixed_label_semibold(
+                &title,
+                FS_SMALL,
+                fg_text(),
+                LINE_H_SMALL,
+            ))
             .child(fixed_label(&count_text, FS_CAPTION, muted(), LINE_H_SMALL)),
     );
     if devices.is_empty() {

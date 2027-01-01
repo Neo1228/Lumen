@@ -1,6 +1,10 @@
 //! Scans message text into a `Shape`, mirroring the markdown block builders.
 
 use super::*;
+use crate::view::theme::{
+    CONTROL, FS_BODY as BODY, FS_SMALL as LABEL, FS_SMALL as SMALL, SPACE_3XL, SPACE_LG, SPACE_MD,
+    SPACE_XS,
+};
 
 #[derive(Default)]
 pub(super) struct Builder {
@@ -24,16 +28,16 @@ impl Builder {
     }
 
     pub(super) fn user(&mut self, text: &str, images: usize) {
-        // Bubble: 22 px of padding, 16 px under it (the hover row adds its own); an attachment
+        // Bubble: its padding, 16 px under it (the hover row adds its own); an attachment
         // chip row adds its own height above.
-        self.fixed += 22.0 + 16.0;
+        self.fixed += 2.0 * SPACE_LG + 16.0;
         if images > 0 {
             self.fixed += crate::view::chat::messages::ATTACH_ROW_H;
         }
         let body = crate::view::chat::messages::message_body(text);
         if crate::view::chat::messages::reply_quote(text).is_some() {
-            // Reply chip line and its 6 px bottom margin.
-            self.fixed += 22.0;
+            // Reply chip line and its bottom margin.
+            self.fixed += crate::view::chat::messages::QUOTE_H;
         }
         let mut any = false;
         for line in body.lines() {
@@ -77,7 +81,7 @@ impl Builder {
         if shown && (has_label || !msg.thought.is_empty()) {
             self.fixed += META_TOGGLE_H;
             if expanded && !msg.thought.trim().is_empty() {
-                self.fixed += 4.0 + 6.0;
+                self.fixed += SPACE_XS + SPACE_MD;
                 for line in msg.thought.trim().lines() {
                     if line.trim().is_empty() {
                         self.fixed += LINE_H;
@@ -99,11 +103,11 @@ impl Builder {
         }
         self.fixed += crate::view::chat::messages::DECISION_H * msg.decisions.len() as f32;
         if msg.text.trim().is_empty() && streaming {
-            self.fixed += 30.0;
+            self.fixed += CONTROL;
         } else {
             self.markdown(&msg.text);
         }
-        self.fixed += 22.0;
+        self.fixed += SPACE_3XL;
     }
 
     /// The 12px top margin a block adds after the previous block's trailing margin.

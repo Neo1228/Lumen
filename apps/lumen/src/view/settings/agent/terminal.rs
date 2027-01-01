@@ -1,12 +1,13 @@
 //! The terminal pane.
 
 use super::*;
-use crate::view::theme::{Elevation, SPACE_MD, SPACE_LG};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, ALPHA_SOFT, ALPHA_TINT, CONTROL_INNER, Elevation, FS_CAPTION, FS_SMALL,
+    LINE_H_SMALL, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_XS, fg_text, wash,
+};
 
 mod look;
 use look::{look_rows, scrollback_rows};
-use crate::view::theme::{FS_CAPTION, FS_SMALL, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_INNER, SPACE_XS};
 
 pub(super) fn speed_label(x100: u16) -> String {
     if x100.is_multiple_of(100) {

@@ -17,11 +17,10 @@ use crate::view::chat::metrics::{
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_SMALL, RADIUS_MD, code_bg, code_border, dim, edges};
+use crate::view::theme::{FS_SMALL, LINE_H_SMALL, RADIUS_MD, code_bg, code_border, dim, edges};
 use crate::view::widgets::{
     TextButtonTone, blank, fixed_label, spacer, text_button, text_button_metrics,
 };
-use crate::view::theme::{LINE_H_SMALL};
 
 /// Tallest a diagram is drawn.
 const MAX_H: f32 = 440.0;

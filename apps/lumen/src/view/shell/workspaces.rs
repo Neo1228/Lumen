@@ -19,9 +19,7 @@ use crate::view::shell::nav_icons;
 use crate::view::shell::rail::clear_search_button;
 use crate::view::shell::sidebar::{SIDEBAR_INSET, section_action, section_head};
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{ALPHA_HOVER, FS_CAPTION, FS_BODY, FS_SMALL, RADIUS_MD, RADIUS_SM, edges, fg_text, muted, red, sidebar_surface, wash, yellow};
-use crate::view::theme::{ALPHA_TINT, RADIUS_XS};
+use crate::view::theme::{CONTROL, CONTROL_INNER, LINE_H_SMALL, SPACE_SM, edges};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{fixed_label, is_hovered, sized_label, spacer, workspace_reveal_glow};
 use lumen_framework::FontWeight;
@@ -35,9 +33,6 @@ pub(super) use card::{elapsed_label, mark_dot, mark_state_label, overlap_text};
 use filter::filter_row;
 pub(in crate::view) use headers::workspaces_scanning;
 use headers::{empty_row, group_header, note_row, section_header};
-use crate::view::theme::{SPACE_SM};
-use crate::view::theme::{CONTROL, CONTROL_INNER};
-use crate::view::theme::LINE_H_SMALL;
 
 /// Height of the title row of a card and the hit height of a group header.
 const TITLE_ROW_H: f32 = CONTROL_INNER;

@@ -3,8 +3,10 @@
 use super::*;
 use crate::theme_tokens::{HAIRLINE, SPACE_LG};
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_LG,
+    RADIUS_MD, bubble_fill, inline_code, over,
+};
 
 /// Text of a message without its reply quote header.
 pub(in crate::view) fn message_body(text: &str) -> &str {
@@ -24,14 +26,19 @@ pub(super) fn reply_label(head: &str) -> String {
     }
 }
 
+/// Side padding of the bubble: the text keeps clear of the painted border.
+const PAD_X: f32 = SPACE_LG + HAIRLINE;
+/// The reply chip line and the gap under it.
+pub(in crate::view) const QUOTE_H: f32 = LINE_H_SMALL + SPACE_XS;
+
 /// Longest body height a collapsed long prompt shows, and the height its fold button row adds (4px
 /// and a 24px button).
 pub(in crate::view) const USER_FOLD_MAX_H: f32 = 176.0;
 
 pub(in crate::view) const USER_FOLD_BTN_H: f32 = CONTROL;
 
-// The prompt bubble: at most 80% of the lane, 14px corners, 14px by 10px padding; the 1px border
-// adds to the padding because Lumen borders paint only.
+// The prompt bubble: at most 80% of the lane; the border adds to the side padding because Lumen
+// borders paint only.
 pub(in crate::view) fn user_item(
     state: &State,
     msg: &Msg,
@@ -46,11 +53,11 @@ pub(in crate::view) fn user_item(
     let max_bubble = (chat_w * 0.80)
         .clamp(140.0, (chat_w - 4.0).max(140.0))
         .floor();
-    let text_w = max_bubble - 30.0;
+    let text_w = max_bubble - 2.0 * PAD_X;
     let bubble_text = bubble_text(body, text_w);
     let (lines, longest) = (&bubble_text.lines, bubble_text.longest);
     // At most 80% of the lane with no minimum: the bubble hugs its text.
-    let mut bubble_w = (longest + 30.0).ceil().min(max_bubble);
+    let mut bubble_w = (longest + 2.0 * PAD_X).ceil().min(max_bubble);
     if let Some((head, excerpt, _)) = quote {
         let label = reply_label(head);
         let natural = 12.0
@@ -62,10 +69,10 @@ pub(in crate::view) fn user_item(
             + 4.0
             + text_width_px(excerpt, FS_SMALL, false).ceil()
             + 1.0;
-        bubble_w = bubble_w.max((natural + 30.0).ceil().min(max_bubble));
+        bubble_w = bubble_w.max((natural + 2.0 * PAD_X).ceil().min(max_bubble));
     }
     let line_h = 20.0_f32;
-    let quote_h = if quote.is_some() { 22.0 } else { 0.0 };
+    let quote_h = if quote.is_some() { QUOTE_H } else { 0.0 };
     let body_h = lines.lines.len() as f32 * line_h;
     let foldable = body_h > USER_FOLD_MAX_H;
     // A prompt holding the active find match shows all of itself.
@@ -73,7 +80,7 @@ pub(in crate::view) fn user_item(
     let folded = foldable && !expanded;
     let shown_body_h = if folded { USER_FOLD_MAX_H } else { body_h };
     let fold_h = if foldable { USER_FOLD_BTN_H } else { 0.0 };
-    let bubble_h = quote_h + shown_body_h + fold_h + 22.0;
+    let bubble_h = quote_h + shown_body_h + fold_h + 2.0 * SPACE_LG;
     // Attached images sit in a chip row above the bubble.
     let attach_h = if msg.images.is_empty() {
         0.0
@@ -88,7 +95,7 @@ pub(in crate::view) fn user_item(
     }
     // The rows of a long prompt that are in view (a folded one shows its first ones only).
     let line_count = lines.lines.len();
-    let body_top = attach_h + 11.0 + quote_h;
+    let body_top = attach_h + SPACE_LG + quote_h;
     let mut shown = span.rows(body_top, line_h, line_count);
     if folded && line_count > WHOLE_ROWS {
         shown.end = shown.end.min((shown_body_h / line_h).ceil() as usize + 1);
@@ -99,10 +106,10 @@ pub(in crate::view) fn user_item(
         .fill(bubble_fill())
         .border(over(t().border, bubble_fill()), 1.0)
         .radius(RADIUS_LG)
-        .padding(Edges::xy(SPACE_LG + HAIRLINE, SPACE_LG))
+        .padding(Edges::xy(PAD_X, SPACE_LG))
         .gap(0.0);
-    // The bubble hugs the right edge; its text starts after the 1px border and the 14px padding.
-    let left = chat_w - bubble_w + 15.0;
+    // The bubble hugs the right edge; its text starts after the padding.
+    let left = chat_w - bubble_w + PAD_X;
     for n in shown.clone() {
         lines.record(
             n,
@@ -113,7 +120,7 @@ pub(in crate::view) fn user_item(
         );
     }
     if let Some((head, excerpt, _)) = quote {
-        let inner_w = (bubble_w - 30.0).max(20.0);
+        let inner_w = (bubble_w - 2.0 * PAD_X).max(20.0);
         let full_label = reply_label(head);
         let label = fit_text(&full_label, FS_SMALL, (inner_w * 0.55).max(24.0), false);
         let label_w = (text_width_px(&label, FS_SMALL, false) + 1.0).ceil();
@@ -132,18 +139,19 @@ pub(in crate::view) fn user_item(
                             .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
                     )
                     .child(
-                        El::text("·", FS_SMALL, muted()).size(Size::Fixed(4.0), Size::Fixed(LINE_H_SMALL)),
+                        El::text("·", FS_SMALL, muted())
+                            .size(Size::Fixed(4.0), Size::Fixed(LINE_H_SMALL)),
                     )
                     .child(
                         El::text(excerpt_shown, FS_SMALL, muted())
                             .size(Size::Fixed(excerpt_w), Size::Fixed(LINE_H_SMALL)),
                     ),
             )
-            .child(blank(6.0));
+            .child(blank(SPACE_XS));
     }
     let mut body_col = col()
         .size(
-            Size::Fixed((bubble_w - 30.0).max(20.0)),
+            Size::Fixed((bubble_w - 2.0 * PAD_X).max(20.0)),
             Size::Fixed(shown_body_h),
         )
         .gap(0.0);
@@ -162,7 +170,7 @@ pub(in crate::view) fn user_item(
                     line,
                     FS_BODY,
                     t().text,
-                    (bubble_w - 30.0).max(20.0),
+                    (bubble_w - 2.0 * PAD_X).max(20.0),
                 )),
         );
     }
@@ -186,7 +194,10 @@ pub(in crate::view) fn user_item(
         let toggle = button_key.clone();
         bubble = bubble.child(blank(4.0)).child(
             row()
-                .size(Size::Fixed((bubble_w - 30.0).max(20.0)), Size::Fixed(CONTROL_COMPACT))
+                .size(
+                    Size::Fixed((bubble_w - 2.0 * PAD_X).max(20.0)),
+                    Size::Fixed(CONTROL_COMPACT),
+                )
                 .justify(Justify::End)
                 .child(
                     crate::view::widgets::press::Pressable::new(button_key, label.clone())
@@ -310,7 +321,8 @@ pub(super) fn attachment_row(msg: &Msg, chat_w: f32) -> El {
             .on_press(move |s: &mut State| s.open_stored_image(set.clone(), index))
             .child(El::icon(icons::svg(AppIcon::FileText), ICON_SM, muted()))
             .child(
-                El::text(shown, FS_SMALL, fg_text()).size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
+                El::text(shown, FS_SMALL, fg_text())
+                    .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
             ),
         );
     }

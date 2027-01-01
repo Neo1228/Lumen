@@ -1,8 +1,11 @@
 //! PDF viewer: one drawn page with page navigation, zoom and fit modes, an optional strip of
 //! page thumbnails and an information bar. A document that cannot be opened shows why, with a
 //! button for the default application.
-use crate::view::theme::ALPHA_ROW_HOVER;
-use crate::view::theme::{ALPHA_EDGE, ALPHA_FAINT, ALPHA_GHOST, SPACE_MD, SPACE_LG, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_EDGE, ALPHA_FAINT, ALPHA_GHOST, ALPHA_ROW_HOVER, CONTROL_COMPACT, FS_CAPTION, FS_SMALL,
+    LINE_H_SMALL, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_XS, accent, divider, fg_text, muted,
+    sidebar_surface,
+};
 
 use super::viewer::{
     FAILURE_H, IMAGE_BAR_H, IMAGE_TOOL_H, document_error_text, document_image, failure_line,
@@ -14,11 +17,9 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_bytes};
-use crate::view::theme::{FS_SMALL, FS_CAPTION, RADIUS_XS, accent, divider, fg_text, muted, sidebar_surface};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{hairline, small_button, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
 
 /// Width of the thumbnail strip (tile 76px + 8px padding on both sides).
 const THUMB_STRIP_W: f32 = 92.0;
@@ -199,16 +200,24 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
             .gap(SPACE_MD)
             .align(Align::Center)
             .child(
-                El::text(fit_text(&title, FS_CAPTION, name_w, false), FS_CAPTION, fg_text())
-                    .key("viewer.pdf.name")
-                    .medium()
-                    .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
+                El::text(
+                    fit_text(&title, FS_CAPTION, name_w, false),
+                    FS_CAPTION,
+                    fg_text(),
+                )
+                .key("viewer.pdf.name")
+                .medium()
+                .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
             )
             .child(spacer())
             .child(
-                El::text(fit_text(&meta, FS_CAPTION, meta_w, false), FS_CAPTION, muted())
-                    .key("viewer.pdf.details")
-                    .size(Size::Fixed(meta_w), Size::Fixed(LINE_H_SMALL)),
+                El::text(
+                    fit_text(&meta, FS_CAPTION, meta_w, false),
+                    FS_CAPTION,
+                    muted(),
+                )
+                .key("viewer.pdf.details")
+                .size(Size::Fixed(meta_w), Size::Fixed(LINE_H_SMALL)),
             ),
     )
 }
@@ -412,8 +421,9 @@ fn pdf_fallback_card(
         .key("viewer.pdf.hint")
         .size(Size::Grow(1.0), Size::Fixed(hint_h));
     for line in hint_lines {
-        hint = hint
-            .child(El::text(line, FS_SMALL, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)));
+        hint = hint.child(
+            El::text(line, FS_SMALL, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+        );
     }
     let card = col()
         .key("viewer.pdf.card")
@@ -421,7 +431,9 @@ fn pdf_fallback_card(
         .label(tr("inspector.pdf.viewer"))
         .size(
             Size::Fixed(card_w),
-            Size::Fixed(24.0 + 20.0 + 18.0 + 24.0 + hint_h + 24.0 + 18.0),
+            Size::Fixed(
+                2.0 * SPACE_LG + 2.0 * LINE_H_SMALL + hint_h + CONTROL_COMPACT + 3.0 * SPACE_XS,
+            ),
         )
         .fill(sidebar_surface())
         .border(divider(), 1.0)

@@ -8,30 +8,41 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{ToolPill, bar, pill_toolbar};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_tokens, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, SPACE_MD, SPACE_SM, SPACE_XS, accent, cyan, dim, divider, fg_text, green, muted, red};
-use crate::view::theme::{RADIUS_MD, RADIUS_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE,
+    LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, RADIUS_XS, ROW_DETAIL_H, SPACE_LG,
+    SPACE_MD, SPACE_SM, SPACE_XS, TEXT_PAIR_H, accent, cyan, dim, divider, fg_text, green, muted,
+    red,
+};
 use crate::view::widgets::text_line as line;
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
 use external::external_usage_card;
 use lumen_core::pricing::format_usd;
 use lumen_i18n::Arg;
-use crate::view::theme::{FS_TITLE, LINE_H_BODY, LINE_H_SMALL, SPACE_LG};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, ROW_DETAIL_H};
-use crate::view::theme::LINE_H_TITLE;
 
 const BLOCK_GAP: f32 = SPACE_LG;
 const CARD_PAD: f32 = SPACE_LG;
 const CARD_PAD_Y: f32 = SPACE_MD;
-const CARD_GAP: f32 = SPACE_SM;
+const CARD_GAP: f32 = SPACE_MD;
 /// Title, values, bars, date range and note: five rows and the four gaps between them.
-const CHART_CARD_H: f32 =
-    CARD_PAD_Y * 2.0 + CARD_TITLE_H + 18.0 + CHART_H + CHART_LABEL_H + 16.0 + CARD_GAP * 4.0;
-const TOKEN_CARD_H: f32 =
-    CARD_PAD_Y * 2.0 + CARD_TITLE_H + 18.0 + CHART_H + CHART_LABEL_H + 24.0 + CARD_GAP * 6.0;
-const CARD_TITLE_H: f32 = 22.0;
+const CHART_CARD_H: f32 = CARD_PAD_Y * 2.0
+    + CARD_TITLE_H
+    + LINE_H_SMALL
+    + CHART_H
+    + CHART_LABEL_H
+    + 16.0
+    + CARD_GAP * 4.0;
+const TOKEN_CARD_H: f32 = CARD_PAD_Y * 2.0
+    + CARD_TITLE_H
+    + LINE_H_SMALL
+    + CHART_H
+    + CHART_LABEL_H
+    + 24.0
+    + CARD_GAP * 4.0;
+const CARD_TITLE_H: f32 = LINE_H_BODY;
 const CHART_H: f32 = 116.0;
-const CHART_LABEL_H: f32 = 18.0;
-const SUMMARY_H: f32 = 84.0;
+const CHART_LABEL_H: f32 = LINE_H_SMALL;
+const SUMMARY_H: f32 = 2.0 * SPACE_LG + LINE_H_SMALL + SPACE_XS + LINE_H_TITLE;
 const TOOLBAR_H: f32 = CONTROL_LARGE;
 const MODEL_ROW_H: f32 = ROW_DETAIL_H;
 const SESSION_ROW_H: f32 = ROW_DETAIL_H;
@@ -164,7 +175,7 @@ fn summary_row(width: f32, snapshot: &StatsSnapshot) -> El {
                 .fill(t().surface_raised)
                 .border(t().border, 1.0)
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(pad_x, SPACE_MD))
+                .padding(Edges::xy(pad_x, SPACE_LG))
                 .gap(SPACE_XS)
                 .child(fixed_label(
                     &fit_text(&label, FS_CAPTION, card_w - pad_x * 2.0, false),
@@ -190,7 +201,7 @@ fn empty_card(width: f32, height: f32) -> El {
         height,
         vec![
             fixed_label_semibold(&tr("stats.empty_title"), FS_BODY, fg_text(), LINE_H_BODY),
-            line(tr("stats.empty_detail"), FS_SMALL, muted(), 18.0),
+            line(tr("stats.empty_detail"), FS_SMALL, muted(), LINE_H_SMALL),
         ],
     )
 }
@@ -328,7 +339,12 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                         .fill(color)
                         .radius(RADIUS_XS),
                 )
-                .child(fixed_label_medium(&label, FS_SMALL, fg_text(), LINE_H_SMALL)),
+                .child(fixed_label_medium(
+                    &label,
+                    FS_SMALL,
+                    fg_text(),
+                    LINE_H_SMALL,
+                )),
         );
     }
     card(
@@ -628,9 +644,9 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 .padding(Edges::xy(0.0, 0.0))
                 .child(
                     col()
-                        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
+                        .size(Size::Grow(1.0), Size::Fixed(TEXT_PAIR_H))
                         .justify(Justify::Center)
-                        .gap(SPACE_XS)
+                        .gap(0.0)
                         .child(fixed_label_medium(
                             &fit_text(&title, FS_BODY, title_w, false),
                             FS_BODY,

@@ -10,18 +10,19 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::field_key;
 use crate::view::settings::i18n::tr;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT, Elevation, SPACE_XL, SPACE_2XS, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{ALPHA_HOVER, ALPHA_HOVER_STRONG, ICON_LG, ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, divider, edges, fg_text, muted, sidebar_surface, wash};
+use crate::view::theme::{
+    ALPHA_FAINT, ALPHA_HOVER, ALPHA_HOVER_STRONG, ALPHA_PRESSED, ALPHA_TINT, CONTROL,
+    CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, Elevation, FS_BODY, FS_EMPHASIS, FS_SMALL,
+    ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS,
+    SPACE_2XS, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, divider, edges, fg_text, muted,
+    sidebar_surface, wash,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::icon_button;
 use crate::view::widgets::{
     ScrollThumb, blank, fixed_label, fixed_label_medium, is_hovered, scroll_thumb, thumb_len,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
-use crate::view::theme::CONTROL;
 
 /// Width of the settings sidebar.
 pub(in crate::view) const SIDEBAR_W: f32 = 255.0;
@@ -178,7 +179,12 @@ fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
             row()
                 .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .padding(Edges::xy(SPACE_LG, 0.0))
-                .child(fixed_label_medium(&label, FS_SMALL, side_fg(65.0), LINE_H_SMALL)),
+                .child(fixed_label_medium(
+                    &label,
+                    FS_SMALL,
+                    side_fg(65.0),
+                    LINE_H_SMALL,
+                )),
         );
         out.push(row().size(Size::Fixed(width), Size::Fixed(4.0)));
         height += 20.0;
@@ -303,12 +309,8 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
     // when the page differs from the title, a 12px line naming the page.
     let title_lines = wrap_to_width(&title, RESULT_TITLE_FS, text_w, false);
     let snippet = (context != title).then(|| context.clone());
-    let text_h = title_lines.len() as f32 * LINE_H_BODY
-        + if snippet.is_some() {
-            LINE_H_SMALL
-        } else {
-            0.0
-        };
+    let text_h =
+        title_lines.len() as f32 * LINE_H_BODY + if snippet.is_some() { LINE_H_SMALL } else { 0.0 };
     let height = (text_h + 2.0 * SPACE_XS).max(CONTROL);
     let mut text_col = col()
         .size(Size::Grow(1.0), Size::Fixed(text_h))
@@ -590,7 +592,12 @@ pub(in crate::view) fn settings_sidebar(
                             if back_hover { fg_text() } else { side_fg(65.0) },
                         ))
                         .child(fixed_label_medium(
-                            &fit_text(&tr("settings.back_to_app"), FS_EMPHASIS, inner_w - 40.0, true),
+                            &fit_text(
+                                &tr("settings.back_to_app"),
+                                FS_EMPHASIS,
+                                inner_w - 40.0,
+                                true,
+                            ),
                             FS_EMPHASIS,
                             if back_hover { fg_text() } else { side_fg(65.0) },
                             LINE_H_BODY,

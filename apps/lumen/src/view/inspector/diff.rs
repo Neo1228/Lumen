@@ -8,8 +8,7 @@
 mod conflict_view;
 pub(super) use conflict_view::inspector_conflict;
 
-use crate::view::theme::{ALPHA_ROW_HOVER, RADIUS_XS, SPACE_LG, SPACE_XS};
-use crate::view::theme::{ICON_SM};
+use crate::view::theme::{FS_CAPTION, FS_SMALL, SPACE_LG, SPACE_XS, divider_strong, edges, muted};
 use crate::view::widgets::controls::IconButtonSpec;
 use std::fmt::Write as _;
 
@@ -35,7 +34,6 @@ use crate::view::inspector::metrics::{
 };
 use crate::view::prelude::*;
 use crate::view::text::{file_lang, fit_text, mono_width, wrap_to_width};
-use crate::view::theme::{FS_CAPTION, FS_SMALL, RADIUS_MD, RADIUS_SM, dim, divider_strong, edges, fg_text, green, inspector_surface, muted, over};
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
 };

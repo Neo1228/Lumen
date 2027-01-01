@@ -1,18 +1,18 @@
 //! Audio and video viewer: a card with the container metadata and a play button that hands the
 //! file to the OS default player.
 
-use crate::view::theme::ALPHA_GHOST;
+use crate::view::theme::{
+    ALPHA_GHOST, CONTROL_COMPACT, FS_SMALL, LINE_H_SMALL, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_XS,
+    accent, divider, fg_text, muted, sidebar_surface,
+};
 use lumen_editor::media_info::{MediaInfo, MediaKind};
 
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_bytes};
-use crate::view::theme::{FS_SMALL, RADIUS_XS, SPACE_MD, SPACE_LG, accent, divider, fg_text, muted, sidebar_surface};
 use crate::view::widgets::small_button;
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, SPACE_XS};
 
 fn clock(ms: u64) -> String {
     let total = ms / 1000;
@@ -31,7 +31,9 @@ fn fact(label: String, value: String, width: f32, key: String) -> El {
         .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(El::text(label, FS_SMALL, muted()).size(Size::Fixed(84.0), Size::Fixed(LINE_H_SMALL)))
+        .child(
+            El::text(label, FS_SMALL, muted()).size(Size::Fixed(84.0), Size::Fixed(LINE_H_SMALL)),
+        )
         .child(
             El::text(
                 fit_text(&value, FS_SMALL, (width - 84.0 - 8.0).max(40.0), false),
@@ -175,10 +177,11 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
                 inner_w,
                 false,
             );
-            rows = 1.0 + lines.len() as f32 * 16.0 / 24.0;
+            rows = 1.0 + lines.len() as f32;
             for line in lines {
                 card = card.child(
-                    El::text(line, FS_SMALL, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+                    El::text(line, FS_SMALL, muted())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 );
             }
         }
@@ -189,7 +192,10 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
             }
         }
     }
-    let card_h = 26.0 + 24.0 + 18.0 + rows * 24.0 + 36.0 + 16.0;
+    let card_h = 2.0 * SPACE_LG
+        + 2.0 * (LINE_H_SMALL + SPACE_XS)
+        + rows * (LINE_H_SMALL + SPACE_XS)
+        + CONTROL_COMPACT;
     let playing = state.media_player_active() && !state.media_player_paused();
     let (play_label, play_aria) = if playing {
         (
@@ -200,7 +206,9 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
         (tr("inspector.media.play"), tr("inspector.media.play_label"))
     };
     let button_w = ((inner_w - 8.0) / 2.0).clamp(60.0, 96.0);
-    let mut controls = row().size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)).gap(SPACE_MD);
+    let mut controls = row()
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
+        .gap(SPACE_MD);
     controls = controls.child(
         small_button(state, &play_label, "viewer.media.play", button_w)
             .border(fg_u8(ALPHA_GHOST), 1.0)

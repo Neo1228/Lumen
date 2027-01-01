@@ -6,21 +6,22 @@ use crate::state::{
     BOT_CHAT_H, BOT_GAP, BOT_ROW_H, BOTS_HEAD_H, BOTS_RULE_H, BotChatRow, BotRow, SettingsField,
 };
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::view::i18n::tr;
 use crate::view::page::scrollable_page_thumb;
 use crate::view::prelude::*;
 use crate::view::shell::sidebar::{SIDEBAR_INSET, inset};
 use crate::view::text::{fit_text, fit_text_weight, short_time_ago, text_width_px};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{ALPHA_HOVER, ALPHA_STRONG, FS_CAPTION, FS_BODY, FS_SMALL, ICON_SM, RADIUS_XS, RADIUS_MD, RADIUS_SM, edges, fg_text, muted, sidebar_surface};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_STRONG, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM,
+    LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, SPACE_3XL, TEXT_PAIR_H, edges,
+    fg_text, muted, sidebar_surface,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::inline_empty;
 use crate::view::widgets::{
     disclosure_chevron, fixed_label, is_hovered, section_header, working_spinner,
 };
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_3XL};
-use crate::view::theme::{CONTROL_INNER, CONTROL_LARGE};
 
 /// Side of the avatar tile.
 const AVATAR: f32 = 32.0;
@@ -117,7 +118,10 @@ pub(in crate::view) fn bots_section(state: &State, width: f32, height: f32) -> V
             .key("sidebar.bots.empty")
             .role("group")
             .label(tr("settings_a.bot_sidebar.empty_title"))
-            .size(Size::Fixed(card_w), Size::Fixed(54.0 + buttons_h))
+            .size(
+                Size::Fixed(card_w),
+                Size::Fixed(2.0 * SPACE_LG + CONTROL_INNER + SPACE_MD + buttons_h),
+            )
             .padding(Edges::all(SPACE_LG))
             .gap(SPACE_MD)
             .radius(RADIUS_MD)
@@ -201,8 +205,12 @@ fn header(state: &State, title: &str, rows: &[BotRow], collapsed: bool) -> El {
         let working = rows.iter().filter(|b| b.working).count();
         if working > 0 {
             toggle = toggle.child(
-                El::text(format!("{working}"), FS_CAPTION, crate::view::theme::green())
-                    .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL)),
+                El::text(
+                    format!("{working}"),
+                    FS_CAPTION,
+                    crate::view::theme::green(),
+                )
+                .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL)),
             );
         }
     }
@@ -371,7 +379,7 @@ fn bot_row(state: &State, bot: &BotRow, inner: f32, now: u64) -> El {
             .child(avatar_tile(state, bot))
             .child(
                 col()
-                    .size(Size::Fixed(text_w), Size::Fixed(CONTROL_LARGE))
+                    .size(Size::Fixed(text_w), Size::Fixed(TEXT_PAIR_H))
                     .child(
                         row()
                             .size(Size::Fixed(text_w), Size::Fixed(CONTROL_INNER))
@@ -464,7 +472,10 @@ fn chat_row(state: &State, bot: &BotRow, chat: &BotChatRow, inner: f32, now: u64
             .radius(RADIUS_SM)
             .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
             .child(mark)
-            .child(El::text(shown, FS_SMALL, fg_text()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)))
+            .child(
+                El::text(shown, FS_SMALL, fg_text())
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+            )
             .child(trailing),
         move |s: &mut State| {
             if home {

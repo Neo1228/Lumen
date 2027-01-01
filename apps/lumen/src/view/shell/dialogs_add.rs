@@ -5,7 +5,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, FieldBox};
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_MD, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -15,16 +15,16 @@ use crate::view::shell::dialogs::{
 };
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_HALF, ALPHA_TINT, RADIUS_XS};
-use crate::view::theme::{ALPHA_HOVER, FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_SM, cyan, dim, edges, fg_body, fg_text, muted, over};
-use crate::view::theme::{ALPHA_ROW_HOVER, FS_TITLE, ICON_LG, ICON_MD, ICON_SM};
+use crate::view::theme::{
+    ALPHA_HALF, ALPHA_HOVER, ALPHA_ROW_HOVER, ALPHA_TINT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE,
+    FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, RADIUS_SM, RADIUS_XS, cyan, dim, edges, fg_body,
+    fg_text, muted, over,
+};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, hairline, is_hovered, keycap, popover_surface, spacer,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
-use crate::view::theme::FS_EMPHASIS;
 
 const ADD_W: f32 = 512.0;
 /// Card: a 20px title, 2px, a 20px description, 10px above and below, 1px borders.
@@ -141,14 +141,18 @@ pub(in crate::view) fn add_repo_dialog(
     };
     let count = blocks.len();
     let content: f32 = heights.iter().sum();
-    let panel_h = 2.0 * DIALOG_PAD + content + gap * count.saturating_sub(1) as f32 + 2.0;
+    let panel_h = 2.0 * DIALOG_PAD + content + gap * count.saturating_sub(1) as f32;
     let mut body = panel("addrepo.panel").gap(gap);
     for (block, _) in blocks {
         body = body.child(block);
     }
     body = body.child(close_button(state, panel_w));
     if view.step == AddRepoStep::Start && view.host_open {
-        let head = if view.projects == 0 { 46.0 } else { 24.0 };
+        let head = if view.projects == 0 {
+            LINE_H_TITLE + SPACE_XS + LINE_H_BODY
+        } else {
+            LINE_H_TITLE
+        };
         let host_top = DIALOG_PAD + 1.0 + head + (8.0 + DIALOG_GAP - START_GAP) + START_GAP;
         body = body.child(host_menu(state, view, host_top));
     }
@@ -161,14 +165,14 @@ pub(in crate::view) fn add_repo_dialog(
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     for (key, index, text_w) in fields {
         let block_top =
-            DIALOG_PAD + 1.0 + heights.iter().take(index).sum::<f32>() + DIALOG_GAP * index as f32;
+            DIALOG_PAD + heights.iter().take(index).sum::<f32>() + DIALOG_GAP * index as f32;
         state.report_field_box(
             key,
             FieldBox {
-                x: left + DIALOG_PAD + 14.0,
-                y: top - offset + block_top + LABEL_H + 6.0 + (FIELD_H - 18.0) / 2.0,
+                x: left + DIALOG_PAD + SPACE_LG,
+                y: top - offset + block_top + LABEL_H + SPACE_XS + (FIELD_H - LINE_H_BODY) / 2.0,
                 w: text_w,
-                h: 18.0,
+                h: LINE_H_BODY,
                 font: FS_BODY,
             },
         );
@@ -493,7 +497,12 @@ fn start_action(
         .size(Size::Grow(1.0), Size::Fixed(40.0 + extra))
         .gap(0.0)
         .justify(Justify::Center)
-        .child(fixed_label_medium(&title, FS_EMPHASIS, fg_text(), LINE_H_BODY));
+        .child(fixed_label_medium(
+            &title,
+            FS_EMPHASIS,
+            fg_text(),
+            LINE_H_BODY,
+        ));
     for line in lines {
         words = words.child(fixed_label(&line, FS_SMALL, muted(), line_h));
     }
@@ -581,7 +590,12 @@ fn host_row(state: &State, view: &AddRepoView) -> El {
                         .padding(edges(SPACE_LG, 0.0, 0.0, 0.0))
                         .gap(SPACE_XS)
                         .align(Align::Center)
-                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), LINE_H_SMALL))
+                        .child(fixed_label_medium(
+                            &label,
+                            FS_SMALL,
+                            fg_text(),
+                            LINE_H_SMALL,
+                        ))
                         .child(El::icon(
                             icons::svg(AppIcon::ChevronsUpDown),
                             ICON_MD,
@@ -624,7 +638,12 @@ fn host_menu(state: &State, view: &AddRepoView, host_top: f32) -> El {
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .gap(SPACE_MD)
                     .align(Align::Center)
-                    .child(fixed_label_medium(&shown, FS_SMALL, fg_text(), LINE_H_SMALL)),
+                    .child(fixed_label_medium(
+                        &shown,
+                        FS_SMALL,
+                        fg_text(),
+                        LINE_H_SMALL,
+                    )),
                 move |s: &mut State| s.add_repo_select_host(index),
             );
         if !address.is_empty() {
@@ -666,7 +685,11 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
         String::new()
     };
     // The title block, plus the gap to the host row.
-    let text_h = if view.projects == 0 { 46.0 } else { 24.0 };
+    let text_h = if view.projects == 0 {
+        LINE_H_TITLE + SPACE_XS + LINE_H_BODY
+    } else {
+        LINE_H_TITLE
+    };
     let head_h = text_h + (8.0 + DIALOG_GAP - START_GAP);
     blocks.push((
         col()

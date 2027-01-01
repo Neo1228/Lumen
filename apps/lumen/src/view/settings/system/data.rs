@@ -1,6 +1,7 @@
 //! The data folder and the rows that clear it.
 
 use super::*;
+use crate::view::theme::FS_SMALL;
 
 /// The data folder, its size and a copy button.
 pub(super) fn data_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {

@@ -1,7 +1,7 @@
 //! The voice dictation pane.
 
 use super::*;
-use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{FS_SMALL, LINE_H_SMALL};
 
 pub(super) fn dictation_engine_id(engine: DictationEngine) -> &'static str {
     match engine {

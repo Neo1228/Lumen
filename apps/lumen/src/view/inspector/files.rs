@@ -7,19 +7,16 @@ use crate::theme_tokens::{HAIRLINE, SPACE_MD};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::ICON_MD;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::RADIUS_XS;
-use crate::view::theme::SPACE_XL;
-use crate::view::theme::{FS_SMALL, RADIUS_MD, RADIUS_SM, SPACE_2XS, SPACE_SM, SPACE_XS, blue, edges, fg_text, green, muted, red, sidebar_surface, wash, yellow};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, SPACE_2XS, SPACE_SM, SPACE_XL, SPACE_XS, blue,
+    edges, fg_text, green, muted, red, sidebar_surface, wash, yellow,
+};
 use crate::view::widgets::surfaces::Banner;
 use crate::view::widgets::{
     ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, scroll_thumb, spacer,
     thumb_len,
 };
-use crate::view::theme::{FS_CAPTION, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
-use crate::view::theme::LINE_H_BODY;
 
 pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
     let controls_inset = if cfg!(not(target_os = "macos")) {
@@ -30,11 +27,14 @@ pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
     // What the strip leaves the tabs: both insets, a gap either side of the spacer and the
     // 24px close button.
     let tabs_w = width - 9.0 - 10.0 - controls_inset - 12.0 - 24.0;
-    // A 36px strip with a hairline below: 12px from the edge to the 28px active pill around a 14px
+    // A strip as high as the window header beside it, with a hairline below: 12px from the edge to the 28px active pill around a 14px
     // icon, close toggle at the far end.
     let pill = super::source_control::activity_tabs(state, state.inspector_tab(), tabs_w);
     row()
-        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(crate::theme_tokens::APP_HEADER_H - 1.0),
+        )
         .fill(sidebar_surface())
         .padding(edges(SPACE_MD, 0.0, SPACE_MD + controls_inset, 0.0))
         .gap(SPACE_SM)
@@ -286,8 +286,12 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
     let new_inline = inline
         .as_ref()
         .filter(|view| view.mode != InlineMode::Rename);
-    let inline_extra = if new_inline.is_some() { 26.0 } else { 0.0 };
-    let filter_h = if filter_open { 32.0 } else { 0.0 };
+    let inline_extra = if new_inline.is_some() {
+        CONTROL_COMPACT
+    } else {
+        0.0
+    };
+    let filter_h = if filter_open { CONTROL_LARGE } else { 0.0 };
     let view_h = (height - 16.0 - filter_h - inline_extra).max(40.0);
     let row_h = state.files_row_h();
     let visible = ((view_h / row_h).floor() as usize).max(1);
@@ -573,10 +577,12 @@ fn inspector_file_row_with(
             move |s: &mut State| s.file_row_pressed(&path, false),
         );
     if let Some(mark) = entry.git_mark {
-        row_el =
-            row_el
-                .child(spacer())
-                .child(fixed_label(mark.letter(), FS_CAPTION, git_color(mark), LINE_H_SMALL));
+        row_el = row_el.child(spacer()).child(fixed_label(
+            mark.letter(),
+            FS_CAPTION,
+            git_color(mark),
+            LINE_H_SMALL,
+        ));
     }
     if selected || active {
         // Selected explorer row: accent wash + inset border hairline (no ring in dark).

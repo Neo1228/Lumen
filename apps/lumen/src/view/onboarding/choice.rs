@@ -1,7 +1,7 @@
 //! The words under a choice of the last step.
 
 use super::*;
-use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{FS_SMALL, LINE_H_SMALL, SPACE_MD};
 
 /// The sentence of a choice, in as many lines as it needs, and their height beyond the first.
 pub(super) fn choice_words(text: &str, width: f32) -> (El, f32) {

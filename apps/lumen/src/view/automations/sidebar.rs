@@ -1,11 +1,10 @@
 //! The settings column of the editor dialog.
 
 use super::*;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{SPACE_XL, SPACE_MD, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
-use crate::view::theme::LINE_H_BODY;
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, SPACE_MD, SPACE_XL, SPACE_XS, dim, edges, muted,
+};
 
 pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
     let Some(draft) = state.automation_editor() else {
@@ -124,7 +123,7 @@ fn preset_rows(state: &State, chosen: AutomationPreset, inner: f32) -> Vec<El> {
             }
         }
     }
-    let preset_h = lines.len() as f32 * 30.0 - 4.0;
+    let preset_h = lines.len() as f32 * (CONTROL_COMPACT + SPACE_XS) - SPACE_XS;
     let mut preset_col = col()
         .size(Size::Fixed(inner), Size::Fixed(preset_h))
         .gap(SPACE_XS);
@@ -275,7 +274,12 @@ fn weekday_rows(state: &State, day: u8, inner: f32) -> Vec<El> {
                     .border(t().border_raised, 1.0)
                     .radius(RADIUS_MD)
                     .center()
-                    .child(fixed_label_medium(&label, FS_SMALL, fg_text(), LINE_H_SMALL)),
+                    .child(fixed_label_medium(
+                        &label,
+                        FS_SMALL,
+                        fg_text(),
+                        LINE_H_SMALL,
+                    )),
             )
             .child(
                 icon_button(

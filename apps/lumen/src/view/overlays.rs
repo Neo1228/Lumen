@@ -1,11 +1,12 @@
 //! Hover tooltips: the label for a control key and the overlay that shows it.
 
-use crate::theme_tokens::{SPACE_SM, SPACE_LG};
+use crate::theme_tokens::{SPACE_LG, SPACE_SM};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{FS_SMALL, FS_CAPTION, LINE_H_SMALL, RADIUS_MD, fg_text, muted, over};
+use crate::view::theme::{
+    FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_MD, fg_text, muted, over,
+};
 use crate::view::widgets::{fixed_label, overlay_root};
 use lumen_i18n::Arg;
 

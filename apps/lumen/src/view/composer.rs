@@ -9,18 +9,17 @@ use crate::theme_tokens::HAIRLINE;
 pub(super) use send::composer_offers_stop;
 
 use crate::state::DictationPhase;
-use crate::theme_tokens::{SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_SM};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::view::composer_chrome;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::{composer_border, composer_fill, edges, wash};
+use crate::view::theme::{CONTROL_LARGE, composer_border, composer_fill, edges, wash};
 use crate::view::widgets::{is_hovered, spacer};
 pub(in crate::view) use dictation::idle_label as dictate_label;
 use dictation::{dictation_indicator, mic_button};
 use field::{composer_access, composer_field, composer_image_chips};
 use footer::workspace_footer;
 use send::send_button;
-use crate::view::theme::CONTROL_LARGE;
 
 /// Height of the whole composer row for a lane `chat_w` wide in a pane `body_h` tall: the field
 /// grows with its text up to the field cap, then scrolls.

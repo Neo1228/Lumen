@@ -15,13 +15,15 @@ use crate::view::settings::rows::{
     settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, format_bytes, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, SPACE_2XL, SPACE_MD, dim, fg_body, green, yellow};
+use crate::view::theme::{
+    CONTROL_LARGE, FS_BODY, FS_SMALL, RADIUS_MD, ROW_DETAIL_H, SPACE_2XL, SPACE_MD, dim, fg_body,
+    green, yellow,
+};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use lumen_i18n::Arg;
 
 mod data;
 use data::{clear_rows, data_rows};
-use crate::view::theme::{CONTROL_LARGE, ROW_DETAIL_H};
 
 /// The quiet "Open ›" at the end of a permission row: nine rows share one look, so none of them
 /// competes with the row's own title, and its name says which permission it opens.

@@ -1,9 +1,10 @@
 //! The tracker status bar and the merge bar of the pull request page.
 
 use super::*;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, ROW_DETAIL_H};
-use crate::view::theme::FS_SMALL;
+use crate::view::theme::{
+    CONTROL, FS_BODY, FS_SMALL, HAIRLINE, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_XS,
+    ROW_DETAIL_H, SPACE_MD, green, muted, readable_ink, red, yellow,
+};
 
 /// The statuses a tracker issue can move to.
 pub(super) fn pr_move_bar(state: &State, main_w: f32, gutter: f32, key_prefix: &str) -> El {
@@ -22,7 +23,9 @@ pub(super) fn pr_move_bar(state: &State, main_w: f32, gutter: f32, key_prefix: &
         .gap(SPACE_MD);
     let lead = tr("git.forge.pr.move_to");
     let lead_w = text_width(&lead, FS_BODY, false).ceil() + 1.0;
-    bar = bar.child(El::text(lead, FS_BODY, muted()).size(Size::Fixed(lead_w), Size::Fixed(LINE_H_BODY)));
+    bar = bar.child(
+        El::text(lead, FS_BODY, muted()).size(Size::Fixed(lead_w), Size::Fixed(LINE_H_BODY)),
+    );
     let mut room = inner - lead_w - 8.0;
     for (index, target) in pr.moves.iter().enumerate() {
         let w = text_width(&target.name, FS_SMALL, true).ceil() + 1.0 + 16.0 + 2.0 + 8.0;

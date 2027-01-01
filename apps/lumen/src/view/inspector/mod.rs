@@ -43,11 +43,12 @@ use crate::view::inspector::viewer::inspector_viewer_body;
 use crate::view::inspector::viewer_header::inspector_viewer_header;
 use crate::view::panes::inspector_view;
 use crate::view::prelude::*;
-use crate::view::theme::{FS_CAPTION, SPACE_MD, SPACE_XS, edges, muted};
-use crate::view::theme::{divider_strong, inspector_surface, over};
+use crate::view::theme::{
+    CONTROL_LARGE, FS_CAPTION, LINE_H_SMALL, SPACE_MD, SPACE_XS, divider_strong, edges,
+    inspector_surface, muted, over,
+};
 use crate::view::widgets::fixed_label;
 use crate::view::widgets::hairline;
-use crate::view::theme::{LINE_H_SMALL};
 
 pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
     let Some(chat) = state.active_remote_chat() else {
@@ -90,7 +91,7 @@ fn inspector_tabs(state: &State, width: f32, height: f32) -> El {
             .child(crate::view::forge_checks::inspector_checks_body(
                 state,
                 width,
-                (height - 72.0).max(80.0),
+                (height - crate::theme_tokens::APP_HEADER_H - CONTROL_LARGE - 1.0).max(80.0),
             ));
     } else if state.viewer_in_inspector() {
         panel = panel
@@ -99,7 +100,7 @@ fn inspector_tabs(state: &State, width: f32, height: f32) -> El {
             .child(inspector_viewer_body(
                 state,
                 width,
-                (height - 75.0).max(80.0),
+                (height - viewer_header::VIEWER_HEADER_H - 1.0).max(80.0),
             ));
     } else {
         let mut tab = state.inspector_tab();

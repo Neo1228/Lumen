@@ -1,7 +1,11 @@
 //! The chat transcript: the scrolled column of messages (built lazily from the layout memo in [`layout`]), the jump-to-latest button and the per-message item builders.
 
 use crate::theme_tokens::SPACE_4XL;
-use crate::view::theme::ICON_SM;
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_ROW_HOVER, CONTROL, CONTROL_LARGE, FS_CAPTION, FS_EMPHASIS, FS_SMALL,
+    ICON_LG, ICON_SM, ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_PILL, RADIUS_SM, dim,
+    edges, fg_text, muted, over, prose_measure, wash,
+};
 pub(super) mod blocks;
 pub(super) mod code;
 pub(super) mod code_block;
@@ -38,9 +42,6 @@ use crate::view::chat::window::{Column, Items, Span, hash_str};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::wrap_to_width;
-use crate::view::theme::{ALPHA_HOVER, ICON_XL};
-use crate::view::theme::{ALPHA_ROW_HOVER, FS_SMALL, FS_CAPTION, RADIUS_SM, dim, edges, fg_text, muted, over};
-use crate::view::theme::{ICON_LG, RADIUS_LG, RADIUS_PILL, wash};
 use crate::view::widgets::{
     ScrollThumb, blank, fixed_label, fixed_label_medium, is_hovered, scroll_thumb, sized_label,
     spacer, thumb_len,
@@ -48,8 +49,6 @@ use crate::view::widgets::{
 use crate::view::worker::subagent_row;
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
-use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_LARGE};
 
 pub(super) fn transcript_row(
     state: &State,
@@ -630,7 +629,12 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                     ICON_SM,
                     dim(),
                 ))
-                .child(fixed_label_medium(&label, FS_SMALL, fg_text(), LINE_H_SMALL))
+                .child(fixed_label_medium(
+                    &label,
+                    FS_SMALL,
+                    fg_text(),
+                    LINE_H_SMALL,
+                ))
                 .child(fixed_label(&summary, FS_SMALL, muted(), LINE_H_SMALL));
             if active > 0 {
                 header = header.child(crate::view::widgets::worker_dock_dot_grid(
@@ -653,7 +657,11 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
 }
 
 pub(super) fn system_item(msg: &Msg, chat_w: f32) -> (f32, El) {
-    let lines = blocks::wrapped_plain(&msg.text, FS_SMALL, chat_w - 28.0);
+    let lines = blocks::wrapped_plain(
+        &msg.text,
+        FS_SMALL,
+        (chat_w - 28.0).min(prose_measure(FS_SMALL)),
+    );
     let h = lines.len() as f32 * 20.0 + 16.0;
     let mut col_el = col()
         .size(Size::Grow(1.0), Size::Fixed(h))

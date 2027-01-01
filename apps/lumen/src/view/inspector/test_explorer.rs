@@ -6,14 +6,15 @@ use crate::icons::{self, AppIcon};
 use crate::state::{State, TestRow, TestStatus};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::theme::{FS_CAPTION, ICON_SM, SPACE_2XS, SPACE_MD, edges, muted};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, ICON_SM, LINE_H_SMALL, SPACE_2XS, SPACE_MD, edges,
+    muted,
+};
 use crate::view::widgets::list_row::ListRow;
 use crate::view::widgets::{
     ScrollThumb, fixed_label, icon_button, inline_empty, scroll_thumb, small_button, spacer,
     thumb_len,
 };
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 const ROW_H: f32 = CONTROL_COMPACT;
 const TOOLBAR_H: f32 = CONTROL_LARGE;

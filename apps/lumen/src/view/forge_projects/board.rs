@@ -1,8 +1,10 @@
 //! The board grouped by status.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{CONTROL_COMPACT, LINE_H_SMALL, ROW_DETAIL_H};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS,
+    ROW_DETAIL_H, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
+};
 
 pub(super) fn board_view(
     state: &State,
@@ -122,9 +124,15 @@ fn board_lane(
             &value_key == col_key
         })
         .collect();
-    let card_h = 88.0;
+    // The padding, two lines and the Move button.
+    let card_h = 2.0 * SPACE_MD + 2.0 * (LINE_H_SMALL + SPACE_XS) + CONTROL_COMPACT;
     let cards = col_rows.len() as f32;
-    let col_h = 42.0 + cards * card_h + (cards.max(1.0) - 1.0) * 8.0 + 10.0;
+    let list_h = if col_rows.is_empty() {
+        ROW_DETAIL_H
+    } else {
+        cards * card_h + (cards - 1.0) * SPACE_MD
+    };
+    let col_h = 3.0 * SPACE_MD + CONTROL_COMPACT + list_h;
 
     let dot = option_color(color);
     let lane_key = k(&format!("projects.lane.{ci}"));

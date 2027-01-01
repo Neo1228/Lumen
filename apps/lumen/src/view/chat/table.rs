@@ -13,10 +13,9 @@ use crate::view::chat::select::{self, Aligner, LineMeta};
 use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, WHOLE_ROWS, memo};
 use crate::view::prelude::*;
 use crate::view::text::{distribute_table_widths, text_width};
-use crate::view::theme::{FS_SMALL, RADIUS_MD, fg_body, fg_text, over, wash};
+use crate::view::theme::{FS_SMALL, LINE_H_BODY, RADIUS_MD, fg_body, fg_text, over, wash};
 use crate::view::widgets::{blank, hairline};
 use std::rc::Rc;
-use crate::view::theme::{LINE_H_BODY};
 
 /// Padding on each side of a cell.
 pub(super) const CELL_PAD_X: f32 = SPACE_MD;

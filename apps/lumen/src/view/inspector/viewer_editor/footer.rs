@@ -1,9 +1,10 @@
 //! The editor footer: status segments and their picker bar.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{FS_SMALL, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT};
+use crate::view::theme::{
+    ALPHA_SOFT, ALPHA_TRACK, CONTROL, CONTROL_COMPACT, FS_SMALL, LINE_H_SMALL, RADIUS_XS, SPACE_MD,
+    SPACE_SM, SPACE_XS, edges, fg_text,
+};
 
 /// The line under the editor text.
 pub(in crate::view::inspector) fn editor_footer(state: &State, width: f32) -> Option<El> {
@@ -301,7 +302,8 @@ pub(in crate::view::inspector) fn editor_status_picker_bar(state: &State, width:
                     .radius(RADIUS_XS)
                     .center()
                     .child(
-                        El::text("×", FS_SMALL, muted()).size(Size::Fixed(10.0), Size::Fixed(LINE_H_SMALL)),
+                        El::text("×", FS_SMALL, muted())
+                            .size(Size::Fixed(10.0), Size::Fixed(LINE_H_SMALL)),
                     ),
                 |s: &mut State| s.close_editor_status_picker(),
             ),

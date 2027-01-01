@@ -1,9 +1,11 @@
 //! The terminal toolbar and its floating buttons.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{
+    ALPHA_FADED, ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD,
+    ICON_SM, LINE_H_SMALL, RADIUS_SM, RADIUS_XS, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges, muted,
+    red,
+};
 
 /// Title (standalone terminal only), tabs, split controls, floating toggle, quick commands,
 /// history, broadcast, find, copy, restart and the overflow menu. A terminal in its own centre
@@ -29,7 +31,10 @@ pub(super) fn terminal_toolbar(
     } else {
         tr("terminal.title")
     };
-    let label = title.map_or_else(|| fallback, |title| fit_text(title, FS_CAPTION, 360.0, false));
+    let label = title.map_or_else(
+        || fallback,
+        |title| fit_text(title, FS_CAPTION, 360.0, false),
+    );
     let tabs = state.terminal_tab_info();
     let compact = card_w < 520.0;
     // A pane this narrow cannot hold every icon: the floating toggle and split-right drop out

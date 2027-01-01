@@ -1,10 +1,10 @@
 //! The card with the usage of other agents' history.
 
-use crate::view::theme::CONTROL_COMPACT;
 use super::*;
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, SPACE_MD,
+};
 use lumen_core::pricing::format_usd;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::LINE_H_BODY;
 
 pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
     let inner_w = width - CARD_PAD * 2.0;

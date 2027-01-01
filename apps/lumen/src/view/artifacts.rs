@@ -3,7 +3,6 @@
 
 use super::history::short_workspace;
 use crate::state::{Artifact, ArtifactActionFilter, ArtifactPreview, State};
-use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args, tr_count};
@@ -12,8 +11,11 @@ use crate::view::prelude::*;
 use crate::view::text::{
     fit_mono_left, fit_text, format_bytes, humanize_tool, mono_width, text_width_px,
 };
-use crate::view::theme::ALPHA_HOVER;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, LINE_H_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, accent, cyan, dim, fg_text, green, muted, red};
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, TEXT_PAIR_H, accent, cyan,
+    dim, fg_text, green, muted, red,
+};
 use crate::view::widgets::chip::Chip;
 use crate::view::widgets::press::Pressable;
 use crate::view::widgets::search_frame;
@@ -22,11 +24,10 @@ use crate::view::widgets::{
     self, checkbox, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 const TOOLBAR_H: f32 = CONTROL_LARGE;
 const ITEM_H: f32 = 56.0;
+const TABLE_HEADER_H: f32 = CONTROL_COMPACT;
 const GAP: f32 = SPACE_MD;
 const PREVIEW_LINE_H: f32 = LINE_H_SMALL;
 const ITEM_LIMIT: usize = 60;
@@ -45,7 +46,7 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
     let checked = state.artifacts_checked_count();
     if checked > 0 {
         blocks.push(selection_bar(state, width, checked));
-        total += 32.0 + GAP;
+        total += CONTROL_LARGE + GAP;
     }
     if entries.is_empty() {
         let h = 120.0;
@@ -74,7 +75,7 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
             (width - list_w - 12.0).max(180.0).floor()
         };
         let shown = entries.len().min(ITEM_LIMIT);
-        let header_h = 26.0;
+        let header_h = TABLE_HEADER_H;
         let list_h = header_h + shown as f32 * (ITEM_H + 4.0);
         let (preview, preview_h) = preview_panel(state, preview_w);
         let column_h = if stacked {
@@ -273,7 +274,12 @@ fn selection_bar(state: &State, width: f32, count: usize) -> El {
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), LINE_H_SMALL))
+        .child(fixed_label_medium(
+            &label,
+            FS_SMALL,
+            fg_text(),
+            LINE_H_SMALL,
+        ))
         .child(spacer())
         .child(
             pill_button(
@@ -336,7 +342,12 @@ fn table_header(width: f32) -> El {
         )
         .child(
             fixed_label(
-                &fit_text(&tr("artifacts.column.session"), FS_CAPTION, session_w, false),
+                &fit_text(
+                    &tr("artifacts.column.session"),
+                    FS_CAPTION,
+                    session_w,
+                    false,
+                ),
                 FS_CAPTION,
                 muted(),
                 LINE_H_SMALL,
@@ -344,8 +355,13 @@ fn table_header(width: f32) -> El {
             .size(Size::Fixed(session_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
-            fixed_label(&tr("artifacts.column.action"), FS_CAPTION, muted(), LINE_H_SMALL)
-                .size(Size::Fixed(action_w), Size::Fixed(LINE_H_SMALL)),
+            fixed_label(
+                &tr("artifacts.column.action"),
+                FS_CAPTION,
+                muted(),
+                LINE_H_SMALL,
+            )
+            .size(Size::Fixed(action_w), Size::Fixed(LINE_H_SMALL)),
         )
 }
 
@@ -394,9 +410,9 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
     )
     .child(
         col()
-            .size(Size::Fixed(name_w), Size::Fixed(CONTROL_LARGE))
+            .size(Size::Fixed(name_w), Size::Fixed(TEXT_PAIR_H))
             .justify(Justify::Center)
-            .gap(SPACE_XS)
+            .gap(0.0)
             .child(fixed_label_medium(&path, FS_BODY, fg_text(), LINE_H_BODY))
             .child(fixed_label(
                 &fit_text(&humanize_tool(&artifact.tool), FS_CAPTION, name_w, false),
@@ -436,10 +452,10 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
 fn preview_panel(state: &State, width: f32) -> (El, f32) {
     let selected = state.artifacts().get(state.artifacts_selected()).cloned();
     let preview = state.artifacts_preview().cloned();
-    let header_h = 38.0;
-    let action_h = 34.0;
+    let header_h = TEXT_PAIR_H;
+    let action_h = CONTROL_LARGE;
     let mut rows: Vec<El> = Vec::new();
-    let mut total = 20.0_f32;
+    let mut total = 2.0 * SPACE_MD;
     let (title, subtitle) = match &selected {
         Some(artifact) => (
             artifact.path.clone(),
@@ -460,9 +476,9 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
             .gap(SPACE_MD)
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
+                    .size(Size::Grow(1.0), Size::Fixed(TEXT_PAIR_H))
                     .justify(Justify::Center)
-                    .gap(HAIRLINE)
+                    .gap(0.0)
                     .child(fixed_label_medium(
                         &fit_text(&title, FS_BODY, width - 20.0, false),
                         FS_BODY,
@@ -477,7 +493,7 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
                     )),
             ),
     );
-    total += header_h + 6.0;
+    total += header_h + SPACE_XS;
     let body_content = preview_body(preview.as_ref(), width - 20.0);
     // One row while the translated labels fit; else copying sits above sharing and revealing.
     let actions = [
@@ -529,7 +545,7 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
             "artifacts.preview.actions.more",
         ] {
             rows.push(action_row(key).children(pills.by_ref().take(2)));
-            total += action_h + 6.0;
+            total += action_h + SPACE_XS;
         }
     } else {
         let mut all: Vec<El> = pills.collect();
@@ -540,9 +556,9 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
                 .child(spacer())
                 .children(reveal),
         );
-        total += action_h + 6.0;
+        total += action_h + SPACE_XS;
     }
-    total += body_content.1 + 20.0;
+    total += body_content.1;
     rows.push(body_content.0);
     let panel = col()
         .key("artifacts.preview")
@@ -575,7 +591,7 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
     if let Some(error) = &preview.error {
         let mut body = col()
             .key("artifacts.preview.body")
-            .size(Size::Fixed(width), Size::Fixed(60.0))
+            .size(Size::Fixed(width), Size::Fixed(68.0))
             .gap(SPACE_XS)
             .padding(Edges::xy(SPACE_XS, SPACE_XS))
             .child(line(
@@ -654,7 +670,10 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
     };
     let mut col_out = col()
         .key("artifacts.preview.wrap")
-        .size(Size::Fixed(width), Size::Fixed(body_h + 18.0))
+        .size(
+            Size::Fixed(width),
+            Size::Fixed(body_h + SPACE_XS + LINE_H_SMALL),
+        )
         .gap(SPACE_XS)
         .child(body)
         .child(fixed_label(
@@ -670,7 +689,7 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
             dim(),
             LINE_H_SMALL,
         ));
-        return (col_out, body_h + 36.0);
+        return (col_out, body_h + 2.0 * (SPACE_XS + LINE_H_SMALL));
     }
-    (col_out, body_h + 18.0)
+    (col_out, body_h + SPACE_XS + LINE_H_SMALL)
 }

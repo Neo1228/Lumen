@@ -3,9 +3,10 @@
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_XS};
 use crate::theme_tokens::{SPACE_LG, SPACE_MD};
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL_COMPACT, FS_BODY, FS_CAPTION, ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_MD,
+    RADIUS_SM, RADIUS_XS, SPACE_SM, fg_text, muted, red, sidebar_surface, wash, yellow,
+};
 
 /// Tone of the attention state: the "Needs you" pill and its orange status dot.
 pub(super) fn attention_ink() -> Color {
@@ -284,7 +285,7 @@ pub(super) fn workspace_card(
         .children(cluster);
     let row2_h = if row_view.pr.is_some() { 24.0 } else { 16.0 };
     let body_h = if two_line {
-        TITLE_ROW_H + 6.0 + row2_h
+        TITLE_ROW_H + SPACE_XS + row2_h
     } else {
         TITLE_ROW_H
     };
@@ -297,7 +298,7 @@ pub(super) fn workspace_card(
     }
     let path = row_view.path.clone();
     let label = card_label(row_view);
-    let pad_y = if two_line { 7.0 } else { 9.0 };
+    let pad_y = if two_line { SPACE_MD } else { SPACE_SM };
     let main = crate::view::widgets::press::Pressable::new(open_key, label)
         .rest(if dragging {
             fg_u8(ALPHA_HOVER)

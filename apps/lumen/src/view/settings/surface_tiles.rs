@@ -10,34 +10,31 @@ use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::SettingsCols;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
-use crate::view::theme::ICON_XL;
-use crate::view::theme::{FS_BODY, ICON_MD, ICON_SM, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{RADIUS_LG, RADIUS_XS};
-use crate::view::theme::{accent, accent_ink, fg_text, muted, over, raised, wash};
+use crate::view::theme::{
+    FS_BODY, FS_EMPHASIS, FS_SMALL, ICON_LG, ICON_MD, ICON_SM, ICON_XL, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_LG, RADIUS_MD, RADIUS_XS, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+    accent, accent_ink, fg_text, muted, over, raised, wash,
+};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered};
 use lumen_state::AgentSurface;
-use crate::view::theme::FS_EMPHASIS;
-use crate::view::theme::LINE_H_BODY;
-use crate::view::theme::FS_SMALL;
-use crate::view::theme::LINE_H_SMALL;
 
 /// Height of the preview well.
 const WELL_H: f32 = 292.0;
 /// Padding of the well around the mini window.
 const WELL_PAD: f32 = 12.0;
-/// Tile height with a one-line description: border, 10px, well, 12px, title line, 2px, description
-/// line, 14px, border. Each further description line adds [`DESC_LINE_H`].
-const TILE_H: f32 = 372.0;
-const DESC_LINE_H: f32 = 18.0;
+/// Tile height with a one-line description: the padding, the well, the title and the description.
+/// Each further description line adds [`DESC_LINE_H`].
+const TILE_H: f32 = 3.0 * SPACE_LG + WELL_H + LINE_H_BODY + SPACE_XS + DESC_LINE_H;
+const DESC_LINE_H: f32 = LINE_H_SMALL;
 /// Gap between the tiles.
-const TILE_GAP: f32 = 14.0;
+const TILE_GAP: f32 = SPACE_XL;
 /// Card body padding above and below the tiles.
 const BODY_PAD_Y: f32 = 16.0;
 /// Container width from which the tiles sit side by side (`@2xl`), as a card content width: the
 /// card adds its 2 px border and 2 x 20 px padding.
 const TWO_COLUMN_MIN_CONTENT_W: f32 = 630.0;
 /// The "Choose per agent" link row: its gap and a 24 px tall line, the smallest click target.
-const PER_AGENT_GAP: f32 = 10.0;
+const PER_AGENT_GAP: f32 = SPACE_MD;
 const PER_AGENT_H: f32 = 24.0;
 const PER_AGENT_LINE_H: f32 = 20.0;
 
@@ -454,7 +451,7 @@ fn tile(
     } else {
         over(wash(t().surface_raised, 153), t().surface)
     };
-    let well_w = tile_w - 22.0;
+    let well_w = tile_w - 2.0 * SPACE_LG;
     let muted_fill = wash(t().fill, 179);
     let well = row()
         .size(Size::Fixed(well_w), Size::Fixed(WELL_H))
@@ -465,7 +462,7 @@ fn tile(
     // The chosen tile has a foreground border and a 1 px ring of the same colour.
     let radio = {
         let mark = row()
-            .size(Size::Fixed(18.0), Size::Fixed(18.0))
+            .size(Size::Fixed(ICON_LG), Size::Fixed(ICON_LG))
             .radius(RADIUS_MD)
             .center();
         if selected {
@@ -476,21 +473,26 @@ fn tile(
         }
     };
     let title_row = row()
-        .size(Size::Grow(1.0), Size::Fixed(22.0))
+        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY))
         .align(Align::Center)
         .gap(SPACE_MD)
         .padding(Edges::xy(SPACE_XS, 0.0))
         .child(radio)
-        .child(fixed_label_semibold(title, FS_EMPHASIS, fg_text(), LINE_H_BODY));
+        .child(fixed_label_semibold(
+            title,
+            FS_EMPHASIS,
+            fg_text(),
+            LINE_H_BODY,
+        ));
     let desc_lines = description_lines(description, tile_w);
     let mut desc = col().size(
-        Size::Fixed(tile_w - 22.0),
-        Size::Fixed(18.0 * desc_lines.len().max(1) as f32),
+        Size::Fixed(well_w),
+        Size::Fixed(DESC_LINE_H * desc_lines.len().max(1) as f32),
     );
     for line in &desc_lines {
         desc = desc.child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(18.0))
+                .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H))
                 .padding(Edges {
                     left: 34.0,
                     top: 0.0,
@@ -510,18 +512,13 @@ fn tile(
         .radius(RADIUS_LG)
         .fill(fill)
         .border(border, 1.0)
-        .padding(Edges {
-            left: 11.0,
-            top: 11.0,
-            right: 11.0,
-            bottom: 14.0,
-        })
+        .padding(Edges::all(SPACE_LG))
         .gap(0.0)
         .on_press(action)
         .child(well)
-        .child(blank_h(12.0))
+        .child(blank_h(SPACE_LG))
         .child(title_row)
-        .child(blank_h(2.0))
+        .child(blank_h(SPACE_XS))
         .child(desc);
     let mut wrapper = col().size(Size::Fixed(tile_w), Size::Fixed(tile_h));
     if selected {
@@ -538,7 +535,12 @@ fn tile(
 
 /// The description wrapped to the room beside the radio mark.
 fn description_lines(description: &str, tile_w: f32) -> Vec<String> {
-    wrap_to_width(description, FS_SMALL, tile_w - 2.0 - 20.0 - 34.0 - 4.0, false)
+    wrap_to_width(
+        description,
+        FS_SMALL,
+        tile_w - 2.0 - 20.0 - 34.0 - 4.0,
+        false,
+    )
 }
 
 fn blank_h(h: f32) -> El {
@@ -559,7 +561,7 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
     } else {
         cols.content_w
     };
-    let window_w = tile_w - 22.0 - 2.0 * WELL_PAD;
+    let window_w = tile_w - 2.0 * SPACE_LG - 2.0 * WELL_PAD;
     let window_h = WELL_H - 2.0 * WELL_PAD;
     // Both tiles take the height of the longer description, so the pair stays level.
     let lines = [
@@ -623,7 +625,7 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
             .align(Align::Center)
             .gap(SPACE_2XS)
             .child(El::text(&per_agent, FS_BODY, fg_text()).medium().size(
-                Size::Fixed(text_width_px(&per_agent, 13.0, true) + 1.0),
+                Size::Fixed(text_width_px(&per_agent, FS_BODY, true) + 1.0),
                 Size::Fixed(PER_AGENT_LINE_H),
             ))
             .child(El::icon(
@@ -651,7 +653,7 @@ mod tests {
     fn tiles_sit_side_by_side_only_from_the_two_column_width() {
         assert!(side_by_side(630.0));
         assert!(!side_by_side(629.0));
-        // 678 px of card content -> two 332 px tiles around a 14 px gap.
-        assert_eq!(((678.0_f32 - TILE_GAP) / 2.0).floor(), 332.0);
+        // 678 px of card content -> two 331 px tiles around a 16 px gap.
+        assert_eq!(((678.0_f32 - TILE_GAP) / 2.0).floor(), 331.0);
     }
 }

@@ -1,11 +1,12 @@
 //! The quick commands manager.
 
 use super::*;
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_TINT, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_MD, ICON_SM,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, edges,
+};
 use crate::view::widgets::inline_empty;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
-use crate::view::theme::ICON_SM;
 
 // ---- quick commands --------------------------------------------------------------------------
 
@@ -119,7 +120,7 @@ pub(super) fn quick_manage_dialog(
                     half,
                 ))
             }),
-        26.0,
+        CONTROL_COMPACT,
     ));
     blocks.push((
         row()
@@ -182,12 +183,12 @@ pub(super) fn quick_manage_dialog(
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     let list_h = QUICK_ROW_H * view.commands.len().max(1) as f32;
     let mut heights = vec![
-        44.0,
+        TITLE_BLOCK_H_PX,
         list_h,
-        LABEL_H + 6.0 + FIELD_H,
-        LABEL_H + 6.0 + FIELD_H,
-        26.0,
-        26.0,
+        LABEL_H + SPACE_XS + FIELD_H,
+        LABEL_H + SPACE_XS + FIELD_H,
+        CONTROL_COMPACT,
+        CONTROL_COMPACT,
         24.0,
     ];
     if view.error.is_some() {
@@ -349,7 +350,12 @@ pub(super) fn quick_row(
             Color::TRANSPARENT
         })
         .child(El::icon(nav_icons::ZAP, ICON_MD, muted()))
-        .child(fixed_label_semibold(&label, FS_BODY, fg_text(), LINE_H_SMALL))
+        .child(fixed_label_semibold(
+            &label,
+            FS_BODY,
+            fg_text(),
+            LINE_H_SMALL,
+        ))
         .child(fixed_label(&command, FS_SMALL, muted(), LINE_H_SMALL))
         .child(spacer())
         .then_if(saved.enter, |r| {

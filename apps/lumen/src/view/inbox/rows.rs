@@ -8,17 +8,17 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::fit_path::text_width;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
-use crate::view::theme::{ALPHA_SECONDARY, ALPHA_STRONG, SPACE_2XS, SPACE_MD, SPACE_SM};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, cyan, edges, fg_text, muted, red, yellow};
-use crate::view::theme::{ICON_LG, ICON_SM, ICON_XL};
+use crate::view::theme::{
+    ALPHA_SECONDARY, ALPHA_STRONG, CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL,
+    ICON_LG, ICON_SM, ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM,
+    cyan, edges, fg_text, muted, red, yellow,
+};
 use crate::view::widgets::{fixed_label, is_hovered, sized_label, spacer};
 use lumen_core::layout::{
     INBOX_ROW_GAP as INBOX_GAP, INBOX_ROW_PAD as INBOX_PAD, inbox_row_height,
 };
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
 
 /// Inbox row card: borderless, 10px corners, 6px padding; a 16px avatar slot and a column of title
 /// (13px/20px, semibold unread, medium read, full colour either way) with the age at its end (12px

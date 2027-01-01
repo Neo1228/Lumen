@@ -15,9 +15,10 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr as sheet_text;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_code_line, wrap_to_width};
-use crate::view::theme::RADIUS_NONE;
-use crate::view::theme::{ALPHA_HOVER, FS_BODY, FS_SMALL, FS_CAPTION, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, accent, accent_ink, dim, divider, edges, fg_body, fg_text, green, muted, over, red, yellow};
-use crate::view::theme::{FS_TITLE, ICON_LG, ICON_MD, RADIUS_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_SM, dim, edges, fg_text, muted, over,
+};
 use crate::view::widgets::checkbox;
 use crate::view::widgets::switch_control;
 use crate::view::widgets::{
@@ -77,7 +78,6 @@ use notifications::notifications_overlay;
 use shortcuts::shortcuts_overlay;
 use trust::trust_overlay;
 use updates::{update_overlay, update_popover_overlay, whats_new_overlay};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 fn title_line(title: &str, width: f32) -> El {
     let title = fit_text(title, FS_TITLE, width, true);
@@ -87,7 +87,7 @@ fn title_line(title: &str, width: f32) -> El {
 }
 
 fn wrapped_lines(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El, f32) {
-    let lines = wrap_to_width(text, size, width, false);
+    let lines = crate::view::text::wrap_help(text, size, width);
     let height = (lines.len() as f32 * line_h).max(line_h);
     let mut col_el = col().size(Size::Grow(1.0), Size::Fixed(height)).gap(0.0);
     for line in lines {

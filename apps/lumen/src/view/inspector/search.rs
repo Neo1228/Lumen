@@ -13,21 +13,20 @@ use crate::view::inspector::metrics::{
 use crate::view::inspector::source_control_field::field_fill;
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, text_width_px, text_width_px_weight};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::RADIUS_XS;
-use crate::view::theme::{FS_SMALL, FS_CAPTION, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_2XS, SPACE_MD, SPACE_XS, dim, edges, fg_text, inspector_surface, muted, over};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_XS, dim, edges, fg_text,
+    inspector_surface, muted, over,
+};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
 use lumen_i18n::Arg;
-use crate::view::theme::{SPACE_SM};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
 const FIELD_H: f32 = CONTROL;
 const GLOB_H: f32 = CONTROL;
 const GLOB_LABEL_H: f32 = LINE_H_SMALL;
 const GLOB_GAP: f32 = SPACE_XS;
-const FILTERS_GAP: f32 = SPACE_SM;
+const FILTERS_GAP: f32 = SPACE_MD;
 const TOGGLE_H: f32 = CONTROL_COMPACT;
 const SUMMARY_H: f32 = CONTROL_COMPACT;
 const FILE_ROW_H: f32 = CONTROL_COMPACT;
@@ -40,7 +39,7 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
     let panel = state.search();
     let inner_w = (width - PAD_X * 2.0).max(80.0);
     let replace_h = if panel.replace_open {
-        FIELD_H + 4.0 + TOGGLE_H + 6.0
+        FIELD_H + SPACE_XS + TOGGLE_H + SPACE_MD
     } else {
         0.0
     };
@@ -49,7 +48,7 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
     } else {
         0.0
     };
-    let top_h = 8.0 + FIELD_H + 6.0 + TOGGLE_H + 4.0 + filters_h + SUMMARY_H + replace_h + 6.0;
+    let top_h = 3.0 * SPACE_MD + FIELD_H + TOGGLE_H + SPACE_XS + filters_h + SUMMARY_H + replace_h;
     let list_h = (height - top_h).max(60.0);
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
@@ -58,7 +57,7 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
         .gap(0.0);
     body = body
         .child(field(state, SearchField::Query, inner_w, FIELD_H))
-        .child(spacer_h(SPACE_SM))
+        .child(spacer_h(SPACE_MD))
         .child(toggles_row(state, inner_w))
         .child(spacer_h(SPACE_XS));
     if panel.filters_open {
@@ -82,16 +81,19 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
     body = body.child(summary_row(state, inner_w));
     if panel.replace_open {
         body = body
-            .child(spacer_h(SPACE_SM))
+            .child(spacer_h(SPACE_MD))
             .child(field(state, SearchField::Replace, inner_w, FIELD_H))
             .child(spacer_h(SPACE_XS))
             .child(replace_row(state, inner_w));
     }
     body = body
-        .child(spacer_h(SPACE_SM))
+        .child(spacer_h(SPACE_MD))
         .child(result_list(state, inner_w, list_h));
     let widths = state.layout_widths();
-    let origin = (state.panels().viewport.0.max(1.0) - widths.inspector, 36.0);
+    let origin = (
+        state.panels().viewport.0.max(1.0) - widths.inspector,
+        crate::view::app_menu::menu_bar_height(state) + crate::theme_tokens::APP_HEADER_H,
+    );
     let keys: [&str; 4] = SearchField::KEYS.map(|(key, _)| key);
     let rects = key_rects(&body, &keys);
     for (key, rect) in keys.into_iter().zip(rects) {
@@ -101,7 +103,7 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
         state.report_field_box(
             key,
             FieldBox {
-                x: origin.0 + x + 1.0 + 8.0,
+                x: origin.0 + x + SPACE_MD,
                 y: origin.1 + y + (h - LINE_H_SMALL) / 2.0,
                 w: (w - 18.0).max(24.0),
                 h: LINE_H_SMALL,
@@ -400,7 +402,12 @@ fn summary_row(state: &State, width: f32) -> El {
         .gap(SPACE_XS);
     line = line.child(
         El::text(
-            fit_text(&summary, FS_CAPTION, (width - action_w - 4.0).max(40.0), false),
+            fit_text(
+                &summary,
+                FS_CAPTION,
+                (width - action_w - 4.0).max(40.0),
+                false,
+            ),
             FS_CAPTION,
             color,
         )

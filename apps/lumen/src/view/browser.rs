@@ -3,8 +3,10 @@
 //! clearing data and screenshots. The page itself is a live screenshot of the
 //! workspace Chrome attached over CDP.
 
-use crate::view::theme::{ICON_MD, ICON_XL, ICON_SM, RADIUS_MD};
-use crate::view::theme::{ICON_LG, RADIUS_LG, RADIUS_XS, RADIUS_PILL};
+use crate::view::theme::{
+    CONTROL_LARGE, FS_CAPTION, LINE_H_SMALL, RADIUS_XS, ROW_DETAIL_H, canvas, divider, fg_text,
+    over,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::icon_button;
 use std::cell::RefCell;
@@ -21,7 +23,6 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::lift;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_HOVER, ALPHA_HOVER_STRONG, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_CAPTION, FS_BODY, FS_SMALL, RADIUS_SM, accent, canvas, dim, divider, edges, fg_body, fg_text, green, muted, over, red, wash, yellow};
 use crate::view::widgets::{ElExt, dot, hairline, is_hovered, overlay_root, small_button, spacer};
 use lumen_i18n::Arg;
 use lumen_integrations::browser::{LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind};
@@ -44,7 +45,6 @@ use prompt::{action_button, action_button_width, browser_prompt_layer};
 use tabs::browser_tabs;
 use toolbar::{browser_address_row, browser_lib_button, browser_reload_menu, browser_suggestions};
 use viewport::browser_viewport;
-use crate::view::theme::{CONTROL_LARGE, LINE_H_SMALL, ROW_DETAIL_H};
 
 /// Width of the open-pages list (the state layout reserves the same).
 const TABS_W: f32 = 216.0;
@@ -165,14 +165,7 @@ fn favicon_tile(letter: &str, size: f32) -> El {
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
         .center()
-        .child(
-            El::text(
-                letter,
-                FS_CAPTION,
-                fg_text(),
-            )
-            .fit_content(),
-        )
+        .child(El::text(letter, FS_CAPTION, fg_text()).fit_content())
 }
 
 /// The browser panel overlay, or `None` when the panel is closed.

@@ -1,9 +1,10 @@
 //! The pull request description and comment timeline.
 
 use super::*;
-use crate::view::theme::{SPACE_XL, SPACE_MD, SPACE_LG};
-use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, ROW_DETAIL_H};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_BODY, FS_EMPHASIS, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, ROW_DETAIL_H, SPACE_LG, SPACE_MD, SPACE_XL, divider, edges, muted,
+};
 
 /// Left conversation column: description card, comments list and the comment composer.
 pub(super) fn conversation_left(
@@ -28,7 +29,12 @@ pub(super) fn conversation_left(
     let body_lines = if detail.body.trim().is_empty() {
         vec![tr("forge.tasks.no_description")]
     } else {
-        wrap_to_width(detail.body.trim(), FS_EMPHASIS, (width - 34.0).max(80.0), false)
+        wrap_to_width(
+            detail.body.trim(),
+            FS_EMPHASIS,
+            (width - 34.0).max(80.0),
+            false,
+        )
     };
     let desc_body_h = body_lines.len().max(1) as f32 * LINE_H_BODY + 32.0;
     let body_reactions = super::super::forge_pr_edit::reaction_bar(
@@ -80,7 +86,8 @@ pub(super) fn conversation_left(
                 .gap(0.0);
             for text in body_lines {
                 body_col = body_col.child(
-                    El::text(text, FS_EMPHASIS, fg_text()).size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
+                    El::text(text, FS_EMPHASIS, fg_text())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                 );
             }
             body_col
@@ -139,7 +146,7 @@ pub(super) fn conversation_left(
                         .height(Size::Fixed(LINE_H_BODY)),
                 ),
         );
-        total_h += 70.0;
+        total_h += 72.0;
         parts += 1.0;
     } else {
         let mut list = col()
@@ -248,7 +255,7 @@ pub(super) fn comment_block(
         )
     };
     let lines = wrap_to_width(&comment.body, FS_EMPHASIS, (width - 34.0).max(80.0), false);
-    let body_h = lines.len().max(1) as f32 * 23.0 + 32.0;
+    let body_h = lines.len().max(1) as f32 * LINE_H_BODY + 2.0 * SPACE_XL;
     let reactions = super::super::forge_pr_edit::reaction_bar(
         state,
         crate::state::ReactSpot::Comment(index),
@@ -295,7 +302,8 @@ pub(super) fn comment_block(
                 .gap(0.0);
             for text in lines {
                 body = body.child(
-                    El::text(text, FS_EMPHASIS, fg_text()).size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
+                    El::text(text, FS_EMPHASIS, fg_text())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                 );
             }
             body

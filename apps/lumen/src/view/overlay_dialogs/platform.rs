@@ -5,12 +5,12 @@
 use super::*;
 use crate::icons::{self, AppIcon};
 use crate::state::{TelemetryPane, UpdateAction, UpdatePill, UpdateStage};
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::dialog_scroll::fit_panel;
-use crate::view::theme::wash;
-use crate::view::theme::{ICON_MD, RADIUS_SM};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, ROW_DETAIL_H};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, TEXT_PAIR_H, accent, wash,
+};
 
 /// A bordered block of wrapped mono-spaced text lines, at most `max_lines` tall.
 fn mono_block(text: &str, width: f32, max_lines: usize) -> (El, f32) {
@@ -148,16 +148,14 @@ pub(super) fn telemetry_viewer_overlay(state: &State, width: f32, height: f32) -
     });
     let preview_h = preview_part
         .as_ref()
-        .map_or(0.0, |(_, h)| 18.0 + 6.0 + h + DIALOG_GAP);
+        .map_or(0.0, |(_, h)| LINE_H_SMALL + h + 2.0 * DIALOG_GAP);
     let panel_h = (2.0 * PANEL_PAD
-        + 2.0
         + 24.0
-        + 18.0
-        + 18.0
-        + 18.0
-        + 6.0
+        + LINE_H_BODY
+        + LINE_H_SMALL
+        + LINE_H_SMALL
         + list_h
-        + DIALOG_GAP * 5.0
+        + DIALOG_GAP * 6.0
         + preview_h
         + BUTTON_H)
         .min((height - 48.0).max(260.0));
@@ -293,7 +291,10 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
             action_label.clone(),
         )
         .frame(row())
-        .size(Size::Fixed(action_w.max(44.0)), Size::Fixed(CONTROL_COMPACT))
+        .size(
+            Size::Fixed(action_w.max(44.0)),
+            Size::Fixed(CONTROL_COMPACT),
+        )
         .radius(RADIUS_SM)
         .fill(if failed {
             wash(tone, if action_enabled { 31 } else { 18 })
@@ -302,7 +303,12 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
         })
         .padding(Edges::xy(SPACE_MD, 0.0))
         .center()
-        .child(fixed_label_medium(&action_label, FS_SMALL, tone_ink, LINE_H_SMALL));
+        .child(fixed_label_medium(
+            &action_label,
+            FS_SMALL,
+            tone_ink,
+            LINE_H_SMALL,
+        ));
         let stage = pill.stage.clone();
         crate::view::widgets::press::gate(button, action_enabled, move |s: &mut State| match &stage
         {
@@ -361,12 +367,12 @@ fn data_folder_row(state: &State, width: f32) -> El {
     let text_w = (width - button_w - 8.0).max(80.0);
     let path = state.data_dir().display().to_string();
     row()
-        .size(Size::Fixed(width), Size::Fixed(ROW_DETAIL_H))
+        .size(Size::Fixed(width), Size::Fixed(2.0 * LINE_H_SMALL))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             col()
-                .size(Size::Fixed(text_w), Size::Fixed(ROW_DETAIL_H))
+                .size(Size::Fixed(text_w), Size::Fixed(2.0 * LINE_H_SMALL))
                 .child(fixed_label_medium(
                     &tr("ui_polish.data_folder"),
                     FS_SMALL,
@@ -419,8 +425,8 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
     };
     let info = |name: &str, value: &str| {
         col()
-            .size(Size::Fixed(inner_w), Size::Fixed(ROW_DETAIL_H))
-            .gap(SPACE_XS)
+            .size(Size::Fixed(inner_w), Size::Fixed(TEXT_PAIR_H))
+            .gap(0.0)
             .child(fixed_label_medium(name, FS_SMALL, muted(), LINE_H_SMALL))
             .child(fixed_label(
                 &fit_text(value, FS_BODY, inner_w, false),
@@ -445,7 +451,7 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
     if let Some(dialog) = dialog {
         let text = dialog.text();
         let (block, block_h) = mono_block(&text, inner_w, 6);
-        preview_h = 18.0 + DIALOG_GAP + block_h + DIALOG_GAP;
+        preview_h = LINE_H_SMALL + DIALOG_GAP + block_h + DIALOG_GAP;
         content = content
             .child(fixed_label_medium(
                 &tr("platform.crash.preview"),
@@ -507,10 +513,10 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
     }
     content = content.child(footer_row(inner_w, decide));
     let panel_h = 2.0 * PANEL_PAD
-        + 2.0
         + 24.0
         + subtitle_h
-        + 4.0 * 40.0
+        + 3.0 * TEXT_PAIR_H
+        + 2.0 * LINE_H_SMALL
         + preview_h
         + BUTTON_H
         + 6.0 * DIALOG_GAP;

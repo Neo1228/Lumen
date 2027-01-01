@@ -1,7 +1,10 @@
 //! Picker rows and their heights.
 
 use super::*;
-use crate::theme_tokens::{SPACE_XL, SPACE_SM};
+use crate::theme_tokens::{SPACE_SM, SPACE_XL};
+use crate::view::theme::{
+    COMPOSER_H, FS_BODY, PICKER_CHROME_H, PICKER_ROW_GAP, PICKER_ROW_H, divider, edges, muted,
+};
 
 /// Height of the centered empty/loading state: one 14px line with 24px above and below.
 pub(in super::super) const PICKER_EMPTY_H: f32 = 68.0;

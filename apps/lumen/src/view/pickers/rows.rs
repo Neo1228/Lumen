@@ -3,24 +3,23 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{JumpEntry, JumpKind, JumpStatus, PaletteCommand, PickerKind};
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::tr;
 use crate::view::pickers::picker_empty;
 use crate::view::pickers::{JUMP_ROW_H, JUMP_SECTION_H};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, monogram, text_width_px};
-use crate::view::theme::{ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT, RADIUS_XS};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, PICKER_ROW_H, RADIUS_MD, dim, edges, fg_text, muted, over, red, wash, yellow};
-use crate::view::theme::{ICON_MD, RADIUS_SM};
+use crate::view::theme::{
+    ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY,
+    FS_CAPTION, FS_EMPHASIS, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL, PICKER_ROW_H, RADIUS_MD,
+    RADIUS_SM, RADIUS_XS, dim, edges, fg_text, muted, over, red, wash, yellow,
+};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
     choice_row, fixed_label, fixed_label_medium, fixed_label_semibold, small_button, spacer,
 };
 use lumen_framework::{AccessInfo, Live};
 use lumen_provider::{Effort, ModelSpec};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
-use crate::view::theme::FS_EMPHASIS;
 /// First visible row so the selection stays centred once the list scrolls.
 fn picker_window_start(state: &State, len: usize, max_rows: usize) -> usize {
     state
@@ -212,7 +211,10 @@ fn command_row(
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(row().size(Size::Fixed(14.0), Size::Fixed(14.0)))
-        .child(El::text(shown_label, FS_BODY, ink).size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)))
+        .child(
+            El::text(shown_label, FS_BODY, ink)
+                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)),
+        )
         .child(spacer())
         .child(
             El::text(
@@ -528,7 +530,9 @@ fn jump_section_header(kind: JumpKind, inner_w: f32) -> El {
 
 /// The dot (or kind glyph) in the row's 16px leading slot.
 fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
-    let slot = row().size(Size::Fixed(16.0), Size::Fixed(CONTROL_INNER)).center();
+    let slot = row()
+        .size(Size::Fixed(16.0), Size::Fixed(CONTROL_INNER))
+        .center();
     let glyph_color = if selected { fg_text() } else { muted() };
     match entry.kind() {
         JumpKind::Workspace => {
@@ -613,7 +617,12 @@ fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
                     Size::Fixed(LINE_H_SMALL),
                 )),
         )
-        .child(fixed_label_semibold(&name, FS_CAPTION, fg_text(), LINE_H_SMALL));
+        .child(fixed_label_semibold(
+            &name,
+            FS_CAPTION,
+            fg_text(),
+            LINE_H_SMALL,
+        ));
     Some((chip, width))
 }
 
@@ -641,11 +650,21 @@ fn jump_option_row(
         .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(&name, FS_EMPHASIS, name_color, LINE_H_BODY));
+        .child(fixed_label_semibold(
+            &name,
+            FS_EMPHASIS,
+            name_color,
+            LINE_H_BODY,
+        ));
     if !entry.meta.age.is_empty() {
         let age_w = text_width_px(&entry.meta.age, FS_CAPTION, true) + 1.0;
         used += 8.0 + age_w;
-        line = line.child(fixed_label_medium(&entry.meta.age, FS_CAPTION, dim(), LINE_H_SMALL));
+        line = line.child(fixed_label_medium(
+            &entry.meta.age,
+            FS_CAPTION,
+            dim(),
+            LINE_H_SMALL,
+        ));
     }
     if entry.meta.current {
         let word = tr("picker.jump.current");
@@ -838,7 +857,7 @@ pub(in crate::view) fn model_row(
             let ink = if model.available { t().text } else { dim() };
             El::icon(icons::svg(AppIcon::Check), ICON_MD, ink)
         } else {
-            row().size(Size::Fixed(13.0), Size::Fixed(13.0))
+            row().size(Size::Fixed(ICON_MD), Size::Fixed(ICON_MD))
         })
         .child(fixed_label_medium(
             &label_text,

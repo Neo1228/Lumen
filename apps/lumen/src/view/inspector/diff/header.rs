@@ -1,8 +1,10 @@
 //! The diff header: file, split/inline toggle and change navigation.
 
 use super::*;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_CAPTION, ICON_SM, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim, fg_text,
+    inspector_surface, over,
+};
 
 /// Middle-ellipsis a directory prefix so its root and its last folder stay visible.
 pub(in crate::view::inspector) fn fit_path_tail(text: &str, size: f32, max_width: f32) -> String {
@@ -88,7 +90,12 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
     let dir_budget = name_budget - name_w - HEADER_GAP_PX;
     if !dir.is_empty() && dir_budget > 30.0 {
         let prefix = fit_path_tail(&format!("{dir}/"), FS_CAPTION, dir_budget);
-        title = title.child(fixed_label(&prefix, FS_CAPTION, muted(), SUBTITLE_LINE_H_PX));
+        title = title.child(fixed_label(
+            &prefix,
+            FS_CAPTION,
+            muted(),
+            SUBTITLE_LINE_H_PX,
+        ));
     }
     title = title.child(
         El::text(shown, TITLE_FS_PX, fg_text())
@@ -278,10 +285,14 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
                     .border(over(t().border_raised, inspector_surface()), 1.0)
                     .radius(RADIUS_MD)
                     .center()
-                    .child(El::text(label.clone(), FS_CAPTION, fg_text()).medium().size(
-                        Size::Fixed(text_width(&label, FS_CAPTION, false) + 1.0),
-                        Size::Fixed(LINE_H_SMALL),
-                    )),
+                    .child(
+                        El::text(label.clone(), FS_CAPTION, fg_text())
+                            .medium()
+                            .size(
+                                Size::Fixed(text_width(&label, FS_CAPTION, false) + 1.0),
+                                Size::Fixed(LINE_H_SMALL),
+                            ),
+                    ),
                 |s: &mut State| s.diff_toggle_stage_file(),
             ),
         );

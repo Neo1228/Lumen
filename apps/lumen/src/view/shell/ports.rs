@@ -14,9 +14,8 @@ use crate::view::shell::dialog_kit::{
     title_block,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_SMALL, fg_text, muted};
+use crate::view::theme::{FS_SMALL, LINE_H_SMALL, SPACE_LG, fg_text, muted};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL, SPACE_LG};
 
 /// The dialog width, border included.
 pub(in crate::view) const W: f32 = 340.0;

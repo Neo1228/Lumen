@@ -1,9 +1,10 @@
 //! The scope menu, search box and filter chips.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_FAINT, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
+};
 
 /// Label of the repository scope button.
 pub(super) fn scope_label(state: &State) -> String {

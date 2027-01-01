@@ -1,9 +1,11 @@
 //! The console and network drawer and the footer.
 
 use super::*;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{SPACE_MD, SPACE_LG, SPACE_XS};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_ROW_HOVER, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL,
+    ICON_SM, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_XS, accent, dim, edges, fg_body, muted, red,
+    yellow,
+};
 
 pub(super) fn browser_logs(state: &State, width: f32, height: f32) -> El {
     let ui = state.browser();

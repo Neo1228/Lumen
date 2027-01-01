@@ -5,15 +5,19 @@ use super::{button_width, pill, state_color, state_label};
 use crate::state::{
     OrchestrationSpend, OrchestrationTask as Task, localized_error, orchestration_out_of_budget,
 };
-use crate::theme_tokens::{SPACE_XS, SPACE_LG};
+use crate::theme_tokens::{SPACE_LG, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_MD, dim, edges, fg_text, green, muted, over, red};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, SPACE_MD, dim, edges, fg_text, green, muted, over, red,
+};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
+
+/// A task without a detail line: the padding, the title row and the line under it.
+const TASK_CARD_H: f32 = 2.0 * SPACE_MD + CONTROL_COMPACT + SPACE_XS + LINE_H_SMALL;
 
 pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El, f32) {
     let state_text = state_label(task.state);
@@ -78,7 +82,11 @@ pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El,
     let mut col = col()
         .size(
             Size::Fixed(width),
-            Size::Fixed(if detail.is_empty() { 66.0 } else { 84.0 }),
+            Size::Fixed(if detail.is_empty() {
+                TASK_CARD_H
+            } else {
+                TASK_CARD_H + SPACE_XS + LINE_H_SMALL
+            }),
         )
         .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .gap(SPACE_XS)
@@ -128,7 +136,14 @@ pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El,
     if !detail.is_empty() {
         col = col.child(fixed_label(&detail_text, FS_CAPTION, muted(), LINE_H_SMALL));
     }
-    (col, if detail.is_empty() { 66.0 } else { 84.0 })
+    (
+        col,
+        if detail.is_empty() {
+            TASK_CARD_H
+        } else {
+            TASK_CARD_H + SPACE_XS + LINE_H_SMALL
+        },
+    )
 }
 
 /// A task's acceptance criteria, numbered, each with what judges it and how it stands. `None`
@@ -162,7 +177,7 @@ pub(super) fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
                 LINE_H_BODY,
             )),
     ];
-    let mut height = 20.0;
+    let mut height = CONTROL_INNER;
     let goals = std::iter::once((&spec.goal, "chat_agents.spec.goal")).chain(
         spec.non_goals
             .iter()
@@ -171,7 +186,7 @@ pub(super) fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
     for (text, id) in goals {
         if !text.trim().is_empty() {
             rows.push(line(&tr_args(id, &[("text", Arg::Str(text))]), muted()));
-            height += 20.0;
+            height += CONTROL_INNER;
         }
     }
     for (number, criterion) in spec.numbered() {
@@ -214,9 +229,9 @@ pub(super) fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
                 ))
                 .child(pill(&verdict, color, pill_w)),
         );
-        height += 24.0;
+        height += CONTROL_COMPACT;
     }
-    height += 20.0;
+    height += 2.0 * SPACE_MD;
     let card = col()
         .key(format!("orchestration.spec.{}", task.id))
         .size(Size::Fixed(width), Size::Fixed(height))

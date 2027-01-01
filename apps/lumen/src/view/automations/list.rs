@@ -1,11 +1,12 @@
 //! The automations and runs lists.
 
 use super::*;
-use crate::view::theme::{HAIRLINE, ICON_LG};
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
-use crate::view::theme::LINE_H_BODY;
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION,
+    FS_SMALL, ICON_LG, ICON_MD, ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
+    RADIUS_XS, ROW_DETAIL_H, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, TEXT_PAIR_H, dim, edges,
+    green, muted, red, yellow,
+};
 
 pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32) {
     let tab = state.automation_tab();
@@ -144,7 +145,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
                         if query.is_empty() { muted() } else { fg_text() },
                     )
                     .fit_content()
-                    .height(Size::Fixed(17.0)),
+                    .height(Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(spacer())
                 .child(fixed_label(
@@ -155,7 +156,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
                 )),
         );
         blocks.push(tools);
-        total += 34.0 + GAP;
+        total += CONTROL_LARGE + GAP;
     }
 
     if tab == AutomationTab::Automations {
@@ -181,7 +182,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
                     LINE_H_SMALL,
                 )),
         );
-        total += 26.0 + GAP;
+        total += CONTROL_COMPACT + GAP;
         if rows.is_empty() {
             let empty = empty_automations(state, width);
             if let Size::Fixed(height) = empty.style.height {
@@ -213,7 +214,12 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
                         .key(format!("automations.group.{group_key}"))
                         .size(Size::Fixed(width), Size::Fixed(GROUP_H))
                         .align(Align::Center)
-                        .child(fixed_label_semibold(&header, FS_SMALL, muted(), LINE_H_SMALL)),
+                        .child(fixed_label_semibold(
+                            &header,
+                            FS_SMALL,
+                            muted(),
+                            LINE_H_SMALL,
+                        )),
                 );
                 total += GROUP_H;
                 for item in group_rows {
@@ -240,7 +246,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
                     .align(Align::Center)
                     .child(fixed_label(&header_line, FS_SMALL, muted(), LINE_H_SMALL)),
             );
-            total += 26.0 + GAP;
+            total += CONTROL_COMPACT + GAP;
             for (index, row_data) in runs.iter().enumerate() {
                 blocks.push(run_row(state, width, index, row_data));
                 total += RUN_ROW_H;
@@ -303,7 +309,9 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
         .max()
         .unwrap_or(1)
         .max(1);
-    let card_h = 61.0 + 16.0 * lines as f32;
+    // The category, the title and the description lines.
+    let words_h = SPACE_XS + (2 + lines) as f32 * LINE_H_SMALL;
+    let card_h = words_h + 2.0 * SPACE_MD;
     let card = |index: usize, cat: &str, title: &str| {
         let key = format!("automations.template.{index}");
         crate::view::widgets::press::Pressable::new(key, tr(title))
@@ -317,16 +325,24 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
                     .child(
                         described(title).iter().fold(
                             col()
-                                .size(Size::Fixed(text_w), Size::Fixed(card_h - 20.0))
-                                .gap(SPACE_XS)
-                                .child(fixed_label_semibold(&tr(cat), FS_CAPTION, muted(), LINE_H_SMALL))
+                                .size(Size::Fixed(text_w), Size::Fixed(words_h))
+                                .gap(0.0)
+                                .child(fixed_label_semibold(
+                                    &tr(cat),
+                                    FS_CAPTION,
+                                    muted(),
+                                    LINE_H_SMALL,
+                                ))
+                                .child(row().size(Size::Fixed(text_w), Size::Fixed(SPACE_XS)))
                                 .child(fixed_label_medium(
                                     &fit_text(&tr(title), FS_SMALL, text_w, true),
                                     FS_SMALL,
                                     fg_text(),
                                     LINE_H_SMALL,
                                 )),
-                            |words, line| words.child(fixed_label(line, FS_CAPTION, muted(), LINE_H_SMALL)),
+                            |words, line| {
+                                words.child(fixed_label(line, FS_CAPTION, muted(), LINE_H_SMALL))
+                            },
                         ),
                     ),
                 |s: &mut State| s.automation_editor_open_create(),
@@ -536,9 +552,9 @@ pub(super) fn automation_row(state: &State, width: f32, item: &crate::state::Aut
                     .align(Align::Center)
                     .child(
                         col()
-                            .size(Size::Fixed(name_w), Size::Fixed(CONTROL_LARGE))
+                            .size(Size::Fixed(name_w), Size::Fixed(TEXT_PAIR_H))
                             .justify(Justify::Center)
-                            .gap(HAIRLINE)
+                            .gap(0.0)
                             .child(
                                 El::text(name, FS_BODY, fg_text())
                                     .semibold()
@@ -548,7 +564,7 @@ pub(super) fn automation_row(state: &State, width: f32, item: &crate::state::Aut
                             .child(
                                 El::text(schedule, FS_SMALL, muted())
                                     .fit_content()
-                                    .height(Size::Fixed(17.0)),
+                                    .height(Size::Fixed(LINE_H_SMALL)),
                             ),
                     )
                     .then_if(ws_w > 0.0, |el| {
@@ -793,9 +809,9 @@ pub(super) fn run_row(
         )
         .child(
             col()
-                .size(Size::Fixed(name_w), Size::Fixed(CONTROL_LARGE))
+                .size(Size::Fixed(name_w), Size::Fixed(TEXT_PAIR_H))
                 .justify(Justify::Center)
-                .gap(HAIRLINE)
+                .gap(0.0)
                 .child(
                     El::text(name, FS_BODY, fg_text())
                         .semibold()
@@ -805,7 +821,7 @@ pub(super) fn run_row(
                 .child(
                     El::text(detail, FS_SMALL, muted())
                         .fit_content()
-                        .height(Size::Fixed(17.0)),
+                        .height(Size::Fixed(LINE_H_SMALL)),
                 ),
         )
         .child(

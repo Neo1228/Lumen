@@ -9,14 +9,14 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::terminal::terminal_body_with;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, FS_SMALL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, edges, muted, over, red, wash};
-use crate::view::theme::{Elevation, RADIUS_XS};
-use crate::view::theme::{FS_EMPHASIS, ICON_MD, RADIUS_MD, RADIUS_SM};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, Elevation,
+    FS_EMPHASIS, FS_SMALL, ICON_MD, LINE_H_BODY, RADIUS_MD, RADIUS_SM, RADIUS_XS, SPACE_LG,
+    SPACE_MD, SPACE_SM, SPACE_XS, edges, muted, over, red, wash,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::keys::{KeyStyle, key_cap};
 use crate::view::widgets::{elevate, icon_button, is_hovered, overlay_root, spacer};
-use crate::view::theme::{LINE_H_BODY};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 const HEADER_H: f32 = CONTROL_LARGE;
 const BODY_PAD: f32 = 0.0;
@@ -206,7 +206,10 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
         ),
     ];
     let mut column = col()
-        .size(Size::Fixed(column_w), Size::Fixed(5.0 * 32.0 + 4.0 * 6.0))
+        .size(
+            Size::Fixed(column_w),
+            Size::Fixed(5.0 * CONTROL_LARGE + 4.0 * SPACE_XS),
+        )
         .gap(SPACE_XS)
         .align(Align::Center);
     for (index, (key, icon, label_id, shortcut_id)) in entries.into_iter().enumerate() {
@@ -263,7 +266,10 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
                     ICON_MD,
                     over(wash(t().text, 230), t().surface),
                 ))
-                .child(El::text(shown, FS_EMPHASIS, t().text).size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)))
+                .child(
+                    El::text(shown, FS_EMPHASIS, t().text)
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
+                )
                 .child(chips),
         );
     }
@@ -299,7 +305,7 @@ fn shortcut_keycap(text: &str) -> El {
     key_cap(
         text,
         KeyStyle {
-            height: 22.0,
+            height: CONTROL_INNER,
             font: FS_SMALL,
             radius: RADIUS_XS,
             pad_x: 6.5,
@@ -348,7 +354,7 @@ fn floating_header(state: &State, width: f32) -> El {
         .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
         .fill(t().surface_raised)
-        .padding(edges(SPACE_MD, 0.0, SPACE_LG + HAIRLINE, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_LG, 0.0))
         .gap(gap)
         .align(Align::Center)
         .on_press(|_: &mut State| {});

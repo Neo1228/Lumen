@@ -5,13 +5,14 @@ use crate::state::CheckLog;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, SPACE_MD, SPACE_SM, SPACE_XS, edges, fg_text, green, muted, red, sidebar_surface};
-use crate::view::theme::{ICON_SM, ICON_MD};
+use crate::view::theme::{
+    CONTROL, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, ROW_DETAIL_H, SPACE_MD, SPACE_SM, SPACE_XS, TEXT_PAIR_H, edges, fg_text, green,
+    muted, red, sidebar_surface,
+};
 use crate::view::widgets::surfaces::Banner;
 use crate::view::widgets::{icon_button, inline_empty, loading_row, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_LARGE, ROW_DETAIL_H};
 
 const CHECK_ROW_H: f32 = ROW_DETAIL_H;
 
@@ -140,9 +141,9 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
             .child(El::icon(icons::svg(tone.icon()), ICON_MD, status_color))
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
+                    .size(Size::Grow(1.0), Size::Fixed(TEXT_PAIR_H))
                     .justify(Justify::Center)
-                    .gap(SPACE_XS)
+                    .gap(0.0)
                     .child(
                         El::text(
                             crate::view::inspector::fit_path::fit_middle(
@@ -155,7 +156,10 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                             fg_text(),
                         )
                         .medium()
-                        .size(Size::Fixed((inner_w - 112.0).max(0.0)), Size::Fixed(LINE_H_BODY)),
+                        .size(
+                            Size::Fixed((inner_w - 112.0).max(0.0)),
+                            Size::Fixed(LINE_H_BODY),
+                        ),
                     )
                     .child(
                         El::text(
@@ -163,7 +167,10 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                             FS_CAPTION,
                             status_color,
                         )
-                        .size(Size::Fixed((inner_w - 112.0).max(0.0)), Size::Fixed(LINE_H_SMALL)),
+                        .size(
+                            Size::Fixed((inner_w - 112.0).max(0.0)),
+                            Size::Fixed(LINE_H_SMALL),
+                        ),
                     ),
             );
         let row_el = if tone == CheckTone::Failed {
@@ -284,9 +291,13 @@ fn log_view(state: &State, log: &CheckLog, width: f32, height: f32) -> El {
         .iter()
         .fold(view, |view, line| {
             view.child(
-                El::mono(fit_text(line, FS_CAPTION, width, false), FS_CAPTION, fg_text())
-                    .fit_content()
-                    .height(Size::Fixed(LOG_LINE_H)),
+                El::mono(
+                    fit_text(line, FS_CAPTION, width, false),
+                    FS_CAPTION,
+                    fg_text(),
+                )
+                .fit_content()
+                .height(Size::Fixed(LOG_LINE_H)),
             )
         })
 }

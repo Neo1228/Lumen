@@ -1,9 +1,11 @@
 //! The changed-file tree sidebar.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, canvas, edges,
+    fg_text, over,
+};
 
 pub(super) const TREE_ROW_H: f32 = CONTROL_COMPACT;
 
@@ -315,7 +317,8 @@ fn tree_row(state: &State, item: &PrTreeRow, width: f32, key_prefix: &str) -> El
                 let hint = fit_text(full_dir, FS_CAPTION, hint_w - 1.0, false);
                 let hw = text_width(&hint, FS_CAPTION, false).ceil() + 1.0;
                 row_el = row_el.child(
-                    El::text(hint, FS_CAPTION, muted()).size(Size::Fixed(hw), Size::Fixed(LINE_H_SMALL)),
+                    El::text(hint, FS_CAPTION, muted())
+                        .size(Size::Fixed(hw), Size::Fixed(LINE_H_SMALL)),
                 );
             }
             row_el = row_el.child(spacer()).child(

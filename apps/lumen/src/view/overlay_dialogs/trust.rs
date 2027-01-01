@@ -2,8 +2,10 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_SM,
+    ROW_DETAIL_H, yellow,
+};
 
 // ---- workspace trust ---------------------------------------------------------------
 
@@ -54,7 +56,12 @@ pub(super) fn trust_row(index: usize, item: &TrustItem, width: f32) -> (El, f32)
     let text_w = width - 16.0 - badge_w - 8.0;
     let kind = trust_kind_label(item.kind);
     let heading = fit_text(&format!("{kind} · {}", item.path), FS_SMALL, text_w, true);
-    let gate = fit_text(&trust_gate_label(item.kind.gate()), FS_CAPTION, text_w, false);
+    let gate = fit_text(
+        &trust_gate_label(item.kind.gate()),
+        FS_CAPTION,
+        text_w,
+        false,
+    );
     let mut header = row()
         .key(format!("trust.item.{index}"))
         .role("button")
@@ -68,8 +75,13 @@ pub(super) fn trust_row(index: usize, item: &TrustItem, width: f32) -> (El, f32)
         .on_press(move |s: &mut State| s.trust_toggle_item(index))
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
-                .child(fixed_label_medium(&heading, FS_SMALL, fg_text(), LINE_H_SMALL))
+                .size(Size::Grow(1.0), Size::Fixed(2.0 * LINE_H_SMALL))
+                .child(fixed_label_medium(
+                    &heading,
+                    FS_SMALL,
+                    fg_text(),
+                    LINE_H_SMALL,
+                ))
                 .child(fixed_label(&gate, FS_CAPTION, muted(), TRUST_LINE_H)),
         );
     if let Some((text, color)) = badge {
@@ -149,7 +161,12 @@ pub(super) fn trust_overlay(
     let cancel_focus = trust_state.focus == 0;
     let trust_focus = trust_state.focus == 1;
     let hint = if granting {
-        fit_text(&tr("overlay.trust.hint"), FS_CAPTION, inner_w - 260.0, false)
+        fit_text(
+            &tr("overlay.trust.hint"),
+            FS_CAPTION,
+            inner_w - 260.0,
+            false,
+        )
     } else {
         String::new()
     };

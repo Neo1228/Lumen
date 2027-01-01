@@ -1,9 +1,10 @@
 //! The actions of one task.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT};
+use crate::view::theme::{
+    ALPHA_FAINT, CONTROL, CONTROL_COMPACT, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_MD, SPACE_MD,
+    SPACE_XS,
+};
 
 /// The row's More menu: open in browser, copy the link.
 pub(super) fn row_menu(

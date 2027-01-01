@@ -3,9 +3,11 @@
 //! (URL, account, token), the connection test result with scopes and rate limit, the saved accounts and,
 //! where the host supports it, device or browser sign-in.
 
-use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::ICON_LG;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_EMPHASIS, ICON_XL, RADIUS_MD, SPACE_MD, SPACE_LG};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_EMPHASIS, FS_SMALL, ICON_LG, ICON_XL, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H, SPACE_LG, SPACE_MD, control_border, dim, fg_text, green,
+    red,
+};
 use lumen_integrations::accounts::{FieldKind, Provider, SignIn};
 
 use crate::state::{IntegrationAccountRow, IntegrationChip as Chip, SettingsField};
@@ -17,10 +19,7 @@ use crate::view::settings::rows::{
     settings_switch_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{control_border, dim, fg_text, green, red};
 use crate::view::widgets::chip::{Chip as StatusChip, ChipTone};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 /// Height of a provider row, the divider included.
 const ROW_H: f32 = 56.0;
@@ -88,7 +87,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     let chip_w = connection_column_width(state);
     let text_w = (w - ICON_XL - 16.0 - chip_w - 4.0 * 12.0 - 8.0).max(140.0);
     // Two lines at most: the second is cut with an ellipsis, never the first.
-    let mut desc_lines = crate::view::text::wrap_to_width(&description, FS_SMALL, text_w, false);
+    let mut desc_lines = crate::view::text::wrap_help(&description, FS_SMALL, text_w);
     let cut = desc_lines.len() > 2;
     if cut {
         let rest = desc_lines.split_off(1).join(" ");
@@ -107,7 +106,9 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
         .focusable(true)
         .size(
             Size::Grow(1.0),
-            Size::Fixed(ROW_H.max(37.0 + 17.0 * desc_lines.len() as f32)),
+            Size::Fixed(
+                ROW_H.max(LINE_H_BODY + 2.0 * SPACE_MD + LINE_H_SMALL * desc_lines.len() as f32),
+            ),
         )
         .align(Align::Center)
         .gap(SPACE_LG)
@@ -118,10 +119,10 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
                 col()
                     .size(
                         Size::Fixed(text_w),
-                        Size::Fixed(21.0 + 17.0 * desc_lines.len() as f32),
+                        Size::Fixed(LINE_H_BODY + LINE_H_SMALL * desc_lines.len() as f32),
                     )
                     .justify(Justify::Center)
-                    .gap(HAIRLINE)
+                    .gap(0.0)
                     .child(
                         El::text(name.to_owned(), FS_EMPHASIS, fg_text())
                             .medium()
@@ -226,8 +227,12 @@ fn account_row(
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(
-            El::text(fit_text(&title, FS_EMPHASIS, text_w, false), FS_EMPHASIS, fg_text())
-                .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
+            El::text(
+                fit_text(&title, FS_EMPHASIS, text_w, false),
+                FS_EMPHASIS,
+                fg_text(),
+            )
+            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(control)

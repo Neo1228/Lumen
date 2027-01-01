@@ -1,10 +1,12 @@
 //! The MCP server catalog overlay.
 
 use super::*;
-use crate::view::theme::{SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{FS_BODY, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, SPACE_XL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
-use crate::view::theme::RADIUS_LG;
+use crate::view::theme::{
+    ALPHA_FAINT, ALPHA_SOFT, ALPHA_TINT, CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION,
+    FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD,
+    ROW_DETAIL_H, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, TEXT_PAIR_H, dim,
+    fg_body, fg_text,
+};
 
 pub(super) fn catalog_pill(
     state: &State,
@@ -28,7 +30,7 @@ pub(super) fn catalog_pill(
             },
             None,
             10.0,
-            26.0,
+            CONTROL_COMPACT,
             RADIUS_LG,
             None,
         ))
@@ -142,13 +144,17 @@ pub(super) fn catalog_entry_row(
             )
             .child(
                 col()
-                    .size(Size::Fixed(text_w), Size::Fixed(CONTROL_LARGE))
+                    .size(Size::Fixed(text_w), Size::Fixed(TEXT_PAIR_H))
                     .justify(Justify::Center)
                     .gap(0.0)
                     .child(
-                        El::text(fit_text(entry.name, FS_EMPHASIS, text_w, false), FS_EMPHASIS, fg_text())
-                            .medium()
-                            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
+                        El::text(
+                            fit_text(entry.name, FS_EMPHASIS, text_w, false),
+                            FS_EMPHASIS,
+                            fg_text(),
+                        )
+                        .medium()
+                        .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
                     )
                     .child(
                         El::text(
@@ -493,13 +499,17 @@ fn mine_row(state: &State, server_name: &str, target: &str, cell_w: f32) -> El {
             )
             .child(
                 col()
-                    .size(Size::Fixed(text_w), Size::Fixed(CONTROL_LARGE))
+                    .size(Size::Fixed(text_w), Size::Fixed(TEXT_PAIR_H))
                     .justify(Justify::Center)
                     .gap(0.0)
                     .child(
-                        El::text(fit_text(&name, FS_EMPHASIS, text_w, false), FS_EMPHASIS, fg_text())
-                            .medium()
-                            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
+                        El::text(
+                            fit_text(&name, FS_EMPHASIS, text_w, false),
+                            FS_EMPHASIS,
+                            fg_text(),
+                        )
+                        .medium()
+                        .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
                     )
                     .child(
                         El::text(fit_text(&detail, FS_SMALL, text_w, false), FS_SMALL, dim())
@@ -568,7 +578,7 @@ fn catalog_servers(state: &State, mut list: El, grid: &Grid, query: &str) -> El 
             .semibold()
             .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
         );
-        list = list.child(custom_server_row(state, inner_w, 0.0));
+        list = list.child(custom_server_row(state, inner_w));
     } else if entries.is_empty() && !show_custom {
         list = list.child(
             El::text(
@@ -613,14 +623,14 @@ fn catalog_servers(state: &State, mut list: El, grid: &Grid, query: &str) -> El 
             list = list.child(row_el);
         }
         if show_custom {
-            list = list.child(custom_server_row(state, inner_w, SPACE_XS));
+            list = list.child(custom_server_row(state, inner_w));
         }
     }
     list
 }
 
 /// The row that opens the form for a server outside the catalog.
-fn custom_server_row(state: &State, inner_w: f32, line_gap: f32) -> El {
+fn custom_server_row(state: &State, inner_w: f32) -> El {
     let kp = "";
     let row_h = ROW_H;
 
@@ -650,9 +660,9 @@ fn custom_server_row(state: &State, inner_w: f32, line_gap: f32) -> El {
             )
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
+                    .size(Size::Grow(1.0), Size::Fixed(TEXT_PAIR_H))
                     .justify(Justify::Center)
-                    .gap(line_gap)
+                    .gap(0.0)
                     .child(
                         El::text(tr("settings_a.mcp.custom_server"), FS_EMPHASIS, fg_text())
                             .medium()

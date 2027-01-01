@@ -7,10 +7,12 @@ use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text_weight, text_width_px, text_width_px_weight};
-use crate::view::theme::{ALPHA_HOVER, CONTROL_LARGE, CONTROL_COMPACT, FS_BODY, FS_EMPHASIS, FS_SMALL, RADIUS_MD, control_border, dim, disabled, fg_text, muted, over, readable_ink, wash};
-use crate::view::theme::{ICON_LG, ICON_MD};
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL,
+    ICON_LG, ICON_MD, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, RADIUS_XS, SPACE_3XL, SPACE_MD,
+    SPACE_SM, SPACE_XL, control_border, dim, disabled, fg_text, muted, over, readable_ink, wash,
+};
 use crate::view::widgets::{ElExt, is_hovered, loading_spinner};
-use crate::view::theme::{FS_CAPTION, LINE_H_SMALL, LINE_H_TITLE, RADIUS_XS, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XL};
 
 /// Visual variants of the shared button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -317,7 +319,8 @@ impl<'a> Button<'a> {
         if spec.semantics == ButtonSemantics::Checked {
             button = button.checked(spec.active);
         }
-        let line_h = lumen_framework::scale::line_height(lumen_framework::scale::drawn_size(&shown, font));
+        let line_h =
+            lumen_framework::scale::line_height(lumen_framework::scale::drawn_size(&shown, font));
         if !spec.label.is_empty() {
             button = button.child(
                 El::text(shown, font, ink)
@@ -921,11 +924,7 @@ mod tests {
 
     #[test]
     fn button_heights_follow_the_control_scale() {
-        for (size, height) in [
-            (ButtonSize::Sm24, 24.0),
-            (ButtonSize::Md32, 32.0),
-            
-        ] {
+        for (size, height) in [(ButtonSize::Sm24, 24.0), (ButtonSize::Md32, 32.0)] {
             assert_eq!(size.height(), height);
         }
     }

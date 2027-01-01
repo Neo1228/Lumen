@@ -1,7 +1,7 @@
 //! Terminal grid rows: cell colours, underlines and text runs.
 
 use super::*;
-use crate::view::theme::{SPACE_XS};
+use crate::view::theme::{SPACE_XS, over, wash};
 
 /// Terminal grid text size and row height from the preference (default 12.5px / 19px).
 /// Text advances are fractional; drawn carets sit on the half-pixel grid.

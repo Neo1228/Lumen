@@ -2,7 +2,7 @@
 //! used to host, sized to the pane, then the facts footer while reading. A second file pane,
 //! whose buffer is not the live one, shows its text and takes over when pressed.
 
-use crate::theme_tokens::{SPACE_MD};
+use crate::theme_tokens::SPACE_MD;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::viewer::inspector_viewer_body;
 use crate::view::inspector::viewer_header::{
@@ -11,10 +11,8 @@ use crate::view::inspector::viewer_header::{
 use crate::view::inspector::viewer_markdown::set_preview_anchor;
 use crate::view::prelude::*;
 use crate::view::text::{file_lang, mono_width};
-use crate::view::theme::{FS_SMALL, canvas, fg_text, muted};
+use crate::view::theme::{CONTROL, FS_BODY, FS_SMALL, LINE_H_SMALL, canvas, fg_text, muted};
 use lumen_i18n::Arg;
-use crate::view::theme::{FS_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL};
 
 /// The diff or conflict view of the Source Control tab, drawn in the centre pane.
 pub(in crate::view) fn diff_pane(state: &State, width: f32, height: f32) -> El {

@@ -22,11 +22,12 @@ use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, memo};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::wrap_code_line;
-use crate::view::theme::{LINE_H_SMALL, RADIUS_MD, code_bg, code_border, dim, edges, muted, over};
+use crate::view::theme::{
+    FS_CAPTION, LINE_H_SMALL, RADIUS_MD, code_bg, code_border, dim, edges, muted, over,
+};
 use crate::view::widgets::{blank, fixed_label, is_hovered, spacer};
 use std::cell::RefCell;
 use std::rc::Rc;
-use crate::view::theme::{FS_CAPTION};
 
 /// Horizontal scroll lane: the 12px track reserved while text overflows.
 pub(super) const SCROLLBAR_STRIP: f32 = 12.0;

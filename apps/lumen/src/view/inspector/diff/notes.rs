@@ -1,11 +1,10 @@
 //! Line selection, review note cards and the note draft of the diff rows.
 
 use super::*;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{FS_CAPTION};
-use crate::view::theme::{CONTROL_COMPACT, LINE_H_SMALL};
-use crate::view::theme::FS_SMALL;
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM,
+    SPACE_XS, fg_text, green, inspector_surface, over,
+};
 
 impl Ctx<'_> {
     /// Whether `line` lies inside the range of a saved note.
@@ -81,7 +80,9 @@ impl Ctx<'_> {
             return None;
         }
         let budget = (inner - 14.0).max(40.0);
-        let cols = (budget / mono_width("0", FS_CAPTION).max(1.0)).floor().max(4.0) as usize;
+        let cols = (budget / mono_width("0", FS_CAPTION).max(1.0))
+            .floor()
+            .max(4.0) as usize;
         let height = lines.len() as f32 * QUOTE_LINE_H;
         let mut block = col().size(Size::Fixed(budget), Size::Fixed(height));
         for line in lines {
@@ -93,7 +94,8 @@ impl Ctx<'_> {
                 line.to_owned()
             };
             block = block.child(
-                El::mono(shown, FS_CAPTION, muted()).size(Size::Fixed(budget), Size::Fixed(QUOTE_LINE_H)),
+                El::mono(shown, FS_CAPTION, muted())
+                    .size(Size::Fixed(budget), Size::Fixed(QUOTE_LINE_H)),
             );
         }
         Some(
@@ -132,7 +134,7 @@ impl Ctx<'_> {
         let del_key = format!("scm.diff.note.{id}|note-delete");
         let extra = self.diff.note_extra.get(index).copied().unwrap_or(0.0);
         let quote = self.quote_block(&note.quote, self.width - 16.0 - 16.0);
-        let mut card = self.card_shell(NOTE_H - 8.0 + extra).gap(SPACE_2XS).child(
+        let mut card = self.card_shell(NOTE_H - 8.0 + extra).gap(SPACE_XS).child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
@@ -228,7 +230,7 @@ impl Ctx<'_> {
                 self.state,
                 ScmField::Note,
                 inner,
-                46.0,
+                48.0,
                 2,
                 &tr("inspector.diff.note_placeholder"),
                 &tr("inspector.diff.note_review"),

@@ -2,10 +2,11 @@
 
 use super::*;
 use crate::state::UpdateAction;
-use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_LG};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_SM, RADIUS_XS, SPACE_XS, accent, divider, green, red, yellow,
+};
 
 // ---- what's new --------------------------------------------------------------------
 
@@ -45,7 +46,7 @@ pub(super) fn whats_new_overlay(state: &State, width: f32, height: f32) -> El {
             inner_w - 16.0,
             LINE_H_SMALL,
         );
-        let row_h = 20.0 + 2.0 + text_h;
+        let row_h = LINE_H_BODY + SPACE_XS + text_h;
         if made > 0 {
             body_h += 12.0;
         }
@@ -224,7 +225,7 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
                 |s: &mut State| s.close_update_dialog(),
             ),
         );
-    let panel_h = 38.0 + 34.0;
+    let panel_h = 2.0 * CONTROL_LARGE + 1.0;
     let widths = state.layout_widths();
     let left = (widths.rail + 8.0)
         .clamp(8.0, (width - panel_w - 8.0).max(8.0))
@@ -275,7 +276,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
     let notes_lines: Vec<String> = notes_text
         .as_deref()
         .map(|notes| {
-            wrap_to_width(notes, FS_SMALL, inner_w, false)
+            crate::view::text::wrap_help(notes, FS_SMALL, inner_w)
                 .into_iter()
                 .take(6)
                 .collect()
@@ -283,32 +284,36 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
         .unwrap_or_default();
     let mut extras_h = 0.0;
     if assurance_line.is_some() {
-        extras_h += 18.0 + 8.0;
+        extras_h += LINE_H_SMALL + SPACE_MD;
     }
     if stage_line.is_some() {
-        extras_h += 18.0 + 8.0;
+        extras_h += LINE_H_SMALL + SPACE_MD;
     }
     if !notes_lines.is_empty() {
-        extras_h += 18.0 + 8.0 + notes_lines.len() as f32 * 16.0 + 8.0;
+        extras_h += LINE_H_SMALL + SPACE_MD + notes_lines.len() as f32 * 16.0 + 8.0;
     }
     let panel_h = (2.0 * PANEL_PAD
-        + 2.0
         + 24.0
         + 8.0
-        + 22.0
-        + 6.0
+        + LINE_H_BODY
+        + SPACE_MD
         + body_h
         + url_h
         + extras_h
         + 16.0
         + BUTTON_H
-        + 12.0)
+        + SPACE_MD)
         .min((height - 48.0).max(220.0));
     let mut content = col()
         .size(Size::Grow(1.0), Size::Grow(1.0))
         .gap(SPACE_MD)
         .child(title_line(&label, inner_w))
-        .child(fixed_label_medium(&heading, FS_BODY, outcome_color, LINE_H_BODY))
+        .child(fixed_label_medium(
+            &heading,
+            FS_BODY,
+            outcome_color,
+            LINE_H_BODY,
+        ))
         .child(body_el);
     if url.is_some_and(|url| !url.is_empty()) {
         content = content.child(notes_link("update.notes"));

@@ -7,7 +7,7 @@
 //! * [`wants_ime`] / [`ime_cursor_area`]: the candidate window follows the composer, search and
 //!   picker caret (those fields are painted by the app, not `El::text_input`).
 
-use crate::view::theme::{ICON_LG, ICON_MD};
+use crate::view::theme::{FS_SMALL, HAIRLINE, ICON_LG, ICON_MD, LINE_H_SMALL, SPACE_LG, SPACE_MD};
 use std::cell::{Cell, RefCell};
 
 use lumen_framework::{Announce, FocusRequest, Rect};
@@ -16,11 +16,7 @@ use crate::state::attention_list::AttentionOwner;
 use crate::state::{PickerKind, State};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::text::text_width_px;
-use crate::view::theme::FS_SMALL;
 use lumen_i18n::Arg;
-use crate::view::theme::{SPACE_LG, SPACE_MD};
-use crate::view::theme::{HAIRLINE};
-use crate::view::theme::LINE_H_SMALL;
 
 thread_local! {
     /// The last input was a key (not a pointer press): focus requests are allowed.
@@ -216,7 +212,7 @@ const QUICK_GAP: f32 = SPACE_MD;
 const JUMP_DIALOG_W: f32 = 900.0;
 const JUMP_TOP_FRAC: f32 = 0.10;
 const JUMP_TOP_MAX: f32 = 65.0;
-const JUMP_INSET: f32 = SPACE_LG + HAIRLINE;
+const JUMP_INSET: f32 = SPACE_LG;
 const JUMP_PAD_X: f32 = SPACE_LG;
 const JUMP_ICON: f32 = ICON_LG;
 const JUMP_GAP: f32 = SPACE_MD;
@@ -244,19 +240,14 @@ fn picker_query_caret(kind: PickerKind, width: f32, height: f32, shown: &str) ->
             let left = ((width - dialog_w) / 2.0).round();
             let top = (height * JUMP_TOP_FRAC).min(JUMP_TOP_MAX).round();
             let list_w = (dialog_w - 2.0 * JUMP_INSET).max(120.0);
-            let pill_w = (text_width_px(
-                &tr("picker.key.filter"),
-                FS_SMALL,
-                false,
-            ) + 12.0
-                + 6.0
-                + 20.0)
-                .ceil();
+            let pill_w =
+                (text_width_px(&tr("picker.key.filter"), FS_SMALL, false) + 12.0 + 6.0 + 20.0)
+                    .ceil();
             let budget = (list_w - 2.0 - 24.0 - 14.0 - 12.0 - pill_w - 24.0).max(40.0);
             let query = text_width_px(shown, crate::view::theme::FS_EMPHASIS, false).min(budget);
             Some(Rect::new(
                 left + JUMP_INSET + JUMP_PAD_X + JUMP_ICON + JUMP_GAP + query,
-                top + JUMP_INSET + 19.0,
+                top + JUMP_INSET + 18.0,
                 1.5,
                 20.0,
             ))

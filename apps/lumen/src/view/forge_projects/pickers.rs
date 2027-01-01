@@ -1,9 +1,10 @@
 //! The project picker and option overlays.
 
 use super::*;
-use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, LINE_H_SMALL, ROW_DETAIL_H};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, SPACE_LG, SPACE_MD, SPACE_SM,
+};
 
 /// The picker popover: search, accessible projects, and add-by-URL/paste.
 pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
@@ -13,16 +14,16 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
     let filtered = picker_filter_projects(&projects.list, &projects.picker_query);
     let rows = filtered.iter().take(8).collect::<Vec<_>>();
     let list_h = if projects.loading_list && rows.is_empty() {
-        34.0
+        CONTROL_LARGE
     } else if projects.list_error.is_some() && rows.is_empty() {
-        40.0
+        ROW_DETAIL_H
     } else if rows.is_empty() {
-        34.0
+        CONTROL_LARGE
     } else {
-        rows.len() as f32 * 44.0
+        rows.len() as f32 * ROW_DETAIL_H
     };
     let paste_error_h = if projects.paste_error.is_some() {
-        18.0
+        LINE_H_SMALL
     } else {
         0.0
     };
@@ -121,7 +122,7 @@ fn picker_search(state: &State, width: f32, key_prefix: &str) -> El {
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .child(search)
-        .child(hairline(over(divider(), t().surface), 1.0).absolute(0.0, 43.0))
+        .child(hairline(over(divider(), t().surface), 1.0).absolute(0.0, ROW_DETAIL_H - 1.0))
 }
 
 /// The projects that match, or why there are none.
@@ -201,9 +202,9 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
                         .padding(Edges::xy(SPACE_LG, 0.0))
                         .child(
                             col()
-                                .size(Size::Fixed(width - 24.0), Size::Fixed(CONTROL_LARGE))
+                                .size(Size::Fixed(width - 24.0), Size::Fixed(2.0 * LINE_H_SMALL))
                                 .justify(Justify::Center)
-                                .gap(HAIRLINE)
+                                .gap(0.0)
                                 .child(
                                     El::text(title, FS_SMALL, fg_text())
                                         .medium()
@@ -213,7 +214,7 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
                                 .child(
                                     El::text(subtitle, FS_CAPTION, muted())
                                         .fit_content()
-                                        .height(Size::Fixed(13.0)),
+                                        .height(Size::Fixed(LINE_H_SMALL)),
                                 ),
                         ),
                     move |s: &mut State| s.projects_pick(index),

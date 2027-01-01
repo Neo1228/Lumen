@@ -1,9 +1,11 @@
 //! The Files tab toolbar and per-file headers.
 
 use super::*;
-use crate::view::theme::{SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, ROW_DETAIL_H};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_INNER, FS_SMALL, ICON_LG, ICON_MD, ICON_SM, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM,
+    SPACE_XS, canvas, edges, fg_text, green, over, red,
+};
 
 pub(super) fn status_kind(status: &str) -> ScmKind {
     match status {
@@ -117,12 +119,14 @@ pub(super) fn file_header(
             .gap(SPACE_XS);
         if file.additions > 0 {
             counts = counts.child(
-                El::text(plus, FS_SMALL, green()).size(Size::Fixed(plus_w), Size::Fixed(LINE_H_SMALL)),
+                El::text(plus, FS_SMALL, green())
+                    .size(Size::Fixed(plus_w), Size::Fixed(LINE_H_SMALL)),
             );
         }
         if file.deletions > 0 {
             counts = counts.child(
-                El::text(minus, FS_SMALL, red_text()).size(Size::Fixed(minus_w), Size::Fixed(LINE_H_SMALL)),
+                El::text(minus, FS_SMALL, red_text())
+                    .size(Size::Fixed(minus_w), Size::Fixed(LINE_H_SMALL)),
             );
         }
         right = right.child(counts);
@@ -159,7 +163,7 @@ pub(super) fn file_header(
                             .child(if viewed {
                                 El::icon(icons::svg(AppIcon::Check), ICON_SM, t().on_accent)
                             } else {
-                                row().size(Size::Fixed(10.0), Size::Fixed(10.0))
+                                row().size(Size::Fixed(ICON_SM), Size::Fixed(ICON_SM))
                             }),
                     )
                     .then_if(wide, |el| {
@@ -458,7 +462,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
                         .role("radio")
                         .size(
                             Size::Fixed((seg_w_one - if i > 0 { 1.0 } else { 0.0 }).max(20.0)),
-                            Size::Fixed(26.0),
+                            Size::Fixed(CONTROL_COMPACT),
                         )
                         .center()
                         .child(

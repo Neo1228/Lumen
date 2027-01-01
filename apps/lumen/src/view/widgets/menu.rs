@@ -4,11 +4,10 @@ use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_CAPTION, RADIUS_MD, disabled, wash};
+use crate::view::theme::{
+    FS_CAPTION, ICON_MD, LINE_H_SMALL, RADIUS_MD, SPACE_MD, SPACE_XL, disabled, wash,
+};
 use crate::view::widgets::is_hovered;
-use crate::view::theme::{SPACE_MD, SPACE_XL};
-use crate::view::theme::LINE_H_SMALL;
 
 const CHEVRON: f32 = ICON_MD;
 const PAD_X: f32 = SPACE_MD;

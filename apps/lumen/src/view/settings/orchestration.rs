@@ -7,7 +7,7 @@ use crate::state::{
     SettingsField, orchestration_usd,
 };
 use crate::theme_tokens::HAIRLINE;
-use crate::theme_tokens::{SPACE_XL, SPACE_MD};
+use crate::theme_tokens::{SPACE_MD, SPACE_XL};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, control_fill, text_field};
 use crate::view::settings::i18n::tr;
@@ -17,17 +17,16 @@ use crate::view::settings::rows::{
     settings_group_marker, settings_group_marker_desc, settings_info_row, settings_switch_row,
 };
 use crate::view::text::{text_width_px_weight, wrap_to_width};
-use crate::view::theme::{FS_EMPHASIS, ICON_LG, ICON_MD, ICON_XL, RADIUS_MD, RADIUS_SM, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{control_border, fg_text, muted, over, red, select_fill, wash};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL,
+    ICON_LG, ICON_MD, ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_PILL, RADIUS_SM,
+    SPACE_LG, SPACE_SM, SPACE_XS, control_border, fg_text, muted, over, red, select_fill, wash,
+};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered};
-use crate::view::theme::{FS_BODY, FS_SMALL, LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
-use crate::view::theme::FS_CAPTION;
-use crate::view::theme::RADIUS_PILL;
 
 /// Skill setup card: icon tile, status pill, error, description, action.
 const SKILL_PAD_Y_PX: f32 = SPACE_XL;
-const SKILL_TOP_PX: f32 = 5.0;
+const SKILL_TOP_PX: f32 = SPACE_XS;
 const SKILL_TILE_PX: f32 = 40.0;
 const SKILL_GAP_PX: f32 = SPACE_XL;
 const SKILL_TITLE_FS_PX: f32 = FS_EMPHASIS;
@@ -51,7 +50,7 @@ fn status_pill(text: &str, tone: Color, base: Color) -> (El, f32) {
         fill,
         Some((border, 1.0)),
         8.0,
-        22.0,
+        CONTROL_INNER,
         RADIUS_PILL,
         Some(base),
     );
@@ -137,7 +136,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         .child(title_row);
     let mut head_h = title_row_h;
     if let Some(error) = &error {
-        let lines = wrap_to_width(error, FS_SMALL, text_w, false);
+        let lines = crate::view::text::wrap_help(error, FS_SMALL, text_w);
         let h = SKILL_ERROR_LINE_PX * lines.len().max(1) as f32;
         let mut err_col = col().size(Size::Fixed(text_w), Size::Fixed(h));
         for line in &lines {
@@ -162,7 +161,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         .child(tile)
         .child(text_col);
     let desc = tr("settings.orchestration_tools_desc");
-    let desc_lines = wrap_to_width(&desc, SKILL_DESC_FS_PX, inner_w, false);
+    let desc_lines = crate::view::text::wrap_help(&desc, SKILL_DESC_FS_PX, inner_w);
     // One pixel more than the line box alone gives.
     let desc_h = (SKILL_DESC_LINE_PX * desc_lines.len().max(1) as f32 + 1.0).ceil();
     let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
@@ -177,7 +176,8 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     let key = format!("{kp}settings.orch.recheck");
     let hovered = is_hovered(state, &key);
     let label = tr("settings.orchestration_recheck");
-    let label_w = text_width_px_weight(&label, FS_EMPHASIS, lumen_framework::FontWeight::Medium) + 1.0;
+    let label_w =
+        text_width_px_weight(&label, FS_EMPHASIS, lumen_framework::FontWeight::Medium) + 1.0;
     let button_w = 10.0 + 14.0 + 6.0 + label_w + 10.0;
     let recheck = crate::view::widgets::press::Pressable::new(key, label.clone())
         .rest(if hovered {
@@ -249,11 +249,11 @@ fn starter_card(
     let summary = tr(starter.summary);
     let text_w = (width - 2.0 - 32.0 - 32.0 - 12.0).max(80.0);
     let title_lines = wrap_to_width(&title, TITLE_FS_PX, text_w, true);
-    let summary_lines = wrap_to_width(&summary, FS_SMALL, text_w, false);
+    let summary_lines = crate::view::text::wrap_help(&summary, FS_SMALL, text_w);
     let title_h = TITLE_LINE_H_PX * title_lines.len().max(1) as f32;
     let summary_h = DESC_LINE_H_PX * summary_lines.len().max(1) as f32;
     let text_h = title_h + 4.0 + summary_h;
-    let natural = 2.0 + 16.0 + text_h.max(34.0);
+    let natural = 2.0 + 16.0 + text_h.max(CONTROL_LARGE);
     let height = forced.map_or(natural, |h| h.max(natural));
     let key = format!("{kp}settings.orch.starter.{}", starter.id);
     let hovered = is_hovered(state, &key);
@@ -282,10 +282,10 @@ fn starter_card(
             muted(),
         ));
     let tile_col = col()
-        .size(Size::Fixed(32.0), Size::Fixed(text_h.max(34.0)))
+        .size(Size::Fixed(32.0), Size::Fixed(text_h.max(CONTROL_LARGE)))
         .padding(Edges {
             left: 0.0,
-            top: 2.0,
+            top: 0.0,
             right: 0.0,
             bottom: 0.0,
         })

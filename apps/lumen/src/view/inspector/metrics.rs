@@ -1,10 +1,10 @@
 //! Metrics of the right inspector: diff/conflict headers, metadata chips, the activity bar and
 //! search rows.
 
-use crate::view::theme::LINE_H_BODY;
-use crate::view::theme::{ICON_MD, ICON_SM};
-use crate::view::theme::{FS_BODY, LINE_H_SMALL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM};
-use crate::view::theme::{CONTROL, CONTROL_INNER, CONTROL_LARGE};
+use crate::view::theme::{
+    CONTROL, CONTROL_INNER, CONTROL_LARGE, FS_BODY, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
+    SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM,
+};
 
 /// Diff/conflict header rows: 36px title row over a 28px toolbar, 8px left / 12px right padding.
 pub(super) const HEADER_ROW1_H_PX: f32 = CONTROL_LARGE;

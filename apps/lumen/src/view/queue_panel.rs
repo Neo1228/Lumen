@@ -3,22 +3,22 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::State;
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::chat::metrics::format_usd;
 use crate::view::chat::tools::tool_row_target;
 use crate::view::composer::{composer_offers_stop, composer_row_height};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, humanize_tool, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, dim, edges, fg_text, muted};
-use crate::view::theme::{ICON_LG, ICON_SM, RADIUS_SM};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, LINE_H_TITLE, RADIUS_SM, dim, edges, fg_text, muted,
+};
 use crate::view::todo_panel::{TODO_CLOSED_H, TODO_ROW_H, todo_expanded};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::enter::{self, Side};
 use crate::view::widgets::{ghost_hover_fill, icon_button, is_hovered, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Height of one queue row: a 13px text on a 20px line, 4px above and below, plus the 8px row
 /// padding.
@@ -567,7 +567,10 @@ fn queue_row(
             ],
         ))
         .child(El::icon(icons::svg(AppIcon::ListEnd), ICON_LG, muted()))
-        .child(El::text(shown, FS_BODY, t().text).size(Size::Fixed(preview_w), Size::Fixed(LINE_H_BODY)))
+        .child(
+            El::text(shown, FS_BODY, t().text)
+                .size(Size::Fixed(preview_w), Size::Fixed(LINE_H_BODY)),
+        )
         .then_if(waiting.is_some(), |line| {
             line.child(
                 El::text(waiting.clone().unwrap_or_default(), FS_SMALL, muted())

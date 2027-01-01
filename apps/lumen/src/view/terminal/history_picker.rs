@@ -1,9 +1,10 @@
 //! The command history picker.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_CAPTION, FS_SMALL, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, SPACE_MD,
+    SPACE_SM, SPACE_XS, edges, muted, over,
+};
 
 /// Command history palette floating at the top left of the grid.
 pub(super) fn history_picker_el(

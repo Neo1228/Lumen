@@ -1,7 +1,10 @@
 //! Image diff panel of Source Control: a changed raster image shown side by side, as an onion
 //! skin or with a swipe split, under a caption naming what changed and a mode switch.
 
-use crate::view::theme::ALPHA_ROW_HOVER;
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, LINE_H_SMALL, SPACE_LG, SPACE_MD,
+    SPACE_XS, accent, divider, fg_text, muted,
+};
 use lumen_editor::image_compare::CompareMode;
 use lumen_framework::Image;
 
@@ -11,12 +14,9 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_CAPTION, SPACE_MD, SPACE_LG, SPACE_XS, accent, divider, fg_text, muted};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{hairline, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 const CAPTION_H: f32 = CONTROL_COMPACT;
 const TOOLBAR_H: f32 = CONTROL_LARGE;

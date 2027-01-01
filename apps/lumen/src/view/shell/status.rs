@@ -9,13 +9,12 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, format_tokens, text_width_px, text_width_px_weight};
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{ALPHA_HOVER, FS_CAPTION, LINE_H_SMALL, RADIUS_SM, STATUS_H, dim, edges, fg_text, muted};
-use crate::view::theme::{ALPHA_SOFT, ALPHA_TINT, RADIUS_XS, RADIUS_MD};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_SOFT, ALPHA_TINT, CONTROL_COMPACT, FS_CAPTION, ICON_SM, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, RADIUS_XS, SPACE_LG, STATUS_H, dim, edges, fg_text, muted,
+};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{SPACE_LG};
-use crate::view::theme::{CONTROL_COMPACT};
 
 /// Side padding of the bar.
 const BAR_PAD: f32 = SPACE_LG;
@@ -356,8 +355,9 @@ fn usage_strip(state: &State, providers: &[(String, String)], width: f32) -> El 
             "shell.status.usage_used"
         });
         let w = (text_width_px(&word, FS_CAPTION, false) + 1.0).ceil();
-        strip = strip
-            .child(El::text(word, FS_CAPTION, dim()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)));
+        strip = strip.child(
+            El::text(word, FS_CAPTION, dim()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+        );
     }
     for (provider, text) in providers {
         let label = tr_args(

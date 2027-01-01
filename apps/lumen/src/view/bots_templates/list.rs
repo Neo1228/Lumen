@@ -1,11 +1,13 @@
 //! The template list: header, category chips and rows.
 
 use super::*;
-use crate::theme_tokens::{HAIRLINE, SPACE_XS, SPACE_MD};
-use crate::view::theme::{SPACE_XL};
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_XS, ROW_DETAIL_H, SPACE_XL, TEXT_PAIR_H, control_border, edges,
+    fg_text, muted, select_fill,
+};
 use crate::view::widgets::chip::Chip;
-use crate::view::theme::{FS_BODY, LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, ROW_DETAIL_H};
 
 pub(super) fn header(state: &State, panel_w: f32) -> El {
     let title = tr("Bot templates");
@@ -249,7 +251,7 @@ pub(super) fn row_height(template: &'static Template, w: f32) -> f32 {
     let extra = row_summary(template, row_text_width(w))
         .len()
         .saturating_sub(1);
-    ROW_H + extra as f32 * 17.0
+    ROW_H + extra as f32 * LINE_H_SMALL
 }
 
 pub(super) fn template_row(
@@ -286,7 +288,8 @@ pub(super) fn template_row(
                 .radius(RADIUS_XS)
                 .center()
                 .child(
-                    El::text(label, FS_CAPTION, muted()).size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
+                    El::text(label, FS_CAPTION, muted())
+                        .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }
@@ -306,11 +309,11 @@ pub(super) fn template_row(
                 .child(avatar(template.id, &title, 32.0))
                 .child({
                     let lines = row_summary(template, text_w);
-                    let extra = lines.len().saturating_sub(1) as f32 * 17.0;
+                    let extra = lines.len().saturating_sub(1) as f32 * LINE_H_SMALL;
                     let mut text = col()
-                        .size(Size::Fixed(text_w), Size::Fixed(36.0 + extra))
+                        .size(Size::Fixed(text_w), Size::Fixed(TEXT_PAIR_H + extra))
                         .justify(Justify::Center)
-                        .gap(HAIRLINE)
+                        .gap(0.0)
                         .child(title_row);
                     for line in &lines {
                         text = text.child(fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL));

@@ -2,20 +2,17 @@
 //! blocks, and the token and cost figures of a turn.
 
 use crate::state::{BreakTotal, Msg, UsageParts};
-use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_tokens, text_width_px};
-use crate::view::theme::ICON_LG;
-use crate::view::theme::{FS_SMALL, dim, edges};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_BODY, FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_LG, LINE_H_SMALL,
+    RADIUS_XS, SPACE_3XL, dim, edges,
+};
 use crate::view::widgets::is_hovered;
 pub(in crate::view) use lumen_core::pricing::format_usd;
 use lumen_i18n::Arg;
-use crate::view::theme::{RADIUS_XS, SPACE_3XL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, LINE_H_SMALL};
-use crate::view::theme::FS_TITLE;
-use crate::view::theme::FS_BODY;
-use crate::view::theme::FS_EMPHASIS;
 
 /// Body line height as a multiple of the body font size.
 pub(super) const BODY_LINE_HEIGHT_RATIO: f32 = 1.5;

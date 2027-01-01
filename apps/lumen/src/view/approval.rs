@@ -29,7 +29,6 @@ use crate::view::text::file_lang;
 use crate::view::text::{
     fit_text, humanize_tool, mono_width, text_width_px, text_width_px_weight, wrap_to_width,
 };
-use crate::view::theme::{FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, dim, edges, fg_body, fg_text, muted};
 use crate::view::user_input_card;
 use crate::view::widgets::chip::{Chip, ChipTone};
 use crate::view::widgets::controls::{ButtonSize, ButtonSpec, ButtonVariant};

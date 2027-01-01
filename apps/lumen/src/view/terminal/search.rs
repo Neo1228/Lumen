@@ -1,10 +1,10 @@
 //! The find bar of the terminal.
 
 use super::*;
-use crate::view::theme::{ICON_MD, ICON_SM};
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_MD,
+    SPACE_MD, SPACE_SM, SPACE_XS, muted, over,
+};
 
 pub(super) const SEARCH_W: f32 = 340.0;
 

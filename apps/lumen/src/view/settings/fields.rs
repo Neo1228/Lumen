@@ -8,13 +8,12 @@ use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX};
 use crate::view::settings::rows::page_content_w;
-use crate::view::text::{text_width_px, wrap_to_width};
-use crate::view::theme::ICON_XL;
-use crate::view::theme::{Elevation, FS_SMALL, ICON_MD, RADIUS_MD};
-use crate::view::theme::{control_border, dim, fg_text, muted, wash};
+use crate::view::text::text_width_px;
+use crate::view::theme::{
+    CONTROL_LARGE, Elevation, FS_EMPHASIS, FS_SMALL, ICON_MD, ICON_XL, RADIUS_MD, SPACE_LG,
+    control_border, dim, fg_text, muted, wash,
+};
 use unicode_segmentation::UnicodeSegmentation;
-use crate::view::theme::{FS_EMPHASIS, SPACE_LG};
-use crate::view::theme::{CONTROL_LARGE};
 
 /// Fill of a settings control: a faint wash in dark, none in light.
 pub(in crate::view) fn control_fill() -> Color {
@@ -254,7 +253,7 @@ pub(in crate::view) fn fill_text(text: &str, size: f32, max_width: f32) -> Strin
 pub(in crate::view) fn muted_line(text: String, budget: f32) -> El {
     // Wraps instead of cutting: a note or an error is read whole. It sits on the card's own
     // inset, in line with the row titles above it.
-    let lines = wrap_to_width(&text, DESC_FS_PX, budget.max(80.0), false);
+    let lines = crate::view::text::wrap_help(&text, DESC_FS_PX, budget.max(80.0));
     let height = lines.len().max(1) as f32 * DESC_LINE_H_PX + 20.0;
     let mut block = col()
         .size(Size::Grow(1.0), Size::Fixed(height))
@@ -311,7 +310,9 @@ pub(in crate::view) fn primary_action_button(
 /// Width [`action_button`] gives a translated label at the current pane width.
 pub(in crate::view) fn action_button_width(label: &str) -> f32 {
     let shown = tr(label);
-    let natural = (text_width_px(&shown, FS_EMPHASIS, true) + 32.0).ceil().max(56.0);
+    let natural = (text_width_px(&shown, FS_EMPHASIS, true) + 32.0)
+        .ceil()
+        .max(56.0);
     natural.min(page_content_w().max(56.0))
 }
 
@@ -323,7 +324,9 @@ pub(in crate::view) fn action_button(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let shown = tr(label);
-    let natural = (text_width_px(&shown, FS_EMPHASIS, true) + 32.0).ceil().max(56.0);
+    let natural = (text_width_px(&shown, FS_EMPHASIS, true) + 32.0)
+        .ceil()
+        .max(56.0);
     // A pane narrower than the button caps it; `outline_button` ellipsizes the label to fit.
     let width = natural.min(page_content_w().max(56.0));
     outline_button(state, &shown, &format!("{key_prefix}settings.{id}"), width).on_press(on_press)

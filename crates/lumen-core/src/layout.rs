@@ -51,11 +51,11 @@ pub const INBOX_MAX_PREVIEW_LINES: usize = 2;
 
 /// Settings page content height of an empty install at 1512x948, plus one row per listed item.
 pub const SETTINGS_BASE_CONTENT_H: f32 = 1350.0;
-pub const SETTINGS_ROW_H: f32 = 58.5;
+pub const SETTINGS_ROW_H: f32 = 56.0;
 
 /// Chrome around the file viewer body (inspector header, path row, tabs); the body then
 /// loses another 16px of padding.
-pub const VIEWER_CHROME_H: f32 = 118.0;
+pub const VIEWER_CHROME_H: f32 = 108.0;
 pub const VIEWER_BODY_PAD: f32 = 16.0;
 pub const VIEWER_ROW_H: f32 = 20.0;
 pub const VIEWER_FOOTER_H: f32 = 28.0;

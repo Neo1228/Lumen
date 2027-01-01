@@ -130,6 +130,12 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_confirm_delete_workspace();
     }),
     ("confirm-rename", |state| state.scene_confirm_rename()),
+    ("pressed-button", |state| state.scene_pressed_button(true)),
+    ("light-pressed-button", |state| {
+        state.scene_pressed_button(false)
+    }),
+    ("pressed-row", |state| state.scene_pressed_row(true)),
+    ("light-pressed-row", |state| state.scene_pressed_row(false)),
     ("export-dialog", |state| state.scene_export_dialog()),
     ("sidebar-collapsed", |state| state.scene_sidebar_collapsed()),
     ("sidebar-light", |state| {
@@ -176,6 +182,20 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
 ];
 
 impl State {
+    /// The primary button of a dialog while it is held down.
+    fn scene_pressed_button(&mut self, dark: bool) {
+        self.set_theme(dark);
+        self.scene_confirm_rename();
+        self.host.scene_pressed = Some("confirm.accept");
+    }
+
+    /// A row of the session list while it is held down.
+    fn scene_pressed_row(&mut self, dark: bool) {
+        self.set_theme(dark);
+        self.home();
+        self.host.scene_pressed = Some("session.1");
+    }
+
     pub(crate) fn scene_inbox_items(&mut self) {
         let session_id = self
             .active_session()

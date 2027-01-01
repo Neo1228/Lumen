@@ -8,16 +8,15 @@ use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::ALPHA_FAINT;
-use crate::view::theme::ALPHA_HOVER_STRONG;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_XS, dim, edges, fg_body, fg_text, muted, over};
-use crate::view::theme::{ICON_LG, ICON_MD};
+use crate::view::theme::{
+    ALPHA_FAINT, ALPHA_HOVER_STRONG, CONTROL, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION,
+    FS_SMALL, ICON_LG, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_XS, dim, edges,
+    fg_body, fg_text, muted, over,
+};
 use crate::view::widgets::{
     ScrollThumb, is_hovered, loading_spinner, scroll_thumb, spacer, thumb_len,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_INNER, CONTROL_LARGE};
 
 /// One suggestion row height.
 const ROW_H: f32 = CONTROL_LARGE;
@@ -174,8 +173,10 @@ pub(in crate::view) fn mention_popup(
             .child(name_runs(&name, &query));
         if !dir.is_empty() {
             let shown_w = text_width_px(&dir, FS_CAPTION, false) + 1.0;
-            line = line
-                .child(El::text(dir, FS_CAPTION, dim()).size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)));
+            line = line.child(
+                El::text(dir, FS_CAPTION, dim())
+                    .size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)),
+            );
         }
         panel = panel.child(line.on_press(move |s: &mut State| s.mention_popup_accept(index)));
     }

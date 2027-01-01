@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_INNER};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_TINT, CONTROL_INNER, FS_CAPTION, LINE_H_SMALL, RADIUS_SM, fg_text, muted,
+};
 
 /// Active / Sleeping / Archived chips with the counts the other views hold.
 pub(super) fn filter_row(state: &State, section: &WorkspaceSection) -> El {

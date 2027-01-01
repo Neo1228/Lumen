@@ -1,11 +1,10 @@
 //! Paging and source failures under the table.
 
 use super::*;
-use crate::view::theme::SPACE_XS;
-use crate::view::theme::{CONTROL, CONTROL_LARGE, ROW_DETAIL_H};
-use crate::view::theme::FS_SMALL;
-use crate::view::theme::LINE_H_SMALL;
-use crate::view::theme::LINE_H_BODY;
+use crate::view::theme::{
+    CONTROL, CONTROL_LARGE, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H,
+    SPACE_XS, yellow,
+};
 
 /// The amber partial-failure row shown under the table header.
 pub(super) fn failure_row(state: &State, main_w: f32, key_prefix: &str) -> Option<El> {

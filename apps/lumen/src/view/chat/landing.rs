@@ -6,21 +6,19 @@
 
 use crate::icons::AppIcon;
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ALPHA_FAINT, FS_DISPLAY};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, divider, fg_text, muted, wash, yellow};
-use crate::view::theme::{ICON_LG, ICON_SM};
+use crate::view::theme::{
+    ALPHA_FAINT, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_DISPLAY, FS_SMALL, ICON_LG, ICON_SM,
+    LINE_H_BODY, LINE_H_DISPLAY, LINE_H_SMALL, RADIUS_MD, divider, fg_text, muted, wash, yellow,
+};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::fixed_label;
 use crate::view::widgets::keys::{KeyStyle, key_cap};
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
-use crate::view::theme::LINE_H_DISPLAY;
 
 macro_rules! lucide {
     ($body:expr) => {
@@ -178,7 +176,8 @@ fn git_banner(width: f32) -> (f32, El) {
         false,
     );
     let link = tr("sidebar_home.landing.install_git");
-    let height = 24.0 + 18.0 + 2.0 + (16.0 + 2.0) * desc_lines.len() as f32 + 2.0 + 16.0 + 2.0;
+    let desc_h = LINE_H_SMALL * desc_lines.len() as f32;
+    let height = 2.0 * SPACE_LG + 2.0 * (LINE_H_SMALL + SPACE_XS) + desc_h;
     let mut text = col()
         .size(Size::Grow(1.0), Size::Fixed(height - 24.0))
         .gap(SPACE_XS)
@@ -187,26 +186,29 @@ fn git_banner(width: f32) -> (f32, El) {
                 .medium()
                 .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)),
         );
+    let mut desc = col().size(Size::Fixed(inner), Size::Fixed(desc_h));
     for line in &desc_lines {
-        text = text.child(fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL));
+        desc = desc.child(fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL));
     }
+    text = text.child(desc);
     let link_w = text_width_px_weight(&link, FS_SMALL, FontWeight::Medium);
-    text = text
-        .child(row().size(Size::Fixed(1.0), Size::Fixed(2.0)))
-        .child(
-            crate::view::widgets::press::Pressable::new("home.landing.install_git", link.clone())
-                .frame(row())
-                .size(Size::Fixed(link_w + 4.0 + 12.0 + 2.0), Size::Fixed(LINE_H_SMALL))
-                .gap(SPACE_XS)
-                .align(Align::Center)
-                .on_press(|s: &mut State| s.open_git_download_page())
-                .child(
-                    El::text(link, FS_SMALL, t().accent)
-                        .medium()
-                        .size(Size::Fixed(link_w + 1.0), Size::Fixed(LINE_H_SMALL)),
-                )
-                .child(El::icon(EXTERNAL_LINK, ICON_SM, t().accent)),
-        );
+    text = text.child(
+        crate::view::widgets::press::Pressable::new("home.landing.install_git", link.clone())
+            .frame(row())
+            .size(
+                Size::Fixed(link_w + 4.0 + 12.0 + 2.0),
+                Size::Fixed(LINE_H_SMALL),
+            )
+            .gap(SPACE_XS)
+            .align(Align::Center)
+            .on_press(|s: &mut State| s.open_git_download_page())
+            .child(
+                El::text(link, FS_SMALL, t().accent)
+                    .medium()
+                    .size(Size::Fixed(link_w + 1.0), Size::Fixed(LINE_H_SMALL)),
+            )
+            .child(El::icon(EXTERNAL_LINK, ICON_SM, t().accent)),
+    );
     (
         height,
         row()
@@ -298,7 +300,7 @@ fn buttons_row(state: &State, width: f32) -> (f32, El) {
         State::open_add_repo,
     ));
     let count = buttons.len() as f32;
-    let row_w = buttons.iter().map(|(w, _)| w).sum::<f32>() + 10.0 * (count - 1.0);
+    let row_w = buttons.iter().map(|(w, _)| w).sum::<f32>() + SPACE_MD * (count - 1.0);
     let buttons = buttons.into_iter().map(|(_, button)| button);
     if row_w <= width {
         return (
@@ -310,7 +312,7 @@ fn buttons_row(state: &State, width: f32) -> (f32, El) {
                 .children(buttons),
         );
     }
-    let height = count * BUTTON_H + 10.0 * (count - 1.0);
+    let height = count * BUTTON_H + SPACE_MD * (count - 1.0);
     (
         height,
         col()

@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_SM};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_INNER};
+use crate::view::theme::{
+    CONTROL_INNER, FS_BODY, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
+};
 
 /// The seconds a settled turn's process folds under, `None` while it runs or without tool calls.
 pub(in crate::view) fn worked_fold(msg: &Msg, streaming: bool) -> Option<u32> {
@@ -142,7 +143,10 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
             .align(Align::Center)
             .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
             .child(El::icon(icons::svg(icon), ICON_MD, dim()))
-            .child(El::text(label, FS_BODY, color).size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)));
+            .child(
+                El::text(label, FS_BODY, color)
+                    .size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)),
+            );
         if let Some(counts) = counts {
             toggle = toggle.child(counts);
         }
@@ -151,7 +155,8 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         }
         if let Some(latest) = latest_text {
             toggle = toggle.child(
-                El::text(latest, FS_SMALL, dim()).size(Size::Fixed(latest_w), Size::Fixed(LINE_H_SMALL)),
+                El::text(latest, FS_SMALL, dim())
+                    .size(Size::Fixed(latest_w), Size::Fixed(LINE_H_SMALL)),
             );
         }
         return (META_TOGGLE_H, toggle);

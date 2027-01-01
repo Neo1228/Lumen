@@ -14,13 +14,14 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{SettingsCols, anchored, settings_group_marker};
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{control_border, edges, fg_text, muted, wash};
+use crate::view::theme::{
+    CONTROL_INNER, FS_BODY, FS_CAPTION, ICON_LG, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD,
+    RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, control_border, edges, fg_text, muted, wash,
+};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
-use crate::view::theme::{FS_CAPTION, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_INNER, ROW_DETAIL_H};
-use crate::view::theme::LINE_H_BODY;
-use crate::view::theme::FS_BODY;
+
+/// An app name over its command.
+const OPEN_TEXT_H: f32 = LINE_H_BODY + SPACE_XS + LINE_H_SMALL;
 
 /// A one-line glyph tile for an app: 28px, rounded, with a faint border.
 fn app_tile(app: &OpenInApp) -> El {
@@ -95,7 +96,12 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_SM)
-                .child(fixed_label_medium(&add_label, TITLE_FS_PX, fg_text(), LINE_H_BODY))
+                .child(fixed_label_medium(
+                    &add_label,
+                    TITLE_FS_PX,
+                    fg_text(),
+                    LINE_H_BODY,
+                ))
                 .child(El::icon(
                     icons::svg(AppIcon::ChevronDown),
                     ICON_MD,
@@ -208,7 +214,12 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                         .align(Align::Center)
                         .gap(SPACE_MD)
                         .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, fg_text()))
-                        .child(fixed_label(&tr("Custom app"), TITLE_FS_PX, fg_text(), LINE_H_BODY)),
+                        .child(fixed_label(
+                            &tr("Custom app"),
+                            TITLE_FS_PX,
+                            fg_text(),
+                            LINE_H_BODY,
+                        )),
                     |s: &mut State| s.add_open_in_custom(),
                 ),
         );
@@ -286,7 +297,12 @@ fn app_row(
         .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
         .align(Align::Center)
         .gap(SPACE_MD);
-    title_row = title_row.child(fixed_label_medium(&title, TITLE_FS_PX, fg_text(), LINE_H_BODY));
+    title_row = title_row.child(fixed_label_medium(
+        &title,
+        TITLE_FS_PX,
+        fg_text(),
+        LINE_H_BODY,
+    ));
     if is_default && total > 1 {
         title_row = title_row.child(pill(&tr("Default"), muted()));
     }
@@ -315,19 +331,19 @@ fn app_row(
         true,
         move |s: &mut State| s.remove_open_in(&remove_id),
     );
-    let top_h = 12.0 + ICON_BUTTON.max(20.0 + 4.0 + 15.0);
+    let top_h = 12.0 + ICON_BUTTON.max(OPEN_TEXT_H);
     let mut block = col()
         .size(Size::Grow(1.0), Size::Fixed(0.0))
         .padding(edges(0.0, SPACE_LG, 0.0, SPACE_LG));
-    let mut height = 24.0 + ICON_BUTTON.max(39.0);
+    let mut height = 24.0 + ICON_BUTTON.max(OPEN_TEXT_H);
     let line = row()
-        .size(Size::Grow(1.0), Size::Fixed(ICON_BUTTON.max(39.0)))
+        .size(Size::Grow(1.0), Size::Fixed(ICON_BUTTON.max(OPEN_TEXT_H)))
         .align(Align::Start)
         .gap(SPACE_LG)
         .child(app_tile(app))
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
+                .size(Size::Grow(1.0), Size::Fixed(OPEN_TEXT_H))
                 .gap(SPACE_XS)
                 .child(title_row)
                 .child(
@@ -336,7 +352,10 @@ fn app_row(
                         FS_CAPTION,
                         muted(),
                     )
-                    .size(Size::Fixed((width - 140.0).max(60.0)), Size::Fixed(LINE_H_SMALL)),
+                    .size(
+                        Size::Fixed((width - 140.0).max(60.0)),
+                        Size::Fixed(LINE_H_SMALL),
+                    ),
                 ),
         )
         .child(
@@ -375,7 +394,7 @@ fn app_row(
                 ));
                 if !hint.is_empty() {
                     c = c.child(fixed_label(&tr(hint), FS_CAPTION, muted(), LINE_H_SMALL));
-                    h += 4.0 + 15.0;
+                    h += SPACE_XS + LINE_H_SMALL;
                 }
                 (c.size(Size::Fixed(col_w), Size::Fixed(h)), h)
             };

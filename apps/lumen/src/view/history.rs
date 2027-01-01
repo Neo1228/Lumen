@@ -9,8 +9,11 @@ use crate::view::pages::{pill_button, pill_button_capped, pill_width};
 use crate::view::prelude::*;
 use crate::view::settings::select;
 use crate::view::text::{fit_text, format_tokens, short_time_ago, text_width_px_weight};
-use crate::view::theme::{ALPHA_HOVER, CONTROL, ICON_SM, RADIUS_SM, RADIUS_XS, SPACE_MD, SPACE_SM};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, accent, dim, divider, fg_text, muted, red};
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION,
+    FS_SMALL, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, SPACE_MD,
+    SPACE_SM, accent, dim, divider, fg_text, muted, red,
+};
 use crate::view::widgets::SEARCH_BOX_H;
 use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
@@ -19,8 +22,6 @@ use crate::view::widgets::text_line as line;
 use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, is_hovered, spacer};
 use lumen_core::timeutil::now_secs;
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, SPACE_XS};
 
 const FILTER_H: f32 = CONTROL_LARGE;
 const BULK_H: f32 = CONTROL_LARGE;
@@ -71,7 +72,7 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
                     LINE_H_SMALL,
                 )),
         );
-        total += 18.0 + GAP;
+        total += LINE_H_SMALL + GAP;
     }
     blocks.push(hairline(divider(), 1.0));
     total += 1.0 + GAP;
@@ -461,9 +462,12 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
     // Checkbox (24), ⋯ button, their gaps and the row padding.
     let text_w = (width - 24.0 - OVERFLOW_W - 2.0 * GAP - 2.0 * GAP - 4.0).max(40.0);
     let mut content = col()
-        .size(Size::Fixed(text_w), Size::Fixed(52.0))
+        .size(
+            Size::Fixed(text_w),
+            Size::Fixed(LINE_H_BODY + 2.0 * LINE_H_SMALL),
+        )
         .justify(Justify::Center)
-        .gap(SPACE_XS)
+        .gap(0.0)
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
@@ -497,7 +501,7 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
             ),
             FS_SMALL,
             muted(),
-            17.0,
+            LINE_H_SMALL,
         ))
         .child(line(
             fit_text(&meta, FS_CAPTION, text_w, false),

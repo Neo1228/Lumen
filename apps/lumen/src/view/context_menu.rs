@@ -7,8 +7,10 @@
 //! that row is focusable, so the accessibility signature changes with the active row.
 
 use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::{Elevation, RADIUS_LG};
-use crate::view::theme::{ICON_MD, ICON_LG};
+use crate::view::theme::{
+    Elevation, FS_SMALL, ICON_LG, ICON_MD, MENU_SCRIM_ALPHA, RADIUS_LG, SPACE_MD, SPACE_XL,
+    SPACE_XS,
+};
 use crate::view::widgets::menu::MenuItem;
 
 use crate::state::{MenuAction, MenuCursor, MenuEntry, TabAction, TerminalAction};
@@ -16,21 +18,18 @@ use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::menu_icons;
 use crate::view::prelude::*;
 use crate::view::text::text_width_px;
-use crate::view::theme::{FS_SMALL, MENU_SCRIM_ALPHA};
 use crate::view::widgets::{
     ScrollThumb, elevate, overlay_root, popover_surface, scrim, scroll_thumb, thumb_len,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{SPACE_MD, SPACE_XL};
-use crate::view::theme::{SPACE_SM};
 
-/// The 1px separator with its 6px margins (5px compact).
+/// The 1px separator with the air around it.
 fn group_gap() -> f32 {
-    13.0
+    2.0 * SPACE_XS + 1.0
 }
-/// 6px of padding with the 1px border folded in.
-const PANEL_PAD: f32 = SPACE_SM + HAIRLINE;
-/// Row inset from the panel edge: the 6px padding and the 1px border, widened to the 8px step.
+/// Above the first row and under the last one, as wide as the row inset.
+const PANEL_PAD: f32 = SPACE_MD;
+/// Row inset from the panel edge.
 const SIDE_PAD: f32 = SPACE_MD;
 fn panel_pad() -> f32 {
     PANEL_PAD
@@ -52,7 +51,7 @@ const SHORTCUT_GAP: f32 = SPACE_XL;
 /// The submenu chevron.
 const CHEVRON_PX: f32 = ICON_MD;
 /// Raises a submenu so that its first row is level with its trigger.
-const SUB_ALIGN: f32 = -5.0;
+const SUB_ALIGN: f32 = -PANEL_PAD;
 
 pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
     let menu = state.input().context_menu?;
@@ -240,8 +239,6 @@ fn panel(
     panel_w: f32,
 ) -> El {
     let has_next = level + 1 < cursor.depth();
-    // 12px corners and 6px of padding around the rows; the 1px border adds 2px. Borders paint only,
-    // so it is folded into the padding.
     let key = format!("context.menu.{level}");
     let mut list = popover_surface(key.clone())
         // A submenu opens to the right of its trigger row and slides in from there.
@@ -255,7 +252,7 @@ fn panel(
         ))
         .role("menu")
         .label(label.to_owned())
-        .padding(Edges::xy(HAIRLINE, panel_pad()))
+        .padding(Edges::xy(0.0, panel_pad()))
         .size(Size::Fixed(panel_w), Size::Fixed(panel_height(rows)));
     let active = cursor.active(level);
     for (index, entry) in rows.iter().enumerate() {
@@ -266,7 +263,7 @@ fn panel(
         list = list.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(row_h()))
-                .padding(Edges::xy(SIDE_PAD - 1.0, 0.0))
+                .padding(Edges::xy(SIDE_PAD, 0.0))
                 .child(entry_row(
                     state, entry, level, index, active, has_next, panel_w,
                 )),

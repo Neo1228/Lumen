@@ -5,12 +5,12 @@ use crate::theme_tokens::SPACE_SM;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, humanize_tool, text_width_px};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_BODY, FS_SMALL, dim, fg_body, fg_text, red, wash};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_BODY, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL, dim, fg_body, fg_text,
+    red, wash,
+};
 use crate::view::widgets::{fixed_label, is_hovered, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
 
 /// Phase of a tool call, from the free-form status word the provider reports.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -364,16 +364,20 @@ pub(in crate::view) fn activity_row_from_note(
                 El::text(server_shown, FS_BODY, dim())
                     .size(Size::Fixed(server_w), Size::Fixed(LINE_H_BODY)),
             )
-            .child(El::text("/", FS_BODY, dim()).size(Size::Fixed(slash_w), Size::Fixed(LINE_H_BODY)))
             .child(
-                El::text(tool_shown, FS_BODY, dim()).size(Size::Fixed(tool_w), Size::Fixed(LINE_H_BODY)),
+                El::text("/", FS_BODY, dim()).size(Size::Fixed(slash_w), Size::Fixed(LINE_H_BODY)),
+            )
+            .child(
+                El::text(tool_shown, FS_BODY, dim())
+                    .size(Size::Fixed(tool_w), Size::Fixed(LINE_H_BODY)),
             );
     } else if let Some(label_text) = label_text {
         let label = fit_text(&label_text, FS_BODY, 200.0, false);
         let label_w = text_width_px(&label, FS_BODY, false);
         used += label_w + 1.0 + 6.0;
         row_el = row_el.child(
-            El::text(label, FS_BODY, dim()).size(Size::Fixed(label_w + 1.0), Size::Fixed(LINE_H_BODY)),
+            El::text(label, FS_BODY, dim())
+                .size(Size::Fixed(label_w + 1.0), Size::Fixed(LINE_H_BODY)),
         );
     }
     if !target_text.is_empty() {
@@ -396,7 +400,10 @@ pub(in crate::view) fn activity_row_from_note(
                     row()
                         .role("link")
                         .label(lumen_core::visible::reveal(path_detail).into_owned())
-                        .size(Size::Fixed(target_w.min(room)), Size::Fixed(CONTROL_COMPACT))
+                        .size(
+                            Size::Fixed(target_w.min(room)),
+                            Size::Fixed(CONTROL_COMPACT),
+                        )
                         .align(Align::Center)
                         .child(fixed_label(
                             &target,
@@ -434,9 +441,9 @@ pub(in crate::view) fn activity_row_from_note(
     if let (Some(label), Some(code)) = (exit_label, exit_text) {
         let label_w = text_width_px(&label, FS_SMALL, false).ceil() + 1.0;
         let color = if code == "0" { dim() } else { red() };
-        row_el = row_el
-            .child(spacer())
-            .child(El::text(label, FS_SMALL, color).size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)));
+        row_el = row_el.child(spacer()).child(
+            El::text(label, FS_SMALL, color).size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
+        );
     }
     row_el
 }

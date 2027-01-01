@@ -12,9 +12,10 @@ use crate::view::chat::code::code_line_el_sized;
 use crate::view::inspector::source_control::git_color;
 use crate::view::prelude::*;
 use crate::view::text::mono_width;
-use crate::view::theme::{FS_CAPTION, LINE_H_SMALL, RADIUS_SM, SPACE_SM, SPACE_XS, dim, divider_strong, edges, fg_text, muted, over, wash};
-use crate::view::theme::{FS_SMALL, LINE_H_BODY};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_SM, SPACE_SM,
+    SPACE_XS, dim, divider_strong, edges, fg_text, muted, over, wash,
+};
 
 /// Height of one preview row.
 pub(in crate::view) const PREVIEW_LINE_H: f32 = LINE_H_BODY;
@@ -278,7 +279,9 @@ pub(in crate::view) fn hunk_header(
         .padding(edges(PAD_LEFT, 0.0, PAD_RIGHT, 0.0))
         .gap(GAP)
         .align(Align::Center)
-        .child(El::mono(shown, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)))
+        .child(
+            El::mono(shown, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+        )
         .child(
             El::text(counts, FS_CAPTION, muted())
                 .size(Size::Fixed(counts_w), Size::Fixed(LINE_H_SMALL)),

@@ -6,14 +6,16 @@ use crate::view::agents_catalog::primary_button;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, fit_text_owned, mono_width, text_width_px};
-use crate::view::theme::{FS_SMALL, FS_EMPHASIS, FS_CAPTION, RADIUS_MD, SCRIM_ALPHA, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XS, divider, edges, fg_body, fg_text, muted, yellow};
+use crate::view::theme::{
+    CONTROL, CONTROL_LARGE, FS_CAPTION, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
+    SCRIM_ALPHA, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, divider, edges, fg_body,
+    fg_text, muted, yellow,
+};
 use crate::view::widgets::fitted_line as line;
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, modal_overlay, scrim, small_button,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_LARGE};
 
 const HEADER_H: f32 = CONTROL_LARGE;
 const NOTE_H: f32 = CONTROL;
@@ -40,7 +42,12 @@ pub(in crate::view) fn registry_blocks(state: &State, content_w: f32) -> Vec<(El
         .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), LINE_H_SMALL))
+        .child(fixed_label_semibold(
+            &title,
+            FS_SMALL,
+            fg_text(),
+            LINE_H_SMALL,
+        ))
         .child(line(
             &tr("agents.registry.hint"),
             FS_CAPTION,
@@ -77,7 +84,8 @@ fn command_lines(command: &str, width: f32) -> Vec<String> {
     let mut lines = vec![String::new()];
     for word in command.split_inclusive(' ') {
         let mut fits = lines.last().is_some_and(|line| {
-            line.is_empty() || mono_width(&format!("{line}{}", word.trim_end()), FS_CAPTION) <= width
+            line.is_empty()
+                || mono_width(&format!("{line}{}", word.trim_end()), FS_CAPTION) <= width
         });
         for ch in word.chars() {
             if let Some(line) = lines.last_mut() {
@@ -130,7 +138,8 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
             let mut block = col().size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL + extra));
             for text in lines {
                 block = block.child(
-                    El::mono(text, FS_CAPTION, fg_body()).size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
+                    El::mono(text, FS_CAPTION, fg_body())
+                        .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
                 );
             }
             (block, extra)
@@ -145,7 +154,10 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
         .align(Align::Center)
         .child(
             col()
-                .size(Size::Fixed(text_w), Size::Fixed(54.0 + extra))
+                .size(
+                    Size::Fixed(text_w),
+                    Size::Fixed(3.0 * LINE_H_SMALL + 2.0 * SPACE_XS + extra),
+                )
                 .gap(SPACE_XS)
                 .child(
                     row()
@@ -169,7 +181,13 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
                             LINE_H_SMALL,
                         )),
                 )
-                .child(line(&entry.description, FS_CAPTION, muted(), text_w, LINE_H_SMALL))
+                .child(line(
+                    &entry.description,
+                    FS_CAPTION,
+                    muted(),
+                    text_w,
+                    LINE_H_SMALL,
+                ))
                 .child(last),
         );
     let id = entry.id.clone();
@@ -248,18 +266,22 @@ pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f
     ];
     // Screen readers still get both digests whole.
     let digests = format!("{} {}", change.old.sha256, change.new.sha256);
-    let why_h = why_lines.len() as f32 * 17.0;
-    let facts_h = facts.len() as f32 * 18.0;
-    let panel_h = 20.0 + 20.0 + 10.0 + why_h + 10.0 + facts_h + 14.0 + 30.0 + 20.0;
+    let why_h = why_lines.len() as f32 * LINE_H_SMALL;
+    let facts_h = facts.len() as f32 * LINE_H_SMALL;
+    let panel_h =
+        2.0 * SPACE_2XL + LINE_H_BODY + 2.0 * SPACE_MD + why_h + facts_h + SPACE_XL + CONTROL;
     let mut body = col()
         .role("group")
         .label(digests)
-        .size(Size::Fixed(inner_w), Size::Fixed(why_h + 10.0 + facts_h))
+        .size(
+            Size::Fixed(inner_w),
+            Size::Fixed(why_h + SPACE_MD + facts_h),
+        )
         .gap(0.0);
     for text in &why_lines {
         body = body.child(fixed_label(text, FS_SMALL, fg_body(), LINE_H_SMALL));
     }
-    body = body.child(row().size(Size::Fixed(inner_w), Size::Fixed(10.0)));
+    body = body.child(row().size(Size::Fixed(inner_w), Size::Fixed(SPACE_MD)));
     for fact in facts {
         body = body.child(
             El::mono(
@@ -278,7 +300,6 @@ pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f
         .role("alertdialog")
         .label(title.clone())
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
-        .radius(RADIUS_MD)
         .border(divider(), 1.0)
         .padding(edges(SPACE_2XL, SPACE_2XL, SPACE_2XL, SPACE_2XL))
         .absolute(
@@ -289,13 +310,17 @@ pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f
             col()
                 .size(Size::Fixed(inner_w), Size::Fixed(panel_h - 40.0))
                 .child(
-                    El::text(fit_text(&title, FS_EMPHASIS, inner_w, true), FS_EMPHASIS, fg_text())
-                        .semibold()
-                        .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_BODY)),
+                    El::text(
+                        fit_text(&title, FS_EMPHASIS, inner_w, true),
+                        FS_EMPHASIS,
+                        fg_text(),
+                    )
+                    .semibold()
+                    .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_BODY)),
                 )
-                .child(row().size(Size::Fixed(inner_w), Size::Fixed(10.0)))
+                .child(row().size(Size::Fixed(inner_w), Size::Fixed(SPACE_MD)))
                 .child(body)
-                .child(row().size(Size::Fixed(inner_w), Size::Fixed(14.0)))
+                .child(row().size(Size::Fixed(inner_w), Size::Fixed(SPACE_XL)))
                 .child(
                     row()
                         .size(Size::Fixed(inner_w), Size::Fixed(CONTROL))

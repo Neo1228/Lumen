@@ -4,8 +4,7 @@
 use super::code::{LineFlags, gutter_number, viewer_line_row, with_gutter_dot, with_indent_guides};
 use super::*;
 use crate::state::{EditorMarks, SplitView};
-use crate::view::theme::{SPACE_MD, SPACE_XS, code_line_h};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{CONTROL_COMPACT, FS_SMALL, SPACE_MD, SPACE_XS, code_line_h, muted};
 
 pub(in crate::view::inspector) fn split_code_body(
     state: &State,

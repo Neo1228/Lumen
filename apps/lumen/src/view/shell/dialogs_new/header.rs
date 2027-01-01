@@ -1,7 +1,7 @@
 //! The title row of the new workspace dialog.
 
 use super::*;
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{CONTROL_COMPACT, FS_TITLE};
 
 /// Height of the dialog title line.
 pub(super) const TITLE_ROW_H: f32 = CONTROL_COMPACT;

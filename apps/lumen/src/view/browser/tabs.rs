@@ -2,10 +2,11 @@
 
 use super::*;
 use crate::theme_tokens::{HAIRLINE, SPACE_XS};
-use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_ROW_HOVER, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_SM,
+    LINE_H_SMALL, RADIUS_SM, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, edges, fg_body, muted,
+};
 use crate::view::widgets::inline_empty;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
     let ui = state.browser();
@@ -137,7 +138,8 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
                             )),
                     )
                     .child(
-                        El::text(url, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+                        El::text(url, FS_CAPTION, muted())
+                            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                     ),
                 move |s: &mut State| s.browser_select_tab(&id),
             ),

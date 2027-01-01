@@ -3,8 +3,10 @@
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_SM};
 use crate::view::field::{FieldLook, query_line};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{
+    ALPHA_TINT, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_SM, fg_text,
+    muted,
+};
 
 pub(super) fn picker_title(kind: PickerKind) -> String {
     match kind {

@@ -1,7 +1,11 @@
 //! The windowed list of changed files with its section headers, and the review notes shelf
 //! under it.
 
-use crate::view::theme::{FS_CAPTION, ICON_MD, ICON_SM, SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+    divider_strong, edges, fg_text, inspector_surface, muted,
+};
 use std::borrow::Cow;
 
 use super::fit_path::fit_middle;
@@ -14,13 +18,10 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight};
-use crate::view::theme::{FS_SMALL, RADIUS_MD, RADIUS_SM, divider_strong, edges, fg_text, inspector_surface, muted};
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, thumb_len,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Height of the notes shelf header.
 const SHELF_HEAD_H: f32 = CONTROL_LARGE;
@@ -493,7 +494,8 @@ fn entry_row(
         if let Some(label) = state.scm_submodule_label(&entry.path) {
             let w = text_width(&label, FS_CAPTION, false) + 2.0;
             right_parts.push((
-                El::text(label, FS_CAPTION, muted()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+                El::text(label, FS_CAPTION, muted())
+                    .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
                 w,
             ));
         }
@@ -797,13 +799,15 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
     let id = note.id;
     let sent_tag = tr("scm.sent_tag");
     let tag = if note.sent { sent_tag.as_str() } else { "" };
-    let budget = (width - 16.0 - chip_w - 8.0 - 36.0).max(40.0);
+    let name = format!("{tag}{base} ·");
+    let name_w = (text_width(&name, FS_CAPTION, false) + 1.0).min((width * 0.5).round());
+    let budget = (width - 16.0 - chip_w - 8.0 - 36.0 - name_w - SPACE_XS).max(40.0);
     let body = if note.body.contains('\n') {
         Cow::Owned(note.body.replace('\n', " "))
     } else {
         Cow::Borrowed(note.body.as_str())
     };
-    let text = fit_text(&format!("{tag}{base} · {body}"), FS_CAPTION, budget, false);
+    let ink = if note.sent { muted() } else { fg_text() };
     let mut el = crate::view::widgets::press::Pressable::new(
         key.clone(),
         tr_args(
@@ -832,8 +836,17 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
                     ),
             )
             .child(
-                El::text(text, FS_CAPTION, if note.sent { muted() } else { fg_text() })
-                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
+                    .gap(SPACE_XS)
+                    .child(
+                        El::text(fit_text(&name, FS_CAPTION, name_w, false), FS_CAPTION, ink)
+                            .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
+                    )
+                    .child(
+                        El::text(fit_text(&body, FS_CAPTION, budget, false), FS_CAPTION, ink)
+                            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+                    ),
             ),
         move |s: &mut State| s.note_jump(id),
     );

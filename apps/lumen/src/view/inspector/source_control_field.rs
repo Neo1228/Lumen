@@ -7,10 +7,11 @@ use crate::state::ScmField;
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, dim, edges, fg_text, inspector_surface, muted, over};
+use crate::view::theme::{
+    CONTROL, FS_SMALL, LINE_H_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, dim, edges, fg_text,
+    inspector_surface, muted, over,
+};
 use lumen_core::textfield::wrap::layout;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL};
 
 /// Line height of the 12px field text.
 pub(super) const FIELD_LINE_H: f32 = LINE_H_SMALL;

@@ -1,9 +1,11 @@
 //! The keyboard shortcuts sheet.
 
 use super::*;
-use crate::theme_tokens::{SPACE_MD, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_NONE, RADIUS_SM, accent, accent_ink, fg_body,
+};
 
 // ---- keyboard shortcut sheet -------------------------------------------------------
 
@@ -37,13 +39,13 @@ pub(super) fn shortcuts_overlay(
             |s: &mut State| s.close_shortcuts_sheet(),
         ));
 
-    // Search field: 36px bordered box showing the filter query.
+    // Search field: a bordered box showing the filter query.
     let search_text = if sheet.query.is_empty() {
         tr("overlay.sheet.search_placeholder")
     } else {
         sheet.query.clone()
     };
-    let search_h = 36.0;
+    let search_h = CONTROL_LARGE;
     let search = row()
         .key("sheet.search")
         .role("searchbox")
@@ -72,9 +74,15 @@ pub(super) fn shortcuts_overlay(
     let (chips, chips_h) = category_chips(state, sheet, &categories, inner_w);
     let footer_h = 32.0;
     // Title row, search, chips, list, footer: four 12px gaps and the panel chrome.
-    let list_h =
-        (panel_h - 2.0 * PANEL_PAD - 2.0 - 26.0 - search_h - chips_h - footer_h - 4.0 * DIALOG_GAP)
-            .max(80.0);
+    let list_h = (panel_h
+        - 2.0 * PANEL_PAD
+        - 2.0
+        - CONTROL_COMPACT
+        - search_h
+        - chips_h
+        - footer_h
+        - 4.0 * DIALOG_GAP)
+        .max(80.0);
     let list = shortcut_list(state, sheet, (&groups, &label), (inner_w, list_h));
     let hint = tr("overlay.sheet.hint");
     let footer = row()
@@ -188,7 +196,7 @@ fn shortcut_list(
     (groups, label): (&[crate::state::ShortcutGroup], &str),
     (inner_w, list_h): (f32, f32),
 ) -> El {
-    let row_h = 26.0;
+    let row_h = CONTROL_COMPACT;
     let heading_h = 24.0;
     let visible_rows = ((list_h - 8.0) / row_h).floor().max(1.0) as usize;
 
@@ -254,7 +262,12 @@ fn shortcut_list(
                         .size(Size::Fixed(row_w), Size::Fixed(heading_h))
                         .padding(edges(SPACE_XS, 0.0, 0.0, 0.0))
                         .align(Align::Center)
-                        .child(fixed_label_semibold(&shown, FS_CAPTION, muted(), LINE_H_SMALL)),
+                        .child(fixed_label_semibold(
+                            &shown,
+                            FS_CAPTION,
+                            muted(),
+                            LINE_H_SMALL,
+                        )),
                 );
             } else {
                 let shown_chords = fit_text(chords, FS_CAPTION, row_w * 0.38, false);

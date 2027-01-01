@@ -1,9 +1,11 @@
 //! The terminal body: grid, exit row and prompts over it.
 
 use super::*;
-use crate::view::theme::{SPACE_XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_LG, ICON_SM,
+    LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL,
+    SPACE_XS, divider, edges, muted, over, red, yellow,
+};
 
 pub(in super::super) fn terminal_body(
     state: &State,
@@ -353,11 +355,7 @@ fn not_started(state: &State, card_w: f32, key_prefix: &str) -> El {
                 .border(divider(), 1.0)
                 .radius(RADIUS_MD)
                 .center()
-                .child(El::icon(
-                    icons::svg(AppIcon::Terminal),
-                    ICON_LG,
-                    muted(),
-                )),
+                .child(El::icon(icons::svg(AppIcon::Terminal), ICON_LG, muted())),
         )
         .child(
             El::text(text, FS_SMALL, muted())
@@ -418,7 +416,11 @@ pub(super) fn paste_prompt_el(
                 .size(Size::Grow(1.0), Size::Fixed(56.0)),
         );
     if paste.truncated {
-        panel = panel.child(El::text(tr("terminal.paste.truncated"), FS_CAPTION, muted()));
+        panel = panel.child(El::text(
+            tr("terminal.paste.truncated"),
+            FS_CAPTION,
+            muted(),
+        ));
     }
     panel = panel.child(
         row()
@@ -566,7 +568,8 @@ pub(super) fn terminal_exit_row(
         .padding(Edges::xy(SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .child(
-            fixed_label(&text, FS_SMALL, red(), LINE_H_SMALL).key(format!("{key_prefix}terminal.hint")),
+            fixed_label(&text, FS_SMALL, red(), LINE_H_SMALL)
+                .key(format!("{key_prefix}terminal.hint")),
         )
         .child(spacer())
         .child(

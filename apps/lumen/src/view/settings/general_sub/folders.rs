@@ -13,10 +13,8 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_group_marker, settings_switch_row,
 };
 use crate::view::text::text_width_px;
-use crate::view::theme::{ICON_MD, SPACE_MD};
-use crate::view::theme::{edges, fg_text, muted};
+use crate::view::theme::{FS_BODY, ICON_MD, SPACE_MD, edges, fg_text, muted};
 use crate::view::widgets::fixed_label_medium;
-use crate::view::theme::FS_BODY;
 
 /// An outline button with a leading icon and a label (`Browse`).
 fn icon_text_button(

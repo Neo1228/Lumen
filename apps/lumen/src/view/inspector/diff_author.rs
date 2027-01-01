@@ -6,10 +6,11 @@ use crate::icons::{self, AppIcon};
 use crate::state::{AuthorFilter, DiffView, LINE_H, LineAuthor};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_CAPTION, ICON_SM, LINE_H_SMALL, SPACE_SM, SPACE_LG, SPACE_XS, dim, edges, muted};
+use crate::view::theme::{
+    FS_CAPTION, ICON_MD, ICON_SM, LINE_H_SMALL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges,
+    muted,
+};
 use crate::view::widgets::{segment_group, segment_group_height};
-use crate::view::theme::{SPACE_MD};
 
 /// Width of the marker column, when the diff has authorship to show.
 pub(super) const MARK_W: f32 = ICON_MD;

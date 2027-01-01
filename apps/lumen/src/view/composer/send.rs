@@ -4,12 +4,11 @@ use super::composer_replaced;
 use crate::icons::{self, AppIcon};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::ICON_LG;
-use crate::view::theme::RADIUS_LG;
-use crate::view::theme::{accent, accent_ink, composer_fill, fg_text, muted};
+use crate::view::theme::{
+    CONTROL_LARGE, ICON_LG, RADIUS_LG, accent, accent_ink, composer_fill, fg_text, muted,
+};
 use crate::view::widgets::is_hovered;
 use lumen_framework::AccessInfo;
-use crate::view::theme::{CONTROL_LARGE};
 
 fn composer_is_empty(state: &State) -> bool {
     state.composer().draft.trim().is_empty() && state.pending_images().is_empty()

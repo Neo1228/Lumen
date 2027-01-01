@@ -6,7 +6,7 @@ use crate::state::{
 };
 use crate::theme_tokens::SPACE_3XL;
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::bots::bots_section;
@@ -14,16 +14,17 @@ use crate::view::shell::nav_icons;
 use crate::view::shell::rail::{clear_search_button, session_row, sidebar_search_row};
 use crate::view::shell::workspaces::{workspaces_scanning, workspaces_section};
 use crate::view::text::{fit_text, fit_text_weight, text_width_px};
-use crate::view::theme::{ALPHA_HOVER, FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_SM, edges, fg_text, muted, sidebar_surface, wash};
-use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM};
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION,
+    FS_SMALL, ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, edges,
+    fg_text, muted, sidebar_surface, wash,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     disclosure_chevron, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered,
     section_header, spacer,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{HAIRLINE, LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
 
 /// Gap between the sidebar's edge and its rows: every block pads itself by this, so the one
 /// full-bleed rule (under the agents block) can run edge to edge.
@@ -31,7 +32,7 @@ pub(in crate::view) const SIDEBAR_INSET: f32 = SPACE_MD;
 /// Height of the search field and of the checklist row under it.
 const NAV_ROW_H: f32 = CONTROL_LARGE;
 /// Gap between the search field and the checklist row.
-const NAV_ROW_GAP: f32 = HAIRLINE;
+const NAV_ROW_GAP: f32 = 0.0;
 /// Height of a section header row.
 pub(in crate::view) const SECTION_HEAD_H: f32 = CONTROL_LARGE;
 
@@ -114,7 +115,7 @@ pub(in crate::view) fn inset(block: El) -> El {
         .child(block)
 }
 
-/// The search field and, under it, the onboarding checklist row: one block, 2px apart.
+/// The search field and, under it, the onboarding checklist row: one block.
 fn top_block(state: &State, width: f32) -> El {
     let mut height = NAV_ROW_H;
     let mut block = col()
@@ -707,15 +708,17 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
             budget,
             false,
         );
-        let action_h = if has_clear { 30.0 } else { 0.0 };
-        let height = (18.0 * lines.len().max(1) as f32 + action_h + 12.0).max(38.0);
+        let action_h = if has_clear { CONTROL } else { 0.0 };
+        let height = (LINE_H_SMALL * lines.len().max(1) as f32 + action_h + 2.0 * SPACE_SM)
+            .max(CONTROL_LARGE);
         let mut empty = col()
             .size(Size::Grow(1.0), Size::Fixed(height))
             .padding(Edges::xy(SPACE_MD, SPACE_SM))
             .justify(Justify::Center);
         for line in lines {
             empty = empty.child(
-                El::text(line, FS_SMALL, muted()).size(Size::Fixed(budget), Size::Fixed(LINE_H_SMALL)),
+                El::text(line, FS_SMALL, muted())
+                    .size(Size::Fixed(budget), Size::Fixed(LINE_H_SMALL)),
             );
         }
         if has_clear {

@@ -1,8 +1,7 @@
 //! Shared page chrome of the full-width pages (settings, inbox): a padded column and its scroll container.
 
 use crate::view::prelude::*;
-use crate::view::theme::SPACE_XL;
-use crate::view::theme::edges;
+use crate::view::theme::{SPACE_XL, edges};
 use crate::view::widgets::{ScrollThumb, scroll_thumb, thumb_len};
 
 pub(super) fn page_column(main_w: f32, height: f32) -> (El, f32) {

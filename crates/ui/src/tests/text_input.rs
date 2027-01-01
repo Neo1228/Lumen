@@ -163,10 +163,12 @@ fn double_click_selects_a_word_and_triple_click_everything() {
 /// The caret as painted: a 1x20 rect with a visible fill (a blinked-off caret stays in the scene
 /// with a transparent fill so the blink never rebuilds anything).
 fn caret_drawn(rt: &Runtime<App>) -> bool {
-    rt.scene()
-        .rects
-        .iter()
-        .any(|r| r.rect.w == 1.0 && r.rect.h == crate::scale::line_height(14.0) && r.layer == 0 && r.fill.a > 0)
+    rt.scene().rects.iter().any(|r| {
+        r.rect.w == 1.0
+            && r.rect.h == crate::scale::line_height(14.0)
+            && r.layer == 0
+            && r.fill.a > 0
+    })
 }
 
 #[test]

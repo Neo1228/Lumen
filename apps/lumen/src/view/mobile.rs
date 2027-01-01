@@ -1,8 +1,11 @@
 //! App-level Mobile page: intro, then the pairing QR with paired devices.
 
 use crate::theme_tokens::SPACE_3XL;
-use crate::view::theme::{CONTROL_LARGE, FS_DISPLAY, ICON_MD, SPACE_MD, SPACE_LG};
-use crate::view::theme::{RADIUS_LG};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_DISPLAY, FS_SMALL, ICON_MD,
+    LINE_H_BODY, LINE_H_DISPLAY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, SPACE_LG, SPACE_MD, divider,
+    fg_text, green, muted,
+};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -10,11 +13,9 @@ use crate::icons::{self, AppIcon};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, divider, fg_text, green, muted};
 use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::{fixed_label, fixed_label_semibold};
 use lumen_core::qr;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 const QR_SIZE: f32 = 192.0;
 const QR_QUIET: usize = 4;
@@ -110,7 +111,12 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                 .justify(Justify::Center)
                 .child(
                     El::text(
-                        fit_text(&tr("settings_a.mobile_page.title"), FS_DISPLAY, body_w, true),
+                        fit_text(
+                            &tr("settings_a.mobile_page.title"),
+                            FS_DISPLAY,
+                            body_w,
+                            true,
+                        ),
                         FS_DISPLAY,
                         fg_text(),
                     )
@@ -128,7 +134,7 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                 )
                 .child(
                     row()
-                        .size(Size::Fixed(body_w), Size::Fixed(26.0))
+                        .size(Size::Fixed(body_w), Size::Fixed(CONTROL_COMPACT))
                         .align(Align::Center)
                         .gap(SPACE_MD)
                         .child(fixed_label(
@@ -203,7 +209,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
         .child(
             El::text(tr("settings_a.mobile_page.pair"), FS_DISPLAY, fg_text())
                 .semibold()
-                .size(Size::Fixed(content_w - 220.0), Size::Fixed(34.0)),
+                .size(Size::Fixed(content_w - 220.0), Size::Fixed(LINE_H_DISPLAY)),
         )
         .children(
             wrap_to_width(
@@ -223,7 +229,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
             copy = copy.child(
                 El::text(code.clone(), FS_DISPLAY, fg_text())
                     .semibold()
-                    .size(Size::Fixed(content_w - 220.0), Size::Fixed(30.0)),
+                    .size(Size::Fixed(content_w - 220.0), Size::Fixed(LINE_H_DISPLAY)),
             );
         }
         copy = copy.child(
@@ -296,7 +302,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
             copy = copy.child(
                 row()
                     .key(format!("mobile.page.device.{id}"))
-                    .size(Size::Fixed(content_w - 220.0), Size::Fixed(30.0))
+                    .size(Size::Fixed(content_w - 220.0), Size::Fixed(CONTROL))
                     .align(Align::Center)
                     .gap(SPACE_MD)
                     .child(El::icon(icons::svg(AppIcon::Globe), ICON_MD, green()))
@@ -377,7 +383,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
         .child(copy)
         .child(qr_el);
     let footer = row()
-        .size(Size::Fixed(content_w), Size::Fixed(40.0))
+        .size(Size::Fixed(content_w), Size::Fixed(CONTROL_LARGE))
         .align(Align::Center)
         .justify(Justify::End)
         .gap(SPACE_MD)

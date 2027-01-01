@@ -6,13 +6,13 @@ use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{Elevation, ICON_MD, RADIUS_MD};
-use crate::view::theme::{FS_SMALL, FS_CAPTION, muted, over, wash};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, Elevation, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL,
+    RADIUS_MD, muted, over, wash,
+};
 use crate::view::widgets::enter::{self, Side};
 use crate::view::widgets::{elevate, is_hovered};
 use lumen_framework::{AccessInfo, Live};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 const FIND_W: f32 = 340.0;
 const FIND_H: f32 = CONTROL_LARGE;
@@ -165,7 +165,9 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
                 .padding(Edges::xy(SPACE_XS, 0.0))
                 .align(Align::Center)
                 .child(El::text(shown, FS_CAPTION, muted()).size(
-                    Size::Fixed((text_width_px(&status, FS_CAPTION, false) + 1.0).min(status_w - 8.0)),
+                    Size::Fixed(
+                        (text_width_px(&status, FS_CAPTION, false) + 1.0).min(status_w - 8.0),
+                    ),
                     Size::Fixed(LINE_H_SMALL),
                 )),
         );

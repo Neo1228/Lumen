@@ -4,10 +4,10 @@
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::SettingsCols;
+use crate::view::theme::SPACE_LG;
 use crate::view::widgets::{
     blank, segment_group, segment_group_height, segment_group_natural_width,
 };
-use crate::view::theme::{SPACE_LG};
 
 /// Padding above and below the control.
 const PAD_Y_PX: f32 = SPACE_LG;

@@ -3,9 +3,10 @@
 //! built only for the part of the page in view. Sizes: 36px file header, 12px chevron, 14px
 //! viewed checkbox, 28px thread header, 18px comment meta line.
 
-use crate::view::theme::red;
-use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM, SPACE_LG};
-use crate::view::theme::{RADIUS_XS};
+use crate::view::theme::{
+    CONTROL, CONTROL_LARGE, FS_CAPTION, FS_SMALL, LINE_H_SMALL, RADIUS_SM, SPACE_LG, SPACE_MD,
+    divider, muted,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use std::collections::BTreeSet;
 
@@ -19,7 +20,6 @@ use crate::view::inspector::fit_path::{fit_middle, text_width};
 use crate::view::inspector::source_control::git_color;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::{FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, RADIUS_SM, canvas, divider, edges, fg_text, green, muted, over, yellow};
 use crate::view::widgets::{ElExt, fixed_label, hairline, inline_empty, is_hovered, spacer};
 use lumen_i18n::Arg;
 
@@ -32,8 +32,6 @@ use draft::draft_box;
 use header::{TOOLBAR_H, file_header, files_toolbar, pr_file_icon, status_kind, status_letter};
 pub(super) use threads::{reaction_word, thread_card, threads_section};
 use tree::pr_tree_sidebar;
-use crate::view::theme::{SPACE_MD};
-use crate::view::theme::{CONTROL, CONTROL_LARGE, LINE_H_SMALL};
 
 const FILE_HEAD_H: f32 = CONTROL_LARGE;
 const THREAD_HEAD_H: f32 = CONTROL;

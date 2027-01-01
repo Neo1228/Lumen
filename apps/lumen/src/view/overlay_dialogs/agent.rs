@@ -1,8 +1,10 @@
 //! Agent hook consent and agent command dialogs.
 
 use super::*;
-use crate::theme_tokens::{SPACE_MD, SPACE_LG};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_SMALL, FS_TITLE, LINE_H_SMALL, RADIUS_SM, divider, yellow,
+};
 
 /// Consent for managed agent status hooks: no third-party config is written before this.
 pub(super) fn agent_hooks_consent_overlay(state: &State, width: f32, height: f32) -> El {
@@ -33,9 +35,13 @@ pub(super) fn agent_hooks_consent_overlay(state: &State, width: f32, height: f32
         .size(Size::Fixed(inner_w), Size::Grow(1.0))
         .gap(DIALOG_GAP)
         .child(
-            El::text(fit_text(&title, FS_TITLE, inner_w, true), FS_TITLE, fg_text())
-                .semibold()
-                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT)),
+            El::text(
+                fit_text(&title, FS_TITLE, inner_w, true),
+                FS_TITLE,
+                fg_text(),
+            )
+            .semibold()
+            .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(body_el)
         .child(spacer())
@@ -146,9 +152,13 @@ pub(super) fn agent_command_overlay(
         .size(Size::Fixed(inner_w), Size::Grow(1.0))
         .gap(DIALOG_GAP)
         .child(
-            El::text(fit_text(&title, FS_TITLE, inner_w, true), FS_TITLE, fg_text())
-                .semibold()
-                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT)),
+            El::text(
+                fit_text(&title, FS_TITLE, inner_w, true),
+                FS_TITLE,
+                fg_text(),
+            )
+            .semibold()
+            .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(body_el)
         .child(command_box);

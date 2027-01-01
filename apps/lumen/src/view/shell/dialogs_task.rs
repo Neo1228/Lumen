@@ -2,7 +2,7 @@
 //! a shared commit message, and commit, push, pull request and removal for all of them.
 
 use crate::state::{FieldBox, TaskAction, TaskGroupView, TaskMemberView};
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -10,19 +10,19 @@ use crate::view::shell::dialogs::{
     ButtonVariant, DIALOG_PAD, dialog_frame, field_text, footer_button, nav_error, panel, stack,
 };
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_TITLE, RADIUS_MD, dim, fg_body, fg_text, green, muted, over, red, yellow};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, ICON_MD,
+    LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_XS, dim, fg_body, fg_text, green, muted, over, red,
+    yellow,
+};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, hairline, spacer,
 };
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL, SPACE_XS};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
-use crate::view::theme::LINE_H_BODY;
 
 const TASK_W: f32 = 640.0;
 /// A card's title, summary and action rows.
-const TITLE_H: f32 = 22.0;
+const TITLE_H: f32 = LINE_H_BODY;
 const SUMMARY_H: f32 = LINE_H_SMALL;
 const FILE_H: f32 = LINE_H_SMALL;
 /// Line box of the caption size.
@@ -68,7 +68,12 @@ fn member_card(
         .size(Size::Grow(1.0), Size::Fixed(TITLE_H))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(&label, FS_BODY, fg_text(), LINE_H_SMALL))
+        .child(fixed_label_semibold(
+            &label,
+            FS_BODY,
+            fg_text(),
+            LINE_H_SMALL,
+        ))
         .child(fixed_label(&branch, FS_SMALL, muted(), LINE_H_SMALL))
         .child(spacer());
     if let Some(current) = current {
@@ -235,7 +240,12 @@ fn confirm_blocks(state: &State, view: &TaskGroupView, inner: f32) -> Vec<(El, f
     blocks.push((
         row()
             .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
-            .child(fixed_label_semibold(&title, FS_BODY, fg_text(), LINE_H_SMALL)),
+            .child(fixed_label_semibold(
+                &title,
+                FS_BODY,
+                fg_text(),
+                LINE_H_SMALL,
+            )),
         LINE_H_BODY,
     ));
     let mut said: Vec<(String, Color)> = Vec::new();
@@ -300,17 +310,21 @@ pub(super) fn task_group_dialog(
     let mut blocks: Vec<(El, f32)> = Vec::new();
     let desc = tr_args("task.view.desc", &[("n", Arg::Usize(view.members.len()))]);
     let desc_lines = lines(&desc, inner, 2);
-    let head_h = 26.0 + 4.0 + 16.0 * desc_lines.len() as f32;
+    let head_h = CONTROL_COMPACT + SPACE_XS + LINE_H_SMALL * desc_lines.len() as f32;
     let mut head = col()
         .size(Size::Grow(1.0), Size::Fixed(head_h))
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
-                .child(El::text(title.clone(), FS_TITLE, fg_text()).semibold().size(
-                    Size::Fixed(text_width_px(&title, FS_TITLE, true) + 1.0),
-                    Size::Fixed(26.0),
-                ))
+                .child(
+                    El::text(title.clone(), FS_TITLE, fg_text())
+                        .semibold()
+                        .size(
+                            Size::Fixed(text_width_px(&title, FS_TITLE, true) + 1.0),
+                            Size::Fixed(CONTROL_COMPACT),
+                        ),
+                )
                 .child(spacer())
                 .child(crate::view::widgets::controls::dialog_close(
                     state,
@@ -349,7 +363,7 @@ pub(super) fn task_group_dialog(
             ));
     blocks.push((
         col()
-            .size(Size::Grow(1.0), Size::Fixed(LABEL_H + 6.0 + FIELD_H))
+            .size(Size::Grow(1.0), Size::Fixed(LABEL_H + SPACE_XS + FIELD_H))
             .gap(SPACE_XS)
             .child(fixed_label_medium(
                 &tr("task.message.label"),
@@ -358,7 +372,7 @@ pub(super) fn task_group_dialog(
                 LABEL_H,
             ))
             .child(field),
-        LABEL_H + 6.0 + FIELD_H,
+        LABEL_H + SPACE_XS + FIELD_H,
     ));
     if let Some(label) = &view.busy {
         blocks.push((
@@ -440,7 +454,7 @@ pub(super) fn task_group_dialog(
     let above: f32 = blocks.iter().take(field_index).map(|(_, h)| *h).sum();
     let footer = if view.confirm.is_some() { 0 } else { 2 };
     let gap = crate::view::shell::dialogs::DIALOG_GAP;
-    let field_top = DIALOG_PAD + 1.0 + above + gap * field_index as f32 + LABEL_H + 6.0;
+    let field_top = DIALOG_PAD + above + gap * field_index as f32 + LABEL_H + SPACE_XS;
     let (body, panel_h) = stack(panel("task.panel"), blocks);
     let Fitted {
         panel: body,
@@ -452,10 +466,10 @@ pub(super) fn task_group_dialog(
     state.report_field_box(
         "task.message",
         FieldBox {
-            x: left + DIALOG_PAD + 1.0 + 13.0,
-            y: top + field_top - offset + (FIELD_H - 18.0) / 2.0,
+            x: left + DIALOG_PAD + SPACE_LG,
+            y: top + field_top - offset + (FIELD_H - LINE_H_BODY) / 2.0,
             w: inner - 26.0,
-            h: 18.0,
+            h: LINE_H_BODY,
             font: FS_BODY,
         },
     );

@@ -1,8 +1,7 @@
 //! The rows of a running companion: pairing and paired devices.
 
 use super::*;
-use crate::view::theme::{FS_TITLE};
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{CONTROL_COMPACT, FS_TITLE, fg_text};
 
 /// The pairing code, the QR code and the certificate of a running companion.
 pub(super) fn pairing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {

@@ -4,7 +4,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::PermissionRow;
 use crate::state::{PickerKind, ProviderFix};
-use crate::theme_tokens::{SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::composer;
 use crate::view::composer_chrome;
 use crate::view::field::{FieldLook, query_line};
@@ -12,20 +12,17 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::pickers::model_footer;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::Elevation;
-use crate::view::theme::{ALPHA_TINT, ICON_LG, RADIUS_LG};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, dim, edges, fg_text, muted, over, yellow};
-use crate::view::theme::{RADIUS_SM};
+use crate::view::theme::{
+    ALPHA_TINT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, Elevation, FS_BODY, FS_CAPTION,
+    FS_EMPHASIS, FS_SMALL, HAIRLINE, ICON_LG, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD,
+    RADIUS_SM, ROW_DETAIL_H, dim, edges, fg_text, muted, over, yellow,
+};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered, spacer,
 };
 use lumen_framework::{AccessInfo, Live};
 use lumen_i18n::Arg;
 use lumen_provider::ModelSpec;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
-use crate::view::theme::{HAIRLINE};
-use crate::view::theme::FS_EMPHASIS;
 
 /// Model popover: wide enough for a model name beside its badge.
 const MODEL_W: f32 = 440.0;
@@ -35,7 +32,7 @@ const HEADER_H: f32 = CONTROL_COMPACT;
 /// A header that carries the button to connect its provider.
 const HEADER_FIX_H: f32 = CONTROL;
 /// Tallest model list, and its padding.
-const LIST_MAX_H: f32 = 233.0;
+const LIST_MAX_H: f32 = 232.0;
 const LIST_PAD: f32 = SPACE_XS;
 const SIDE_OFFSET: f32 = 4.0;
 /// Permission menu.
@@ -563,7 +560,12 @@ fn header_row(
                     .size(Size::Fixed(button_w), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
-                    .child(fixed_label_medium(&title, FS_SMALL, fg_text(), LINE_H_SMALL)),
+                    .child(fixed_label_medium(
+                        &title,
+                        FS_SMALL,
+                        fg_text(),
+                        LINE_H_SMALL,
+                    )),
                 move |s: &mut State| s.apply_provider_fix(&provider, fix),
             ),
         );
@@ -698,7 +700,7 @@ fn mode_panel(state: &State) -> (El, f32) {
             .unwrap_or_else(|| value.explained());
         crate::view::text::wrap_to_width(&words, FS_SMALL, text_w, false)
     };
-    let row_h = |value| MODE_ROW_H + 18.0 * lines(value).len().saturating_sub(1) as f32;
+    let row_h = |value| MODE_ROW_H + LINE_H_SMALL * lines(value).len().saturating_sub(1) as f32;
     let h = 2.0 + 8.0 + values.iter().copied().map(row_h).sum::<f32>();
     let mut panel = surface("picker.panel", tr("permission.title"), MODE_W, h)
         .padding(Edges::all(SPACE_XS))
@@ -736,8 +738,8 @@ fn mode_panel(state: &State) -> (El, f32) {
             .child(
                 desc.iter().fold(
                     col()
-                        .size(Size::Grow(1.0), Size::Fixed(row_h(value) - 12.0))
-                        .gap(SPACE_XS)
+                        .size(Size::Grow(1.0), Size::Fixed(row_h(value) - 2.0 * SPACE_XS))
+                        .gap(0.0)
                         .child(fixed_label_medium(
                             &name,
                             FS_BODY,

@@ -1,9 +1,11 @@
 //! The address row, its suggestions and buttons.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_HOVER_STRONG, ALPHA_ROW_HOVER, CONTROL, CONTROL_COMPACT, CONTROL_LARGE,
+    FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_SM,
+    SPACE_XS, accent, dim, edges, green, muted, red, yellow,
+};
 
 /// Right-click menu of the reload button: normal, hard and cache-clearing reload.
 pub(super) fn browser_reload_menu(state: &State, width: f32, height: f32) -> El {
@@ -12,7 +14,10 @@ pub(super) fn browser_reload_menu(state: &State, width: f32, height: f32) -> El 
         .key("browser.reload.menu")
         .role("menu")
         .label(tr("terminal_browser.reload.menu"))
-        .size(Size::Fixed(menu_w), Size::Fixed(3.0 * 26.0 + 12.0 + 2.0))
+        .size(
+            Size::Fixed(menu_w),
+            Size::Fixed(3.0 * CONTROL_COMPACT + 2.0 * SPACE_SM),
+        )
         .absolute(64.0, HEADER_H + ADDRESS_H - 4.0)
         .fill(over(t().surface_side, canvas()))
         .border(over(t().border, canvas()), 1.0)
@@ -126,8 +131,12 @@ pub(super) fn browser_suggestions(
                         .size(Size::Fixed(title_w), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(
-                    El::text(fit_middle(&entry.url, FS_CAPTION, url_w), FS_CAPTION, muted())
-                        .size(Size::Fixed(url_w), Size::Fixed(LINE_H_SMALL)),
+                    El::text(
+                        fit_middle(&entry.url, FS_CAPTION, url_w),
+                        FS_CAPTION,
+                        muted(),
+                    )
+                    .size(Size::Fixed(url_w), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }

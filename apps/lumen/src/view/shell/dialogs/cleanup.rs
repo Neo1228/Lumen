@@ -1,11 +1,13 @@
 //! The workspace cleanup dialog.
 
 use super::*;
-use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{ICON_MD, field_edge};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_TINT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE,
+    ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_XS, ROW_DETAIL_H,
+    TEXT_PAIR_H, cyan, edges, field_edge, green, red, wash, yellow,
+};
 use crate::view::widgets::inline_empty;
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 // ---- cleanup ---------------------------------------------------------------------------------
 
@@ -53,7 +55,9 @@ pub(super) fn cleanup_row(
         format!("{} · {}", row_view.project, row_view.branch)
     };
     let branch = fit_text(&detail, FS_SMALL, inner * 0.4, false);
-    let mut tags = row().size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)).gap(0.0);
+    let mut tags = row()
+        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
+        .gap(0.0);
     let mut used = 0.0;
     let budget = inner - 16.0 - 16.0 - 12.0;
     for (i, tag) in row_view.tags.iter().enumerate() {
@@ -67,7 +71,12 @@ pub(super) fn cleanup_row(
             break;
         }
         used += w;
-        tags = tags.child(fixed_label(&text, FS_SMALL, tone_color(tag.tone), LINE_H_SMALL));
+        tags = tags.child(fixed_label(
+            &text,
+            FS_SMALL,
+            tone_color(tag.tone),
+            LINE_H_SMALL,
+        ));
     }
     let checked = row_view.selected;
     let path = row_view.path.clone();
@@ -95,14 +104,19 @@ pub(super) fn cleanup_row(
     }
     line = line.child(
         col()
-            .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
-            .gap(SPACE_XS)
+            .size(Size::Grow(1.0), Size::Fixed(TEXT_PAIR_H))
+            .gap(0.0)
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY))
                     .gap(SPACE_MD)
                     .align(Align::Center)
-                    .child(fixed_label_semibold(&name, FS_BODY, fg_text(), LINE_H_SMALL))
+                    .child(fixed_label_semibold(
+                        &name,
+                        FS_BODY,
+                        fg_text(),
+                        LINE_H_SMALL,
+                    ))
                     .child(fixed_label(&branch, FS_SMALL, muted(), LINE_H_SMALL))
                     .then_if(row_view.blocked.is_some(), |r| {
                         r.child(fixed_label(
@@ -461,7 +475,12 @@ pub(super) fn cleanup_pill(state: &State, filter: CleanupFilter, count: usize, a
                 .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(fixed_label_medium(&label, FS_SMALL, text, LINE_H_SMALL))
-                .child(fixed_label(&count_text, FS_SMALL, count_color, LINE_H_SMALL)),
+                .child(fixed_label(
+                    &count_text,
+                    FS_SMALL,
+                    count_color,
+                    LINE_H_SMALL,
+                )),
             move |s: &mut State| s.cleanup_set_filter(filter),
         )
 }
@@ -536,7 +555,7 @@ pub(super) fn cleanup_confirm(
                 &[("n", Arg::Usize(view.ignored.len() - SHOWN))],
             ));
         }
-        let height = 18.0 * lines.len() as f32;
+        let height = LINE_H_SMALL * lines.len() as f32;
         let mut list = col()
             .key("cleanup.ignored")
             .role("list")

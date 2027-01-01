@@ -13,14 +13,14 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::RADIUS_XS;
-use crate::view::theme::{FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, edges, fg_text, inspector_surface, muted, over};
-use crate::view::theme::{ICON_MD, ICON_SM};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, edges, fg_text,
+    inspector_surface, muted, over,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{is_hovered, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Height of the bar above the file list while files are selected.
 pub(super) const BULK_H: f32 = CONTROL_LARGE;
@@ -221,7 +221,7 @@ pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
         .into_iter()
         .take(2)
         .collect();
-    let h = 10.0 + 18.0 + hint_lines.len() as f32 * LINE_H_SMALL + 6.0 + PILL_H + 10.0;
+    let h = 3.0 * SPACE_MD + (1 + hint_lines.len()) as f32 * LINE_H_SMALL + PILL_H;
     let mut card = col()
         .key("scm.op")
         .size(Size::Fixed(inner), Size::Fixed(h))
@@ -247,11 +247,12 @@ pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
         );
     for line in hint_lines {
         card = card.child(
-            El::text(line, FS_CAPTION, muted()).size(Size::Fixed(inner - 20.0), Size::Fixed(LINE_H_SMALL)),
+            El::text(line, FS_CAPTION, muted())
+                .size(Size::Fixed(inner - 20.0), Size::Fixed(LINE_H_SMALL)),
         );
     }
     card = card
-        .child(row().size(Size::Fixed(1.0), Size::Fixed(6.0)))
+        .child(row().size(Size::Fixed(1.0), Size::Fixed(SPACE_MD)))
         .child(pills);
     Some((card, h))
 }
@@ -307,7 +308,8 @@ pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
             last.push(*action);
         }
     }
-    let h = 10.0 + title_lines.len() as f32 * 17.0 + 8.0 + lines.len() as f32 * 28.0 + 4.0;
+    let title_h = title_lines.len() as f32 * LINE_H_SMALL;
+    let h = 2.0 * SPACE_MD + title_h + lines.len() as f32 * (PILL_H + SPACE_XS) + SPACE_XS;
     let mut card = col()
         .key("scm.recovery")
         .size(Size::Fixed(inner), Size::Fixed(h))
@@ -316,15 +318,9 @@ pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
         .radius(RADIUS_MD)
         .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, 0.0));
     let mut head = row()
-        .size(
-            Size::Fixed(avail),
-            Size::Fixed(title_lines.len() as f32 * 17.0),
-        )
+        .size(Size::Fixed(avail), Size::Fixed(title_h))
         .gap(SPACE_SM);
-    let mut text = col().size(
-        Size::Fixed(avail - 22.0),
-        Size::Fixed(title_lines.len() as f32 * 17.0),
-    );
+    let mut text = col().size(Size::Fixed(avail - 22.0), Size::Fixed(title_h));
     for line in title_lines {
         text = text.child(
             El::text(line, FS_SMALL, fg_text())

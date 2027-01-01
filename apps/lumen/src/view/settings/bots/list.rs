@@ -1,6 +1,7 @@
 //! The bot list and picking an avatar.
 
 use super::*;
+use crate::view::theme::{ALPHA_SOFT, RADIUS_MD};
 
 pub(super) fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.bots_prefs();

@@ -2,8 +2,7 @@
 
 use super::*;
 use crate::state::{DOCUMENT_MEMORY_MIB, DOCUMENT_SECONDS, DocumentBitmap, DocumentError};
-use crate::view::theme::SPACE_MD;
-use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::{CONTROL_COMPACT, FS_CAPTION, FS_SMALL, SPACE_MD, muted};
 
 pub(in crate::view) fn document_error_text(error: DocumentError) -> String {
     match error {

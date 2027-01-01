@@ -4,11 +4,12 @@
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{ALPHA_HOVER, CONTROL_INNER, FS_SMALL, FS_CAPTION, ICON_SM, RADIUS_PILL, SPACE_XS, TextRole, fg_text, muted};
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL_COMPACT, CONTROL_INNER, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL,
+    RADIUS_PILL, SPACE_XS, TextRole, fg_text, muted,
+};
 use crate::view::widgets::is_hovered;
 use crate::view::widgets::press::Pressable;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT};
 
 /// Colour family of a chip.
 #[derive(Clone, Copy, Debug)]
@@ -140,7 +141,10 @@ impl<'a> Chip<'a> {
                 .center()
                 .children(self.icon.map(|svg| El::icon(svg, ICON_SM, ink)))
                 .child(crate::view::widgets::fixed_label_medium(
-                    &shown, FS_SMALL, ink, LINE_H_SMALL,
+                    &shown,
+                    FS_SMALL,
+                    ink,
+                    LINE_H_SMALL,
                 )),
             press,
         )

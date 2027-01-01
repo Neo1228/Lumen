@@ -2,10 +2,11 @@
 
 use super::*;
 use crate::theme_tokens::HAIRLINE;
-use crate::theme_tokens::{SPACE_XL, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_LG};
-use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM, code_bg, code_border, over};
-use crate::view::theme::{LINE_H_BODY};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
+use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_SMALL, ICON_LG, ICON_MD, LINE_H_BODY, RADIUS_SM,
+    code_bg, code_border, dim, edges, fg_body, fg_text, muted, over,
+};
 
 /// Space between the code surface's edge and the request on it.
 pub(super) const REQUEST_PAD_X: f32 = SPACE_MD;
@@ -41,7 +42,12 @@ pub(super) fn approval_card_full(
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(shield_icon(muted(), ICON_LG))
-        .child(fixed_label_semibold(title_text, FS_BODY, fg_text(), LINE_H_BODY))
+        .child(fixed_label_semibold(
+            title_text,
+            FS_BODY,
+            fg_text(),
+            LINE_H_BODY,
+        ))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(cancel);
     let ctx_h = ctx.height();
@@ -87,7 +93,12 @@ pub(super) fn approval_card_full(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .align(Align::Start)
-                .child(fixed_label_medium(&tool_label, FS_BODY, fg_text(), LINE_H_BODY))
+                .child(fixed_label_medium(
+                    &tool_label,
+                    FS_BODY,
+                    fg_text(),
+                    LINE_H_BODY,
+                ))
                 .child(fixed_label(&tool_name, FS_BODY, muted(), LINE_H_BODY)),
         );
     }
@@ -137,10 +148,19 @@ pub(super) fn approval_card_compact(
         .size(
             Size::Grow(1.0),
             Size::Fixed(
-                6.0 + 24.0 + ctx_h + 6.0 + request_h + if extra.is_empty() { 0.0 } else { 26.0 },
+                SPACE_MD
+                    + CONTROL_COMPACT
+                    + ctx_h
+                    + SPACE_MD
+                    + request_h
+                    + if extra.is_empty() {
+                        0.0
+                    } else {
+                        SPACE_MD + LINE_H_BODY
+                    },
             ),
         )
-        .padding(edges(SPACE_MD, SPACE_SM, SPACE_MD, 0.0))
+        .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, 0.0))
         .gap(0.0)
         .child(header);
     let mut request = col()
@@ -158,8 +178,8 @@ pub(super) fn approval_card_compact(
     }
     top = top.child(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(6.0 + request_h))
-            .padding(edges(SPACE_2XL, SPACE_SM, 0.0, 0.0))
+            .size(Size::Grow(1.0), Size::Fixed(SPACE_MD + request_h))
+            .padding(edges(SPACE_2XL, SPACE_MD, 0.0, 0.0))
             .child(request),
     );
     for el in ctx.rows(20.0) {
@@ -168,8 +188,8 @@ pub(super) fn approval_card_compact(
     if !extra.is_empty() {
         top = top.child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
-                .padding(edges(SPACE_2XL, SPACE_SM, 0.0, 0.0))
+                .size(Size::Grow(1.0), Size::Fixed(SPACE_MD + LINE_H_BODY))
+                .padding(edges(SPACE_2XL, SPACE_MD, 0.0, 0.0))
                 .child(fixed_label(extra, FS_BODY, dim(), LINE_H_BODY)),
         );
     }

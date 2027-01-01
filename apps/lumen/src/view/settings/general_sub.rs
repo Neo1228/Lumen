@@ -16,17 +16,15 @@ use crate::view::settings::metrics::{
     DESC_FS_PX, DESC_LINE_H_PX, PAGE_TITLE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
 };
 use crate::view::settings::rows::SettingsCols;
-use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::CONTROL;
-use crate::view::theme::{FS_SMALL, fg_text, muted};
-use crate::view::theme::{ICON_MD, RADIUS_MD, SPACE_MD};
+use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{
+    CONTROL, CONTROL_LARGE, FS_DISPLAY, FS_SMALL, HAIRLINE, ICON_MD, RADIUS_MD, SPACE_MD, fg_text,
+    muted,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
 };
-use crate::view::theme::{CONTROL_LARGE};
-use crate::view::theme::{HAIRLINE};
-use crate::view::theme::FS_DISPLAY;
 
 /// Height of the sub-page title row.
 const TITLE_ROW_H: f32 = CONTROL_LARGE;
@@ -40,7 +38,7 @@ pub(super) const BUTTON_H: f32 = CONTROL_LARGE;
 pub(super) const ICON_BUTTON: f32 = CONTROL;
 
 /// Padding above and below a pane row.
-pub(super) const PAD_Y: f32 = SPACE_MD + HAIRLINE;
+pub(super) const PAD_Y: f32 = SPACE_MD;
 
 /// The title row of a sub-page. The header's parent crumb leads back.
 pub(super) fn sub_title(kp: &str, sub: SettingsSub) -> El {
@@ -79,7 +77,7 @@ pub(in crate::view) fn sub_rows(
 }
 
 pub(super) fn hint_lines(text: &str, width: f32) -> Vec<String> {
-    wrap_to_width(text, DESC_FS_PX, width, false)
+    crate::view::text::wrap_help(text, DESC_FS_PX, width)
 }
 
 pub(super) fn hint_block(lines: &[String], color: Color, width: f32) -> El {

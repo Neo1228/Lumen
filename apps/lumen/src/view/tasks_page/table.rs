@@ -2,10 +2,11 @@
 
 use super::*;
 use crate::view::text::monogram;
-use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{FS_CAPTION, LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, ROW_DETAIL_H};
-use crate::view::theme::RADIUS_MD;
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL, ICON_LG, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS,
+    fg_body, red, yellow,
+};
 
 /// The brand mark of a source.
 pub(super) fn provider_icon(source: TaskSourceFilter) -> &'static str {
@@ -359,7 +360,7 @@ pub(super) fn task_row(
     let id_pill = row()
         .size(
             Size::Fixed((id_shown_w + 12.0 + 20.0 + 1.0).ceil().min(ID_W)),
-            Size::Fixed(22.0),
+            Size::Fixed(CONTROL_INNER),
         )
         .border(over(divider(), t().surface), 1.0)
         .radius(RADIUS_SM)
@@ -368,7 +369,8 @@ pub(super) fn task_row(
         .align(Align::Center)
         .child(El::icon(glyph, ICON_LG, glyph_color))
         .child(
-            El::mono(id_shown, FS_CAPTION, muted()).size(Size::Fixed(id_shown_w), Size::Fixed(LINE_H_SMALL)),
+            El::mono(id_shown, FS_CAPTION, muted())
+                .size(Size::Fixed(id_shown_w), Size::Fixed(LINE_H_SMALL)),
         );
     // Title and the meta line: author, draft marker, up to three labels.
     let title = fit_text(&task.title, FS_BODY, title_w, true);
@@ -382,7 +384,8 @@ pub(super) fn task_row(
     let author_shown = fit_text(&author, FS_SMALL, (title_w * 0.4).max(60.0), false);
     let author_w = text_width_px(&author_shown, FS_SMALL, false).ceil() + 1.0;
     meta = meta.child(
-        El::text(author_shown, FS_SMALL, muted()).size(Size::Fixed(author_w), Size::Fixed(LINE_H_SMALL)),
+        El::text(author_shown, FS_SMALL, muted())
+            .size(Size::Fixed(author_w), Size::Fixed(LINE_H_SMALL)),
     );
     meta_used += author_w;
     if !task.repo.is_empty() {
@@ -408,8 +411,9 @@ pub(super) fn task_row(
         let word = tr("forge.tasks.draft");
         let w = text_width_px(&word, FS_SMALL, false).ceil() + 1.0;
         if meta_used + 10.0 + w <= title_w {
-            meta = meta
-                .child(El::text(word, FS_SMALL, muted()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)));
+            meta = meta.child(
+                El::text(word, FS_SMALL, muted()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+            );
             meta_used += 10.0 + w;
         }
     }

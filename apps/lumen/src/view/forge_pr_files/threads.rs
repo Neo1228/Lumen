@@ -1,9 +1,10 @@
 //! Review threads and their comments.
 
 use super::*;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{
+    FS_BODY, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_MD, SPACE_LG, SPACE_MD, SPACE_SM,
+    SPACE_XS, edges, fg_text, yellow,
+};
 
 pub(in crate::view) fn reaction_word(content: &str) -> &str {
     match content {

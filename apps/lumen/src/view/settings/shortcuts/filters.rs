@@ -1,10 +1,10 @@
 //! The category and status filters of the shortcuts list.
 
 use super::*;
-use crate::view::theme::SPACE_MD;
-use crate::view::theme::{FS_CAPTION, LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT};
-use crate::view::theme::FS_BODY;
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_SMALL, RADIUS_SM,
+    SPACE_MD, fg_text, muted,
+};
 
 /// Width of the filter panel, and the gap to the list.
 pub(super) const RAIL_W: f32 = 256.0;

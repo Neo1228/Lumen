@@ -1,13 +1,13 @@
 //! The install, import and share dialogs.
 
 use super::*;
-use crate::view::theme::SPACE_MD;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_LARGE, SPACE_XS};
-use crate::view::theme::LINE_H_BODY;
+use crate::view::theme::{
+    CONTROL, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD,
+    SPACE_MD, SPACE_XS, dim, edges, fg_text, muted, yellow,
+};
 
 /// Title and one-line description at the top of the install and share dialogs.
-pub(super) const INSTALL_HEAD_H: f32 = DIALOG_TITLE_LINE + 6.0 + 18.0;
+pub(super) const INSTALL_HEAD_H: f32 = DIALOG_TITLE_LINE + SPACE_XS + LINE_H_SMALL;
 
 /// Overlay layer for the Skills install dialog and share result dialog.
 pub(in crate::view) fn skills_overlay(state: &State, width: f32, height: f32) -> Option<El> {
@@ -180,7 +180,7 @@ pub(super) fn import_preview_dialog(
     if !warnings.is_empty() {
         warnings.insert(0, tr("sidebar_home.pins.import_warnings"));
     }
-    let warnings_h = warnings.len() as f32 * 21.0;
+    let warnings_h = warnings.len() as f32 * (LINE_H_SMALL + SPACE_XS);
     let dialog_h = (440.0 + warnings_h).min(height - 32.0);
     // Border, padding, title, footer and the two block gaps frame the review text.
     let content_h =
@@ -210,7 +210,10 @@ pub(super) fn import_preview_dialog(
         tr("skills.import_review")
     };
     let mut files = col()
-        .size(Size::Grow(1.0), Size::Fixed(150.0))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(7.0 * LINE_H_SMALL + 6.0 * SPACE_XS),
+        )
         .gap(SPACE_XS);
     for file in preview.files.iter().take(6) {
         let flag = if file.executable {
@@ -375,7 +378,7 @@ pub(super) fn share_dialog(state: &State, width: f32, height: f32) -> El {
         .unwrap_or_default()
         .to_owned();
     let dialog_w = 460.0_f32.min(width - 48.0);
-    let dialog_h = 2.0 + 2.0 * DIALOG_PAD + INSTALL_HEAD_H + 30.0 + 32.0 + 2.0 * DIALOG_GAP;
+    let dialog_h = 2.0 * DIALOG_PAD + INSTALL_HEAD_H + CONTROL + CONTROL_LARGE + 2.0 * DIALOG_GAP;
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
     let top = ((height - dialog_h) / 2.0).round().max(0.0);
     let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;

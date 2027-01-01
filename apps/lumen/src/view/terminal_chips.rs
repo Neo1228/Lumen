@@ -2,7 +2,10 @@
 //! file name per chip, newest first; pressing one opens the image.
 
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{ALPHA_SOFT, ICON_SM};
+use crate::view::theme::{
+    ALPHA_SOFT, CONTROL, CONTROL_COMPACT, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_XS, SPACE_2XS,
+    divider, fg_text, muted, over,
+};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,10 +18,6 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_SMALL, RADIUS_XS, divider, fg_text, muted, over};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT};
-use crate::view::theme::SPACE_2XS;
 
 /// Height of the chip row.
 pub(super) const CHIP_ROW_H: f32 = CONTROL;

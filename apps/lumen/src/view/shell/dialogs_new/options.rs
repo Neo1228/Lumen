@@ -1,9 +1,11 @@
 //! The options and the create button.
 
 use super::*;
-use crate::theme_tokens::{SPACE_MD, SPACE_LG, SPACE_XS};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{CONTROL_LARGE, ROW_DETAIL_H};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
+use crate::view::theme::{
+    FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H,
+    TEXT_PAIR_H, edges, red,
+};
 
 /// One `PROPERTY_ROW`: 107px key, then the value, below a 1px rule.
 pub(super) fn property_row(key: &str, value: El) -> El {
@@ -168,7 +170,7 @@ pub(super) fn also_section(state: &State, view: &NewWorkspaceView, inner: f32, s
             .child(checkbox(project.selected, !project.git))
             .child(
                 col()
-                    .size(Size::Fixed(text_w), Size::Fixed(CONTROL_LARGE))
+                    .size(Size::Fixed(text_w), Size::Fixed(TEXT_PAIR_H))
                     .child(fixed_label(
                         &name,
                         FS_BODY,
@@ -239,7 +241,10 @@ pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
             .gap(SPACE_XS)
             .justify(Justify::Center)
             .align(Align::Center)
-            .child(El::text("⌘", FS_CAPTION, hint_color).size(Size::Fixed(12.0), Size::Fixed(LINE_H_SMALL)))
+            .child(
+                El::text("⌘", FS_CAPTION, hint_color)
+                    .size(Size::Fixed(12.0), Size::Fixed(LINE_H_SMALL)),
+            )
             .child(El::icon(
                 include_str!("../../../../../../assets/icons/corner-down-left.svg"),
                 ICON_MD,
@@ -250,7 +255,10 @@ pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
             .size(Size::Fixed(hint_w), Size::Fixed(LINE_H_SMALL))
             .gap(SPACE_XS)
             .align(Align::Center)
-            .child(El::text("Ctrl", FS_CAPTION, hint_color).size(Size::Fixed(22.0), Size::Fixed(LINE_H_SMALL)))
+            .child(
+                El::text("Ctrl", FS_CAPTION, hint_color)
+                    .size(Size::Fixed(22.0), Size::Fixed(LINE_H_SMALL)),
+            )
             .child(El::icon(
                 include_str!("../../../../../../assets/icons/corner-down-left.svg"),
                 ICON_MD,

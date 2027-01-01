@@ -1,10 +1,10 @@
 //! The compact roadmap timeline.
 
 use super::*;
-use crate::view::theme::SPACE_XL;
-use crate::view::theme::{CONTROL, CONTROL_INNER, CONTROL_LARGE};
-use crate::view::theme::LINE_H_BODY;
-use crate::view::theme::LINE_H_SMALL;
+use crate::view::theme::{
+    CONTROL, CONTROL_INNER, CONTROL_LARGE, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_SM, SPACE_XL,
+};
 
 /// Days since the epoch for a `YYYY-MM-DD` date.
 pub(super) fn date_day(text: &str) -> Option<i64> {
@@ -152,11 +152,21 @@ pub(super) fn roadmap_view(
                 .size(Size::Fixed(track_w), Size::Fixed(CONTROL_INNER))
                 .gap(0.0)
                 .align(Align::Center)
-                .child(text_line(day_label(min_day), FS_CAPTION, muted(), LINE_H_SMALL))
+                .child(text_line(
+                    day_label(min_day),
+                    FS_CAPTION,
+                    muted(),
+                    LINE_H_SMALL,
+                ))
                 .child(spacer())
                 .child(text_line(day_label(mid), FS_CAPTION, muted(), LINE_H_SMALL))
                 .child(spacer())
-                .child(text_line(day_label(max_day), FS_CAPTION, muted(), LINE_H_SMALL)),
+                .child(text_line(
+                    day_label(max_day),
+                    FS_CAPTION,
+                    muted(),
+                    LINE_H_SMALL,
+                )),
         );
     content = content.child(axis);
     content_h += 30.0;

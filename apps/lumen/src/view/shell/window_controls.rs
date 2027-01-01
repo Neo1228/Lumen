@@ -3,11 +3,8 @@
 use crate::icons::{self, AppIcon};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{TOPBAR_H, fg_text, muted};
+use crate::view::theme::{ICON_MD, ICON_SM, SPACE_MD, TOPBAR_H, fg_text, muted};
 use crate::view::widgets::is_hovered;
-use crate::view::theme::{SPACE_MD};
-use crate::view::theme::ICON_MD;
 
 /// Window command button geometry shared by the three custom window controls.
 const BUTTON_W: f32 = 46.0;

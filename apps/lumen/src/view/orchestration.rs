@@ -21,12 +21,12 @@ use crate::state::OrchestrationTaskState as TaskState;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::text_width_px;
-use crate::view::theme::{FS_SMALL, cyan, fg_text, green, muted, red, yellow};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_SMALL, LINE_H_BODY, cyan, fg_text, green, muted, red, yellow,
+};
 use crate::view::widgets::chip::{Chip, ChipTone};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::fixed_label_semibold;
-use crate::view::theme::{CONTROL_COMPACT};
-use crate::view::theme::LINE_H_BODY;
 
 fn state_color(state: TaskState) -> Color {
     match state {

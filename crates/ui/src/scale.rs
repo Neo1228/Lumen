@@ -58,7 +58,11 @@ pub fn line_height(size: f32) -> f32 {
         .iter()
         .find(|(step, _)| (step - size).abs() < f32::EPSILON)
         .map_or_else(
-            || (size * crate::style::TEXT_LINE_HEIGHT_RATIO).ceil().max(1.0),
+            || {
+                (size * crate::style::TEXT_LINE_HEIGHT_RATIO)
+                    .ceil()
+                    .max(1.0)
+            },
             |(_, line)| *line,
         )
 }
@@ -134,10 +138,28 @@ pub const TARGET_MIN: f32 = CONTROL_COMPACT;
 pub const ROW_H: f32 = CONTROL;
 /// Two-line row.
 pub const ROW_DETAIL_H: f32 = 44.0;
+/// A title line over its detail line. The line boxes carry the air between them, so the pair has
+/// no gap of its own and sits 4 px inside a [`ROW_DETAIL_H`] row.
+pub const TEXT_PAIR_H: f32 = LINE_H_BODY + LINE_H_SMALL;
 
 // ---- Line length ---------------------------------------------------------------------------
 
-/// Widest help text: about 90 Latin or 45 Hangul characters at [`FS_SMALL`].
-pub const HELP_MAX_W: f32 = 520.0;
-/// Widest reading paragraph: about 90 Latin characters at [`FS_BODY`].
+/// Widest help text at [`FS_SMALL`]: 79 Latin or 40 Hangul characters, the limit of WCAG 1.4.8.
+pub const HELP_MAX_W: f32 = 448.0;
+/// Widest chat paragraph at [`FS_BODY`]: 98 Latin or 50 Hangul characters. A transcript mixes
+/// prose with code and is scanned more than read, so its limit is longer than that of help text.
 pub const PROSE_MAX_W: f32 = 600.0;
+
+/// Widest line of help or dialog text drawn at `size`: as many characters as [`HELP_MAX_W`]
+/// holds at [`FS_SMALL`].
+#[must_use]
+pub fn help_measure(size: f32) -> f32 {
+    (HELP_MAX_W * size / FS_SMALL).round()
+}
+
+/// Widest line of chat text drawn at `size`: as many characters as [`PROSE_MAX_W`] holds at
+/// [`FS_BODY`].
+#[must_use]
+pub fn prose_measure(size: f32) -> f32 {
+    (PROSE_MAX_W * size / FS_BODY).round()
+}

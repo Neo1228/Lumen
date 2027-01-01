@@ -1,12 +1,12 @@
 //! The page itself and load failures.
 
 use super::*;
-use crate::view::theme::{SPACE_2XL, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, ROW_DETAIL_H};
-use crate::view::theme::FS_TITLE;
-use crate::view::theme::LINE_H_TITLE;
-use crate::view::theme::LINE_H_BODY;
+use crate::view::theme::{
+    ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER, FS_CAPTION, FS_SMALL, FS_TITLE, ICON_LG,
+    LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H,
+    SPACE_2XL, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XS, accent, dim, edges, fg_body, muted, red,
+    wash,
+};
 
 pub(super) fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) -> El {
     let ui = state.browser();
@@ -184,7 +184,7 @@ fn viewport_content(state: &State, width: f32, height: f32, page_label: &str) ->
             .center()
             .gap(SPACE_MD)
             .padding(edges(SPACE_2XL, 0.0, SPACE_2XL, 0.0))
-            .child(favicon_tile(&letter, 34.0))
+            .child(favicon_tile(&letter, 32.0))
             .child(
                 El::text(
                     fit_text(page_label, FS_SMALL, (width - 48.0).max(80.0), true),
@@ -256,7 +256,10 @@ fn foot_notes(state: &State, mut view: El, (width, height): (f32, f32), note: Op
                 .padding(edges(SPACE_MD, 0.0, SPACE_XS, 0.0))
                 .gap(SPACE_SM)
                 .align(Align::Center)
-                .child(El::text(shown, FS_CAPTION, fg_body()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)))
+                .child(
+                    El::text(shown, FS_CAPTION, fg_body())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+                )
                 .child(
                     small_button(
                         state,
@@ -444,7 +447,14 @@ pub(super) fn browser_load_failure(state: &State, failure: &LoadFailure, width: 
                 .center()
                 .child(El::icon(icons::svg(AppIcon::Globe), ICON_LG, red())),
         )
-        .child(centered_line(&title, FS_TITLE, text_w, true, fg_text(), LINE_H_TITLE))
+        .child(centered_line(
+            &title,
+            FS_TITLE,
+            text_w,
+            true,
+            fg_text(),
+            LINE_H_TITLE,
+        ))
         .child(centered_line(
             &description,
             FS_SMALL,

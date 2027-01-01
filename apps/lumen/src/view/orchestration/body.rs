@@ -15,8 +15,10 @@ use crate::state::{
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{FS_BODY, FS_EMPHASIS, FS_SMALL, FS_CAPTION, SPACE_MD, fg_text, muted, yellow};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, ICON_SM,
+    LINE_H_BODY, LINE_H_SMALL, SPACE_MD, fg_text, muted, yellow,
+};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
     fixed_label, fixed_label_semibold, icon_button, paragraph, segment_group, segment_group_height,
@@ -24,9 +26,6 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use lumen_i18n::current;
-use crate::view::theme::{LINE_H_SMALL};
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
-use crate::view::theme::LINE_H_BODY;
 
 fn run_state_label(state: RunState) -> String {
     match state {
@@ -107,7 +106,7 @@ fn agent_kinds(state: &State, width: f32) -> (El, f32) {
     let command = tr("surfaces.kind.command");
     let provider = tr("surfaces.kind.provider");
     let mut blocks = vec![section_title(&tr("surfaces.kind.title"), width)];
-    let mut height = 26.0;
+    let mut height = CONTROL_COMPACT;
     for (role, key, name) in [
         (
             OrchestrationRole::Worker,
@@ -155,7 +154,7 @@ fn agent_kinds(state: &State, width: f32) -> (El, f32) {
     }
     for line in wrap_to_width(&tr("surfaces.kind.note"), FS_SMALL, width - 8.0, false) {
         blocks.push(fixed_label(&line, FS_SMALL, muted(), LINE_H_SMALL));
-        height += 18.0 + 8.0;
+        height += LINE_H_SMALL + SPACE_MD;
     }
     let block = col()
         .key("orchestration.kinds")
@@ -262,7 +261,12 @@ fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
         .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(&goal, FS_EMPHASIS, fg_text(), LINE_H_BODY))
+        .child(fixed_label_semibold(
+            &goal,
+            FS_EMPHASIS,
+            fg_text(),
+            LINE_H_BODY,
+        ))
         .child(spacer());
     let buttons: Vec<El> = actions.into_iter().map(|(button, _)| button).collect();
     if below {
@@ -340,7 +344,7 @@ fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
             yellow(),
             LINE_H_SMALL,
         ));
-        stack.total += 18.0 + 8.0;
+        stack.total += LINE_H_SMALL + SPACE_MD;
     }
 }
 
@@ -396,10 +400,10 @@ fn history(state: &State, run: &Run, width: f32, stack: &mut Stack) {
         stack
             .blocks
             .push(section_title(&tr("orchestration.gates_waiting"), width));
-        stack.total += 26.0;
+        stack.total += CONTROL_COMPACT;
         for task in gates {
             stack.blocks.push(gate_row(&gate_line(task), width));
-            stack.total += 28.0 + 4.0;
+            stack.total += CONTROL + SPACE_MD;
         }
     }
 
@@ -410,7 +414,7 @@ fn history(state: &State, run: &Run, width: f32, stack: &mut Stack) {
         stack
             .blocks
             .push(section_title(&tr("orchestration.permissions"), width));
-        stack.total += 26.0;
+        stack.total += CONTROL_COMPACT;
         for request in answered {
             let (card, h) = permission_card(state, request, 0, width);
             stack.blocks.push(card);
@@ -424,7 +428,7 @@ fn history(state: &State, run: &Run, width: f32, stack: &mut Stack) {
         stack
             .blocks
             .push(section_title(&tr("orchestration.messages"), width));
-        stack.total += 26.0;
+        stack.total += CONTROL_COMPACT;
         for message in run.messages.iter().rev().take(8) {
             let line = format!("{} → {}: {}", message.from, message.to, message.subject);
             let text = fit_text(&line, FS_SMALL, width - 170.0, false);

@@ -1,7 +1,9 @@
 //! Minimap beside the code: the file compressed into bars with the visible window over them.
 //! Pressing a strip of the map scrolls the file to that part.
 
-use crate::view::theme::{ALPHA_DIM, ALPHA_HOVER, ALPHA_PRESSED};
+use crate::view::theme::{
+    ALPHA_DIM, ALPHA_HOVER, ALPHA_PRESSED, SPACE_SM, TARGET_MIN, accent, divider,
+};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -10,9 +12,7 @@ use lumen_editor::minimap::{BarKind, MinimapBar, bars, viewport};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::theme::{TARGET_MIN, accent, divider};
 use lumen_i18n::Arg;
-use crate::view::theme::{SPACE_SM};
 
 /// Width of the map.
 pub(super) const MINIMAP_W: f32 = 64.0;

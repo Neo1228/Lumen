@@ -7,9 +7,7 @@ use crate::access::{AccessInfo, AccessTreeSpec};
 use crate::geometry::{Align, Anchor, Color, Direction, Edges, Justify, Motion, Position, Size};
 use crate::image::Image;
 use crate::scroll::{Overflow, ScrollbarStyle};
-use crate::style::{
-    FontWeight, Style, TEXT_INPUT_PAD_X_PX, TEXT_INPUT_PAD_Y_PX, TextSpec,
-};
+use crate::style::{FontWeight, Style, TEXT_INPUT_PAD_X_PX, TEXT_INPUT_PAD_Y_PX, TextSpec};
 use crate::theme::{Theme, type_};
 use std::any::Any;
 use std::sync::Arc;

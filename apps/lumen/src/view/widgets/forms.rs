@@ -6,10 +6,11 @@ use crate::icons::{self, AppIcon};
 use crate::view::prelude::*;
 use crate::view::settings::fields::control_fill;
 use crate::view::text::fit_text;
-use crate::view::theme::{FOCUS_RING_W, FS_BODY, ICON_MD, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_LG, TextRole, control_border, dim, fg_text, focus_ring, muted};
+use crate::view::theme::{
+    CONTROL_LARGE, FOCUS_RING_W, FS_BODY, ICON_MD, LINE_H_BODY, RADIUS_MD, SPACE_2XS, SPACE_LG,
+    SPACE_MD, SPACE_XS, TextRole, control_border, dim, fg_text, focus_ring, muted,
+};
 use lumen_framework::AccessInfo;
-use crate::view::theme::{CONTROL_LARGE, SPACE_XS};
-use crate::view::theme::LINE_H_BODY;
 
 /// Wrap a focused text field in a 3px outer ring at half strength (opaque under High Contrast),
 /// as `focus-visible:ring-[3px]` paints outside the 1px border.

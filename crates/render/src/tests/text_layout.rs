@@ -68,8 +68,13 @@ fn a_single_line_ellipsis_stays_inside_its_box() {
 
 #[test]
 fn wrapped_text_uses_lines_and_max_lines_cuts_with_an_ellipsis() {
-    let scene_for =
-        |text: El, lines: f32| boxed(text, 110.0, lumen_ui::scale::line_height(14.0) * lines + 8.0);
+    let scene_for = |text: El, lines: f32| {
+        boxed(
+            text,
+            110.0,
+            lumen_ui::scale::line_height(14.0) * lines + 8.0,
+        )
+    };
     let free = scene_for(El::text(LONG, 14.0, WHITE).wrap(), 6.0);
     let capped = scene_for(El::text(LONG, 14.0, WHITE).max_lines(2), 6.0);
     // The layout decides the height: a wrapped text takes as many lines as it needs.

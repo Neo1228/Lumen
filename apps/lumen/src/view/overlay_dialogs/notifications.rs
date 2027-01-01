@@ -1,9 +1,11 @@
 //! The notification setup card.
 
 use super::*;
-use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_LG};
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
-use crate::view::theme::{SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL};
+use crate::view::theme::{
+    FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_XS, SPACE_XS,
+    fg_body, yellow,
+};
 
 // ---- notification setup ------------------------------------------------------------
 
@@ -56,7 +58,6 @@ pub(super) fn notifications_overlay(
         },
     );
     let panel_h = 2.0 * PANEL_PAD
-        + 2.0
         + 24.0
         + 12.0
         + 24.0
@@ -70,7 +71,7 @@ pub(super) fn notifications_overlay(
     let card_block = row()
         .size(
             Size::Fixed(inner_w),
-            Size::Fixed(20.0 + 2.0 + detail_h + 16.0),
+            Size::Fixed(LINE_H_BODY + SPACE_XS + detail_h + 2.0 * SPACE_MD),
         )
         .radius(RADIUS_MD)
         .border(over(t().border_raised, t().surface_raised), 1.0)
@@ -86,7 +87,10 @@ pub(super) fn notifications_overlay(
         )
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(22.0 + detail_h))
+                .size(
+                    Size::Grow(1.0),
+                    Size::Fixed(LINE_H_BODY + SPACE_XS + detail_h),
+                )
                 .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
                 .gap(SPACE_XS)
                 .child(fixed_label_medium(&head, FS_BODY, fg_text(), LINE_H_BODY))

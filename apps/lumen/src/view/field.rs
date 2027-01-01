@@ -2,7 +2,7 @@
 //! IME preedit scrolled into the visible width, and reports its text geometry so pointer presses
 //! place the caret with the same text measure.
 
-use crate::view::theme::RADIUS_XS;
+use crate::view::theme::{LINE_H_BODY, RADIUS_XS, dim, fg_text};
 use lumen_core::textfield::{Lines, TextField};
 
 use lumen_framework::{Direction, Position};
@@ -10,8 +10,6 @@ use lumen_framework::{Direction, Position};
 use crate::state::{FieldBox, field_display, line_scroll};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{dim, fg_text};
-use crate::view::theme::LINE_H_BODY;
 
 /// Look of one single-line field.
 #[derive(Clone, Copy)]
