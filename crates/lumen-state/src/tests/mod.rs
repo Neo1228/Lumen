@@ -44,7 +44,6 @@ mod commands;
 mod concurrent_turns;
 mod context_management;
 mod continue_in;
-#[cfg(unix)]
 mod debug_editor;
 mod deep_links;
 #[cfg(unix)]
