@@ -172,6 +172,28 @@ pub(super) fn name_failed_criteria(run: &mut Run, task_id: &str) {
     }
 }
 
+/// The report the agent wrote itself: a JSON object with a `status` or an `approved`.
+pub(super) fn stated_report(output: &AgentOutput) -> Option<(bool, String)> {
+    let json = crate::agent::extract_json(&output.stdout)?;
+    let value = serde_json::from_str::<serde_json::Value>(json).ok()?;
+    let text = |key| value.get(key).and_then(serde_json::Value::as_str);
+    if let Some(status) = text("status") {
+        let ok = matches!(
+            status.trim().to_ascii_lowercase().as_str(),
+            "ok" | "done" | "passed" | "success" | "succeeded" | "completed"
+        );
+        let summary = value
+            .get("summary")
+            .or_else(|| value.get("message"))
+            .or_else(|| value.get("error"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        return Some((ok, summary.to_owned()));
+    }
+    let approved = value.get("approved").and_then(serde_json::Value::as_bool)?;
+    Some((approved, text("summary").unwrap_or("").to_owned()))
+}
+
 /// What a worker's run says of its work, from its stdout JSON or its exit status. `Err` when
 /// it says nothing about the work: it did not run, was killed, or a provider failed.
 pub(super) fn worker_report(
@@ -181,31 +203,8 @@ pub(super) fn worker_report(
     if output.timed_out {
         return Ok((false, "worker timed out".to_owned()));
     }
-    if let Some(json) = crate::agent::extract_json(&output.stdout)
-        && let Ok(value) = serde_json::from_str::<serde_json::Value>(json)
-    {
-        if let Some(status) = value.get("status").and_then(serde_json::Value::as_str) {
-            let ok = matches!(
-                status.trim().to_ascii_lowercase().as_str(),
-                "ok" | "done" | "passed" | "success" | "succeeded" | "completed"
-            );
-            let summary = value
-                .get("summary")
-                .or_else(|| value.get("message"))
-                .or_else(|| value.get("error"))
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            return Ok((ok, summary));
-        }
-        if let Some(approved) = value.get("approved").and_then(serde_json::Value::as_bool) {
-            let summary = value
-                .get("summary")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            return Ok((approved, summary));
-        }
+    if let Some(report) = stated_report(output) {
+        return Ok(report);
     }
     if output.ok() {
         let summary = output
