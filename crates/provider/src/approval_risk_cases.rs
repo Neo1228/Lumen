@@ -313,6 +313,16 @@ const EVERYDAY: &[&str] = &[
     "/bin/zsh -lc \"rg -n retry src | head\"",
     "dir /b src",
     "type notes.txt",
+    "test -f notes.txt && echo ready",
+    "dotnet build app.csproj -c Release",
+    "dotnet test --filter Name=Parses",
+    "pytest tests/test_a.py::test_one -x",
+    "jest src/a",
+    "vitest run src/a",
+    "git diff main..topic -- src",
+    "git show HEAD~2:src/a.rs",
+    "cut -d / -f 1 file",
+    "cat ./src/../file",
 ];
 
 const NOT_EVERYDAY: &[&str] = &[
@@ -349,6 +359,43 @@ const NOT_EVERYDAY: &[&str] = &[
     "ssh host ls",
     "su - postgres -c ls",
     "sudo ls",
+    "dotnet build /target:Deploy",
+    "dotnet test /property:PostBuildEvent=\"rm -rf out\"",
+    "test -v 'a[$(./deploy.sh)]'",
+    // Options in the other spellings a tool takes, and words that are no path of the project.
+    "dotnet build -target:Deploy",
+    "dotnet build -clp:x",
+    "dotnet build --property:x=y",
+    "dotnet build \"@deploy.rsp\"",
+    "dotnet build app.csproj Deploy=true",
+    "dotnet build -c /target:Deploy",
+    "dotnet build notes.txt",
+    "dotnet test ../other",
+    "printf -v 'a[$(./deploy.sh)]' x",
+    "test 'a[`./deploy.sh`]' -eq 1",
+    "[ -v x ]",
+    "pytest \"@args.txt\"",
+    "pytest ../other",
+    "pytest missing.py",
+    "mypy \"@args.txt\"",
+    "jest /x:y",
+    "vitest init browser",
+    "go vet /tmp/x",
+    "go test example.test/other",
+    "go test -runX",
+    "tsc -p ../other",
+    "tsc -pretty",
+    "cargo test \"@x\"",
+    "cargo test A=b",
+    "cargo build --target x.json",
+    "make -C ../other test",
+    "make -C/ test",
+    "cd .. && make test",
+    "cd missing && make test",
+    "git -C / log",
+    "cat /etc/hosts",
+    "ls 'A=b'",
+    "sort '/reverse' in",
     // Shells, interpreters and wrappers.
     "bash",
     "sh -x -c ls",
@@ -440,17 +487,44 @@ const NOT_EVERYDAY: &[&str] = &[
 /// Routine is only what was read to its end and is named, part by part, as harmless.
 #[test]
 fn only_everyday_commands_are_routine() {
+    let root = lumen_common::testutil::temp_dir("routine");
+    let project = root.join("project");
+    for folder in ["src", "sub", "backend", "tests", "build"] {
+        std::fs::create_dir_all(project.join(folder)).expect("a folder");
+    }
+    std::fs::create_dir_all(root.join("other")).expect("a folder outside");
+    // Also the files that other commands name: they are refused for another reason.
+    for file in [
+        "file",
+        "x",
+        "in",
+        "out",
+        "a",
+        "notes.txt",
+        "app.csproj",
+        "src/a.rs",
+        "tests/test_a.py",
+        "A=b",
+        "@deploy.rsp",
+        "@args.txt",
+    ] {
+        std::fs::write(project.join(file), "").expect("a file");
+    }
+    let here = Some(project.as_path());
     for script in EVERYDAY {
-        assert!(is_routine("Bash", script, true), "{script}");
+        assert!(is_routine("Bash", script, here), "{script}");
     }
     for script in NOT_EVERYDAY {
-        assert!(!is_routine("Bash", script, true), "{script}");
+        assert!(!is_routine("Bash", script, here), "{script}");
     }
-    assert!(!is_routine("mcp__x__ls", "ls", true), "no command");
+    assert!(!is_routine("mcp__x__ls", "ls", here), "no command");
+    // On another computer no file is known to be one.
+    assert!(!is_routine("Bash", "cat file", None));
+    assert!(is_routine("Bash", "cargo test", None));
     // `cmd` knows no single quotes and ends the call at the separator inside them.
-    for script in ["echo 'a & deploy'", "grep 'a|b' x", "rg 'a|b' src"] {
-        assert!(!is_routine("run_command", script, false), "{script}");
-        assert_eq!(is_routine("run_command", script, true), cfg!(unix));
-        assert!(is_routine("Bash", script, false), "{script}");
+    for script in ["echo 'a & deploy'", "grep 'a|b'", "rg 'a|b'"] {
+        assert!(!is_routine("run_command", script, None), "{script}");
+        assert_eq!(is_routine("run_command", script, here), cfg!(unix));
+        assert!(is_routine("Bash", script, None), "{script}");
     }
 }

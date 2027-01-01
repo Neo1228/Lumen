@@ -356,7 +356,10 @@ impl State {
             && runs_command(&item.tool)
             && self.approval_risk(id).is_none()
             && !matches!(extra.context.reach, Some(Reach::Workspace | Reach::Offline))
-            && !is_routine(&item.tool, &item.detail, !self.approval_is_remote(item))
+            && {
+                let folder = (!self.approval_is_remote(item)).then(|| self.approval_cwd(item));
+                !is_routine(&item.tool, &item.detail, folder.as_deref())
+            }
             && self
                 .approval_summary(id)
                 .is_some_and(|summary| summary.undo.is_none())
