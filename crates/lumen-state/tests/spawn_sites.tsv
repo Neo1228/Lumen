@@ -26,7 +26,6 @@ crates/common/src/proc/mod.rs	powershell	starter	1
 crates/common/src/proc/posix.rs	-	starter	1
 crates/common/src/proc/posix.rs	-c	starter	1
 crates/common/src/proc/shell_env.rs	-	starter	1
-crates/common/src/proc/tree.rs	kill	starter	2
 crates/common/src/proc/tree.rs	ps	starter	2
 crates/common/src/proc/tree.rs	taskkill	starter	1
 crates/common/src/sandbox/fetch.rs	-	starter	1
