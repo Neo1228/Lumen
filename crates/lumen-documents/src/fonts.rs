@@ -6,6 +6,7 @@
 use std::sync::{Arc, OnceLock};
 
 use fontdb::{Database, Family, ID, Query, Source, Stretch, Style, Weight};
+use skrifa::MetadataProvider;
 use usvg::{FontData, FontKey, FontResolver, FontStretch, FontStyle};
 
 use crate::Data;
@@ -50,7 +51,8 @@ impl Faces {
     fn covers(&self, id: ID, c: char) -> bool {
         self.db
             .with_face_data(id, |data, index| {
-                ttf_parser::Face::parse(data, index).is_ok_and(|face| face.glyph_index(c).is_some())
+                skrifa::FontRef::from_index(data, index)
+                    .is_ok_and(|font| font.charmap().map(c).is_some())
             })
             .unwrap_or(false)
     }

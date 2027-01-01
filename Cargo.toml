@@ -125,8 +125,8 @@ hayro = { version = "0.10.0" }
 flate2 = "1.1"
 # Pixel size of a picture embedded in a document, read before it is decoded.
 imagesize = "0.15"
-# Which face has a character, for font fallback in documents; already in the lock through fontdb.
-ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+# Which face has a character, for font fallback in documents; already in the lock through usvg.
+skrifa = "0.50"
 resvg = { version = "0.51.0", default-features = false, features = ["text", "raster-images"] }
 # The font database type glyphon uses, so its faces are shared, not scanned again.
 fontdb = { version = "0.23", default-features = false, features = ["std"] }

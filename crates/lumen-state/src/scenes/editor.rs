@@ -178,6 +178,10 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("viewer-pdf-locked", |state| {
         state.scene_viewer_pdf(true, false);
     }),
+    ("dark-viewer-pdf", |state| {
+        state.set_theme(true);
+        state.scene_viewer_pdf(false, true);
+    }),
     ("light-viewer-pdf", |state| {
         state.set_theme(false);
         state.scene_viewer_pdf(false, true);
@@ -191,6 +195,10 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("light-viewer-csv", |state| {
         state.set_theme(false);
         state.scene_viewer_csv(false);
+    }),
+    ("dark-viewer-svg", |state| {
+        state.set_theme(true);
+        state.scene_open_file("assets/lumen-mark.svg");
     }),
     ("viewer-svg", |state| {
         state.scene_open_file("assets/lumen-mark.svg");

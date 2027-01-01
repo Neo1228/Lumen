@@ -20,8 +20,8 @@ fontdb.workspace = true
 hayro.workspace = true
 imagesize.workspace = true
 resvg.workspace = true
+skrifa.workspace = true
 tiny-skia.workspace = true
-ttf-parser.workspace = true
 usvg.workspace = true
 
 [dev-dependencies]

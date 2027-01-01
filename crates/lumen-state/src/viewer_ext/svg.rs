@@ -9,6 +9,13 @@ use lumen_documents::{Bitmap, Error, SvgDocument};
 use super::Request;
 use crate::State;
 
+/// Longest side of the first drawing, made with the parse so a picture shows at once; the view
+/// then asks for the exact size.
+const FIRST_SIDE: f32 = 1024.0;
+/// A parsed document and its first drawing.
+pub(crate) type Loaded = (SvgDocument, FirstDrawing);
+/// The pixel size of a drawing and the drawing.
+pub(crate) type FirstDrawing = ((u32, u32), Result<Bitmap, Error>);
 /// Largest SVG file read for the picture.
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -41,11 +48,15 @@ impl SvgUi {
         document.as_ref().ok().cloned()
     }
 
-    pub(super) fn set_document(&mut self, key: String, document: Result<SvgDocument, Error>) {
+    pub(super) fn set_document(&mut self, key: String, loaded: Result<Loaded, Error>) {
+        let (document, raster) = match loaded {
+            Ok((document, (size, raster))) => (Ok(document), Some((size, raster.map(Arc::new)))),
+            Err(error) => (Err(error), None),
+        };
         *self = Self {
             key,
             document: Some(document),
-            raster: None,
+            raster,
         };
     }
 
@@ -61,7 +72,7 @@ impl SvgUi {
     }
 }
 
-pub(super) fn load(path: &Path, foreground: [u8; 3]) -> Result<SvgDocument, Error> {
+pub(super) fn load(path: &Path, foreground: [u8; 3]) -> Result<Loaded, Error> {
     let mut data = Vec::new();
     std::fs::File::open(path)
         .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut data))
@@ -69,7 +80,13 @@ pub(super) fn load(path: &Path, foreground: [u8; 3]) -> Result<SvgDocument, Erro
     if data.len() as u64 > MAX_BYTES {
         return Err(Error::TooLarge);
     }
-    lumen_documents::load_svg(data, foreground)
+    let document = lumen_documents::load_svg(data, foreground)?;
+    let (width, height) = document.size();
+    let scale = FIRST_SIDE / width.max(height).max(1) as f32;
+    let side = |value: u32| (value as f32 * scale).round().max(1.0) as u32;
+    let size = (side(width), side(height));
+    let raster = document.render(size.0, size.1);
+    Ok((document, (size, raster)))
 }
 
 /// What the viewer knows about the SVG file on screen.

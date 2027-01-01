@@ -18,7 +18,7 @@ mod media;
 mod mermaid;
 mod notebook;
 mod pdf;
-mod svg;
+pub(crate) mod svg;
 
 pub use media::MediaSnapshot;
 pub use mermaid::MermaidBlockView;
@@ -81,7 +81,7 @@ pub(crate) enum Outcome {
     },
     Svg {
         key: String,
-        document: Result<lumen_documents::SvgDocument, lumen_documents::Error>,
+        document: Result<svg::Loaded, lumen_documents::Error>,
     },
     SvgRaster {
         key: String,

@@ -396,6 +396,7 @@ Editor	apps/lumen/src/view/inspector/debug.rs
 Editor	apps/lumen/src/view/shell/editor_pane.rs
 Editor	apps/lumen/src/view/tests/editor_*
 Editor	apps/lumen/src/view/tests/viewer_large.rs
+Editor	crates/lumen-documents/*
 Editor	crates/lumen-editor/*
 Editor	crates/lumen-i18n/src/parts/editor.rs
 Editor	crates/lumen-state/src/dap.rs

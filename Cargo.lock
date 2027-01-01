@@ -3288,8 +3288,8 @@ dependencies = [
  "imagesize",
  "lumen-render",
  "resvg",
+ "skrifa 0.50.0",
  "tiny-skia 0.12.0",
- "ttf-parser",
  "usvg",
 ]
 

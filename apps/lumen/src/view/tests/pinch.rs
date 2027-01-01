@@ -102,6 +102,10 @@ fn pinch_beside_the_picture_changes_nothing() {
 #[test]
 fn pinch_zooms_an_svg_drawing() {
     let mut rt = scene("viewer-svg");
+    // The picture is drawn on the viewer worker.
+    rt.state_mut()
+        .settle_for_snapshot(std::time::Duration::from_secs(20));
+    rt.frame(1.0);
     let at = centre(&rt, "viewer.svg.canvas");
     let start = scale(&mut rt);
     pinch(&mut rt, at, 0.25);
