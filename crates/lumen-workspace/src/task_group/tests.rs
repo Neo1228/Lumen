@@ -364,3 +364,31 @@ fn remote_specs_are_told_apart_from_local_paths() {
         assert!(!is_remote_spec(local), "{local}");
     }
 }
+
+/// Windows deletes no folder a process works in, and Lumen's own reads of a worktree may still run
+/// when the person removes it.
+#[test]
+fn a_worktree_is_removed_once_a_running_read_of_it_ended() {
+    let root = TestDir::with_prefix("lumen-task-group", "held").canonical();
+    let repo = repo(&root, "a");
+    let path = root.join("held");
+    let text = path.to_string_lossy();
+    sh(&repo, &["worktree", "add", "-q", "-b", "held", &text]);
+    // Reads names until its input closes.
+    let reader = lumen_common::proc::git_in(&path, &["cat-file", "--batch"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn();
+    assert!(reader.is_ok(), "{reader:?}");
+    let ends = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        reader.and_then(|mut reader| {
+            drop(reader.stdin.take());
+            reader.wait()
+        })
+    });
+    let removed = worktree_scan::remove(&repo, &path, None, false);
+    assert!(ends.join().is_ok_and(|ended| ended.is_ok()));
+    assert!(removed.is_ok(), "{removed:?}");
+    assert!(!path.exists());
+}
