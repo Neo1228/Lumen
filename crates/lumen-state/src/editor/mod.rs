@@ -77,6 +77,8 @@ pub use outline::{SymbolPicker, SymbolRow};
 pub(crate) use save_queue::SaveWait;
 pub use semantic_tokens::{SemanticClass, SemanticSpan};
 pub use status::EditorStatusPicker;
+#[cfg(test)]
+pub(crate) use tabs::TAB_TEXT_LIMIT;
 pub use tabs::{EditorTabInfo, SplitView};
 pub(crate) use tabs::{OpenBufferRecord, SplitRecord};
 

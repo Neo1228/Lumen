@@ -26,7 +26,7 @@ fn open_webp(name: &str, bytes: &[u8]) -> (TempDir, State) {
     viewer.is_binary = true;
     viewer.size = bytes.len() as u64;
     viewer.image_png = Some(bytes.to_vec());
-    viewer.lines = std::sync::Arc::new(vec!["52 49 46 46".into()]);
+    viewer.lines = std::sync::Arc::new(vec!["52 49 46 46"].into());
     (dir, state)
 }
 
@@ -64,7 +64,7 @@ fn open_image_file(name: &str, path: &str, bytes: &[u8]) -> (TempDir, State) {
     viewer.is_binary = true;
     viewer.size = bytes.len() as u64;
     viewer.image_png = Some(bytes.to_vec());
-    viewer.lines = std::sync::Arc::new(vec!["00 01 02".into()]);
+    viewer.lines = std::sync::Arc::new(vec!["00 01 02"].into());
     (dir, state)
 }
 

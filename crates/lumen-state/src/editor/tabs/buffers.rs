@@ -51,7 +51,7 @@ impl State {
         let mut viewer = viewer;
         if self.code.edit_mode && self.code.editor.is_some() {
             // `editor.text` owns the buffer while it is stashed; do not keep a second line copy.
-            viewer.lines = std::sync::Arc::new(Vec::new());
+            viewer.lines = std::sync::Arc::default();
         }
         let payload = StashedBuffer {
             viewer,
@@ -64,6 +64,7 @@ impl State {
             fold_path: std::mem::take(&mut self.code.tools.fold_path),
             autosave_seen: None,
             metrics: self.code.tools.metrics.replace(EditorMetrics::default()),
+            dropped: None,
         };
         // Cursors and `U` belong to the buffer that is leaving.
         self.code.tools.multi.clear();
@@ -78,7 +79,7 @@ impl State {
     }
 
     pub(super) fn restore_buffer_into_active(&mut self, index: usize) -> bool {
-        let Some(payload) = self
+        let Some(mut payload) = self
             .code
             .tools
             .tabs
@@ -88,6 +89,7 @@ impl State {
         else {
             return false;
         };
+        self.reload_dropped(&mut payload);
         let path = payload.viewer.path.clone();
         self.code.tools.tabs.active = index;
         self.code.tools.tabs.slots[index].path = path;
@@ -119,6 +121,7 @@ impl State {
         }
         self.sync_table_view_path();
         self.remember_buffer(&self.code.tools.tabs.slots[index].path.clone());
+        self.trim_tab_text();
         self.save();
         true
     }
@@ -231,6 +234,17 @@ impl State {
 
     /// Give a stashed buffer that was being edited its lines back, for a pane that draws it.
     pub(crate) fn fill_stashed_lines(&mut self, path: &str) {
+        let dropped = self.code.tools.tabs.slots.iter().position(|slot| {
+            slot.payload
+                .as_ref()
+                .is_some_and(|p| p.viewer.path == path && p.dropped.is_some())
+        });
+        if let Some(index) = dropped
+            && let Some(mut payload) = self.code.tools.tabs.slots[index].payload.take()
+        {
+            self.reload_dropped(&mut payload);
+            self.code.tools.tabs.slots[index].payload = Some(payload);
+        }
         for slot in &mut self.code.tools.tabs.slots {
             if let Some(payload) = slot.payload.as_mut()
                 && payload.viewer.path == path
@@ -366,6 +380,7 @@ impl State {
                 fold_path: std::mem::take(&mut self.code.tools.fold_path),
                 autosave_seen: None,
                 metrics: self.code.tools.metrics.replace(EditorMetrics::default()),
+                dropped: None,
             });
         }
         self.code.edit_mode = false;
@@ -575,8 +590,8 @@ impl State {
                 out.push(OpenBufferRecord {
                     path: payload.viewer.path.clone(),
                     scroll: payload.scroll.max(0.0),
-                    cursor: payload.editor.as_ref().map(|editor| editor.cursor),
-                    editing: payload.edit_mode && payload.editor.is_some(),
+                    cursor: payload.cursor(),
+                    editing: payload.editing(),
                     active: false,
                     pinned: slot.pinned,
                     preview: slot.preview,

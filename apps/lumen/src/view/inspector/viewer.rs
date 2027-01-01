@@ -209,7 +209,12 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
 }
 
 /// Markdown split preview: source rows on the left, rendered page on the right.
-fn viewer_split_preview_body(state: &State, lines: &[String], width: f32, body_h: f32) -> El {
+fn viewer_split_preview_body(
+    state: &State,
+    lines: &lumen_core::textlines::TextLines,
+    width: f32,
+    body_h: f32,
+) -> El {
     let left_w = ((width - 1.0) * 0.5).floor().max(120.0);
     let right_w = (width - left_w - 1.0).max(120.0);
     row()

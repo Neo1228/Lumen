@@ -277,12 +277,17 @@ impl State {
     }
 
     /// Characters of the longest line of `lines`, the viewer's, from the line cache.
-    pub fn viewer_widest_line(&self, lines: &[String]) -> usize {
+    pub fn viewer_widest_line(&self, lines: &lumen_core::textlines::TextLines) -> usize {
         self.code.tools.metrics.borrow_mut().widest_line(lines)
     }
 
     /// The comment and string state the viewer's line `line` starts in.
-    pub fn viewer_carry(&self, syntax: Syntax, lines: &[String], line: usize) -> Carry {
+    pub fn viewer_carry(
+        &self,
+        syntax: Syntax,
+        lines: &lumen_core::textlines::TextLines,
+        line: usize,
+    ) -> Carry {
         self.code
             .tools
             .metrics
@@ -561,7 +566,7 @@ fn viewer_fingerprint(viewer: &ViewerState) -> u64 {
     viewer.path.hash(&mut hasher);
     viewer.size.hash(&mut hasher);
     viewer.lines.len().hash(&mut hasher);
-    (viewer.lines.as_ptr() as usize).hash(&mut hasher);
+    (viewer.lines.joined().as_ptr() as usize).hash(&mut hasher);
     let step = (viewer.lines.len() / 32).max(1);
     for line in viewer.lines.iter().step_by(step) {
         line.len().hash(&mut hasher);

@@ -48,7 +48,7 @@ fn a_large_file_edits_without_folding_and_outline_and_says_so() {
 
     state.handle_key(KeyInput::Text("z".into()));
     let viewer = state.preview.viewer.as_ref().expect("viewer");
-    assert_eq!(viewer.lines[0], "zfn f0() {");
+    assert_eq!(&viewer.lines[0], "zfn f0() {");
     let footer = state.editor_footer().expect("footer");
     assert_eq!((footer.line, footer.column, footer.lines), (1, 2, lines));
     state.handle_key(KeyInput::Enter);
