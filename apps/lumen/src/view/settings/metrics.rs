@@ -1,12 +1,10 @@
-//! Metrics of the Settings page: row heights for both densities, the row label line boxes, the
+//! Metrics of the Settings page: the row height, the row label line boxes, the
 //! group card and its heading.
 
-/// Comfortable (`12px` above and below the label block) and compact (`8px`) row heights.
-pub(in crate::view) const ROW_H_COMFORTABLE_PX: f32 = 59.0;
-pub(in crate::view) const ROW_H_COMPACT_PX: f32 = 51.0;
+/// Row height: `9px` above and below the label block.
+pub(in crate::view) const ROW_H_PX: f32 = 59.0;
 /// Height of the two-line label column inside a row (20px title, 4px gap, 16px description).
-pub(in crate::view) const LABEL_H_COMFORTABLE_PX: f32 = 41.0;
-pub(in crate::view) const LABEL_H_COMPACT_PX: f32 = 41.0;
+pub(in crate::view) const LABEL_H_PX: f32 = 41.0;
 /// Row title: 14px medium on a 20px line.
 pub(in crate::view) const TITLE_FS_PX: f32 = 14.0;
 pub(in crate::view) const TITLE_LINE_H_PX: f32 = 20.0;

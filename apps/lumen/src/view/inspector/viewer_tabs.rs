@@ -1,13 +1,17 @@
 //! Editor tab strip, breadcrumb trail, split pane shell and Go to Symbol overlay.
 
+use crate::icons::{self, AppIcon};
 use crate::state::SymbolRow;
 use crate::theme_tokens::fg_u8;
 use crate::theme_tokens::{SPACE_2XS_PLUS, SPACE_XS_PLUS};
+use crate::view::field::{FieldLook, query_line};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::viewer::split_code_body;
+use crate::view::pickers::{PICKER_EMPTY_H, picker_empty};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, shorten, text_width_px};
+use crate::view::text::{shorten, text_width_px};
 use crate::view::theme::ALPHA_HOVER;
+use crate::view::theme::ICON_MD;
 use crate::view::theme::{
     ALPHA_FADED, ALPHA_PRESSED, ALPHA_SUBDUED, ALPHA_TINT, ALPHA_TRACK, RADIUS_CHIP, SPACE_MD,
     SPACE_SM, SPACE_XL, SPACE_XS,
@@ -151,7 +155,7 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
                     Color::TRANSPARENT
                 })
                 .child(El::icon(
-                    crate::icons::svg(crate::icons::AppIcon::Close),
+                    icons::svg(AppIcon::Close),
                     crate::view::theme::ICON_SM,
                     if close_hovered { fg_text() } else { muted() },
                 ))
@@ -412,21 +416,18 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
     let picker = state.symbol_picker()?;
     let panel_w = (width - 24.0).clamp(140.0, 400.0);
     let visible = picker.rows.len().clamp(1, PICKER_ROWS);
-    let panel_h = 32.0 + visible as f32 * PICKER_ROW_H + 8.0;
-    let query = if picker.query.is_empty() {
-        tr("inspector.tabs.type_to_filter")
+    let rows_h = if picker.rows.is_empty() {
+        PICKER_EMPTY_H
     } else {
-        picker.query.clone()
+        visible as f32 * PICKER_ROW_H
     };
-    let count = if picker.rows.len() != picker.all.len() {
-        format!(" · {}", picker.rows.len())
-    } else {
+    let panel_h = 32.0 + rows_h + 8.0;
+    let count = if picker.rows.len() == picker.all.len() {
         String::new()
+    } else {
+        picker.rows.len().to_string()
     };
-    let header = tr_args(
-        "inspector.tabs.go_to_symbol_header",
-        &[("query", Arg::Str(&query)), ("count", Arg::Str(&count))],
-    );
+    let title = tr("inspector.tabs.go_to_symbol");
     let mut panel = col()
         .key("symbol.picker")
         .role("dialog")
@@ -442,19 +443,34 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
         .radius(RADIUS_XS)
         .padding(Edges::xy(SPACE_MD, SPACE_XS))
         .gap(0.0);
+    let count_w = if count.is_empty() {
+        0.0
+    } else {
+        text_width_px(&count, FS_SMALL, false).ceil() + 1.0
+    };
+    let field_w = (panel_w - 16.0 - ICON_MD - 2.0 * SPACE_MD - count_w).max(40.0);
+    let look = FieldLook::sized(FS_SMALL, fg_text());
     panel = panel.child(
         row()
+            .key("symbol.query")
+            .role("text")
+            .label(title.clone())
             .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
+            .gap(SPACE_MD)
             .align(Align::Center)
-            .child(
-                El::text(
-                    fit_text(&header, FS_SMALL, panel_w - 16.0, false),
-                    FS_SMALL,
-                    fg_text(),
+            .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
+            .child(query_line(state, &picker.query, "", &title, field_w, look))
+            .then_if(!count.is_empty(), |row_el| {
+                row_el.child(
+                    El::text(count, FS_SMALL, muted())
+                        .size(Size::Fixed(count_w), Size::Fixed(LINE_H_BODY)),
                 )
-                .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
-            ),
+            }),
     );
+    if picker.rows.is_empty() {
+        let message = tr("fixup.picker.empty.symbols");
+        panel = panel.child(picker_empty(&message, panel_w - 16.0));
+    }
     let start = if picker.index >= visible {
         picker.index + 1 - visible
     } else {

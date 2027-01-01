@@ -47,6 +47,8 @@ pub(super) fn attention_panel(state: &State, width: f32, height: f32) -> El {
         children.push(el);
     }
     status_popover(
+        state,
+        None,
         "attention.panel",
         &tr("shell.status.attention_title"),
         &count.to_string(),

@@ -67,10 +67,12 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
     // Ports detected on connected hosts, one click each to forward.
     let (remote_rows, remote_h) = remote_port_rows(state, inner);
     let forward_h = forward_h + remote_h;
-    // Rows that fit: the modal keeps 32px above and below.
+    // Rows that fit between the title bar and the status bar.
     let chrome =
         2.0 * (PAD + 1.0) + PORTS_HEADER_H + PORTS_FOOT_H + 2.0 * PORT_SECTION_H + forward_h;
-    let fit = ((height - 64.0 - chrome) / PORT_ROW_H).floor().max(1.0) as usize;
+    let fit = ((height - TOPBAR_H - STATUS_H - 16.0 - chrome) / PORT_ROW_H)
+        .floor()
+        .max(1.0) as usize;
     let rows_max = PORTS_ROWS_MAX.min(fit);
     let first = cursor.saturating_sub(rows_max - 1);
     let shown: Vec<_> = ports

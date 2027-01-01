@@ -1074,6 +1074,8 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         ru: "Аккаунтов пока нет",
         tr: "Henüz hesap yok",
         de: "Noch keine Konten"),
+    msg!("shell.status.tokens",
+        en: "Tokens", ko: "토큰", zh: "Token", zh_hant: "Token", ja: "トークン", es: "Tokens", fr: "Jetons", pt: "Tokens", ru: "Токены", tr: "Token'lar", de: "Tokens"),
     msg!("shell.status.usage_left",
         en: "Left",
         ko: "남음",

@@ -40,6 +40,29 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_stats();
     }),
     ("status-segments", |state| state.scene_status_segments()),
+    ("resources-popover", |state| {
+        state.scene_status_segments();
+        state.toggle_resources_panel();
+    }),
+    ("accounts-popover", |state| {
+        // Accounts named like their services, so the rows read the same in every language.
+        for (name, url, model) in [
+            (
+                "OpenGateway",
+                "https://apis.opengateway.ai/v1",
+                "deepseek/deepseek-v4.1-flash-eco",
+            ),
+            (
+                "DeepSeek",
+                "https://api.deepseek.com/v1",
+                "deepseek/deepseek-v4.1-flash-eco",
+            ),
+        ] {
+            let _ = state.accounts_save_profile(None, name, url, "sk-scene-0001", model, "");
+        }
+        state.accounts_select("opengateway");
+        state.toggle_accounts_panel();
+    }),
     ("pet", |state| state.scene_pet()),
     ("light-quick", |state| {
         state.set_theme(false);

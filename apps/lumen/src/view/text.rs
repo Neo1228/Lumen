@@ -303,14 +303,6 @@ pub(super) fn wrap_to_width(text: &str, size: f32, width: f32, bold: bool) -> Ve
     lines
 }
 
-pub(super) fn mod_key() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "⌘"
-    } else {
-        "Ctrl+"
-    }
-}
-
 pub(super) fn fit_text(text: &str, size: f32, max_width: f32, bold: bool) -> String {
     let max_width = max_width * 0.97;
     if max_width <= 1.0 {
@@ -541,10 +533,6 @@ pub(super) fn looks_like_file_path(text: &str) -> bool {
 
 pub(super) fn shorten(text: &str, max: usize) -> String {
     crate::textutil::ellipsize(text, max)
-}
-
-pub(super) fn tail_chars(text: &str, max: usize) -> String {
-    crate::textutil::tail(text, max).to_owned()
 }
 
 /// A run time as `45s`, `2m 5s`, `1h 3m 9s`.

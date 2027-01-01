@@ -116,26 +116,6 @@ impl Lang {
     }
 }
 
-/// Vertical density of the Settings page and compact chrome.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Density {
-    #[default]
-    Comfortable,
-    Compact,
-}
-
-impl Density {
-    pub const ALL: [Self; 2] = [Self::Comfortable, Self::Compact];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Comfortable => "Comfortable",
-            Self::Compact => "Compact",
-        }
-    }
-}
-
 /// The layout a diff opens in from Settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

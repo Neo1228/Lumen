@@ -495,6 +495,13 @@ fn update_buttons(state: &State, stage: &UpdateStage, available: bool, body: &st
             |s: &mut State| s.check_for_updates(),
         ));
     }
+    let can_download = available
+        && state
+            .update_assurance()
+            .is_some_and(|a| a != crate::state::Assurance::None);
+    let in_app = can_download && matches!(stage, UpdateStage::None | UpdateStage::Failed(_));
+    // Without a verified in-app download the main button opens the release page.
+    let page_only = available && !in_app && !busy;
     if available {
         buttons.push(dialog_button(
             state,
@@ -518,11 +525,15 @@ fn update_buttons(state: &State, stage: &UpdateStage, available: bool, body: &st
             },
         ));
     }
-    let can_download = available
-        && state
-            .update_assurance()
-            .is_some_and(|a| a != crate::state::Assurance::None);
     match stage {
+        _ if page_only => buttons.push(dialog_button(
+            state,
+            "update.download",
+            &tr("platform.update.download"),
+            ButtonTone::Primary,
+            false,
+            |s: &mut State| s.update_open_release_notes(),
+        )),
         UpdateStage::None | UpdateStage::Failed(_) if can_download => buttons.push(dialog_button(
             state,
             "update.download",
@@ -571,7 +582,11 @@ fn update_buttons(state: &State, stage: &UpdateStage, available: bool, body: &st
         state,
         "update.close",
         &tr("overlay.action.close"),
-        ButtonTone::Primary,
+        if available {
+            ButtonTone::Outline
+        } else {
+            ButtonTone::Primary
+        },
         false,
         |s: &mut State| s.close_update_dialog(),
     ));

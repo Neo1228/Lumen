@@ -20,9 +20,6 @@ pub const SIDEBAR_GAP: f32 = 4.0;
 /// Session row and "N more" row heights in the sidebar.
 pub const SIDEBAR_SESSION_ROW_H: f32 = 38.0;
 pub const SIDEBAR_OVERFLOW_ROW_H: f32 = 28.0;
-/// Compact-density sidebar row heights.
-pub const SIDEBAR_SESSION_ROW_H_COMPACT: f32 = 32.0;
-pub const SIDEBAR_OVERFLOW_ROW_H_COMPACT: f32 = 24.0;
 /// Fixed sidebar chrome counted next to the section blocks (header rows and padding).
 pub const SIDEBAR_CHROME_H: f32 = 26.0;
 /// Most session rows the sidebar ever shows at once.
@@ -36,8 +33,6 @@ pub const PAGE_HAIRLINE_H: f32 = 1.0;
 
 /// File-tree row height in the inspector; one wheel step moves one row.
 pub const FILES_ROW_H: f32 = 26.0;
-/// File-tree row height under compact density.
-pub const FILES_ROW_H_COMPACT: f32 = 22.0;
 
 /// Wheel step of the Inbox page, in pixels per `inbox_scroll` unit.
 pub const INBOX_SCROLL_STEP: f32 = 28.0;

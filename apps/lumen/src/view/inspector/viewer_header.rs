@@ -19,26 +19,41 @@ use crate::view::widgets::{
     badge_pill, fixed_label, hairline, icon_button, is_hovered, small_button,
     small_button_with_icon, spacer,
 };
+use lumen_editor::media_info::MediaKind;
 use lumen_i18n::Arg;
+/// The one footer line of a file shown as media, in the words of its type; `None` for a text or
+/// hex view. A PDF says it in the bar under its pages, so its line here is empty.
+fn media_note(state: &State) -> Option<String> {
+    let size = format_bytes(state.inspector().viewer?.size);
+    if state.viewer_pdf_active() {
+        return Some(String::new());
+    }
+    let kind = match state.viewer_media().map(|media| media.kind) {
+        Some(MediaKind::Audio) => tr("inspector.media.audio_file"),
+        Some(MediaKind::Video) => tr("inspector.media.video_file"),
+        None => state.viewer_image_note()?,
+    };
+    Some(format!("{kind} · {size}"))
+}
+
 /// `N lines · size · flags` summary of the open file, as shown under its path.
 pub(in crate::view) fn viewer_meta_note(state: &State) -> String {
+    if let Some(note) = media_note(state) {
+        return note;
+    }
     state
         .inspector()
         .viewer
         .as_ref()
         .map(|viewer| {
             let line_count = viewer.lines.len();
-            let mut meta = if let Some(image_note) = state.viewer_image_note() {
-                format!("{image_note} · {}", format_bytes(viewer.size))
-            } else {
-                tr_args(
-                    "inspector.viewer.meta_lines",
-                    &[
-                        ("n", Arg::Usize(line_count)),
-                        ("size", Arg::Str(&format_bytes(viewer.size))),
-                    ],
-                )
-            };
+            let mut meta = tr_args(
+                "inspector.viewer.meta_lines",
+                &[
+                    ("n", Arg::Usize(line_count)),
+                    ("size", Arg::Str(&format_bytes(viewer.size))),
+                ],
+            );
             if let (Some(encoding), Some(eol)) = (viewer.encoding, viewer.eol)
                 && (encoding != "UTF-8" || eol != "LF")
             {
@@ -81,7 +96,7 @@ pub(in crate::view) fn viewer_meta_note(state: &State) -> String {
 
 /// Badge text when the open file cannot enter the editor.
 pub(in crate::view) fn viewer_read_only_label(state: &State) -> Option<String> {
-    if state.inspector().edit_mode {
+    if state.inspector().edit_mode || media_note(state).is_some() {
         return None;
     }
     let viewer = state.inspector().viewer?;
@@ -712,31 +727,34 @@ fn viewer_meta_row(
                 .label(label.clone()),
             )
         })
-        .child(
-            if compact {
-                icon_button(
-                    state,
-                    AppIcon::Copy,
-                    "viewer.copy",
-                    &tr("inspector.viewer.copy_file"),
-                    ICON_MD,
-                    muted(),
-                )
-            } else {
-                small_button_with_icon(
-                    state,
-                    &tr("inspector.viewer.copy"),
-                    AppIcon::Copy,
-                    "viewer.copy",
-                    64.0,
-                )
-                .label(tr("inspector.viewer.copy_file"))
-            }
-            .on_press(|s: &mut State| {
-                let content = s.viewer_content();
-                s.copy_text(&content, "file");
-            }),
-        )
+        // Copy takes the text of a file; a picture, a recording or a PDF has none.
+        .then_if(media_note(state).is_none(), |row_el| {
+            row_el.child(
+                if compact {
+                    icon_button(
+                        state,
+                        AppIcon::Copy,
+                        "viewer.copy",
+                        &tr("inspector.viewer.copy_file"),
+                        ICON_MD,
+                        muted(),
+                    )
+                } else {
+                    small_button_with_icon(
+                        state,
+                        &tr("inspector.viewer.copy"),
+                        AppIcon::Copy,
+                        "viewer.copy",
+                        64.0,
+                    )
+                    .label(tr("inspector.viewer.copy_file"))
+                }
+                .on_press(|s: &mut State| {
+                    let content = s.viewer_content();
+                    s.copy_text(&content, "file");
+                }),
+            )
+        })
         .child(inspector_wide_button(state, show_wide));
     if move_close {
         row2 = row2.child(inspector_close_button(state));

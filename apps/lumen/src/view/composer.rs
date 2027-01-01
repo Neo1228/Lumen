@@ -15,6 +15,7 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::theme::{composer_border, composer_fill, edges, wash};
 use crate::view::widgets::{is_hovered, spacer};
+pub(in crate::view) use dictation::idle_label as dictate_label;
 use dictation::{dictation_indicator, mic_button};
 use field::{composer_access, composer_field, composer_image_chips};
 use footer::workspace_footer;

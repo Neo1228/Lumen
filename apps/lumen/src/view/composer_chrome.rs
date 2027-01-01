@@ -658,7 +658,7 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
         "ctrl.attach" => Some(tr("chat.composer.attach")),
         "composer.context" => Some(context_label(state)),
         "ctrl.mic" => Some(match state.dictation_phase() {
-            crate::state::DictationPhase::Idle => tr("chat.composer.dictate"),
+            crate::state::DictationPhase::Idle => crate::view::composer::dictate_label(state),
             crate::state::DictationPhase::Recording => tr("chat.composer.dictation_stop"),
             crate::state::DictationPhase::Transcribing => tr("chat.composer.dictation_cancel"),
         }),

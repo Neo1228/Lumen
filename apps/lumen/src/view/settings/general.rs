@@ -12,8 +12,9 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::link_row::{Subtitle, link_row};
 use crate::view::settings::metrics::{TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
-    settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
+    SettingsCols, anchored, settings_action_row, settings_action_row_text, settings_group_marker,
+    settings_group_marker_desc, settings_info_row, settings_select_row, settings_switch_row,
+    settings_toggle_row,
 };
 use crate::view::theme::{ALPHA_ROW_HOVER, FS_BODY, FS_MD, ICON_SM};
 use crate::view::theme::{fg_text, muted};

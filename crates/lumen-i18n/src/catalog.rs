@@ -719,16 +719,8 @@ pub(super) static BASE: &[Message] = &[
         source: "Once saved, this automation runs automatically until paused.",
     },
     Message {
-        id: "automations.editor.fresh_worktree",
-        source: "Fresh worktree per run",
-    },
-    Message {
         id: "automations.editor.fresh_worktree_hint",
         source: "Each run branches a clean sibling worktree and leaves the original workspace untouched.",
-    },
-    Message {
-        id: "automations.editor.fresh_worktree_option",
-        source: "Create a new git worktree for every run",
     },
     Message {
         id: "automations.editor.minute",
@@ -2384,7 +2376,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "chat.composer.dictate",
-        source: "Dictate (Ctrl+Shift+M)",
+        source: "Dictate",
     },
     Message {
         id: "chat.composer.dictating",
@@ -5476,7 +5468,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "inspector.diff.next_change",
-        source: "Next change (F7)",
+        source: "Next change",
     },
     Message {
         id: "inspector.diff.no_changes",
@@ -5520,7 +5512,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "inspector.diff.prev_change",
-        source: "Previous change (Shift+F7)",
+        source: "Previous change",
     },
     Message {
         id: "inspector.diff.row_added",
@@ -8236,7 +8228,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "platform.settings.telemetry_promise",
-        source: "Telemetry is off until you turn it on, never records file names, prompts or paths, and sends nothing without an endpoint you configure.",
+        source: "Nothing is sent anywhere: the log stays on this computer unless you add a server address yourself. File names, prompts and paths are never recorded.",
     },
     Message {
         id: "platform.settings.trust",
@@ -9616,7 +9608,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "scm.tab.source_control_key",
-        source: "Source Control ({key}G)",
+        source: "Source Control",
     },
     Message {
         id: "scm.up_to_date",
@@ -11459,10 +11451,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Notifications",
     },
     Message {
-        id: "settings.notify_and_flash_the_pane_when_a_bell_rings_in_an_unfocused_term",
-        source: "Notify and flash the pane when a bell rings in an unfocused terminal.",
-    },
-    Message {
         id: "settings.notify_os_banners_note",
         source: "Banners are posted by Lumen Notifier, so clicking one returns to Lumen. macOS may ask you to allow them the first time; review them in System Settings › Notifications.",
     },
@@ -12299,10 +12287,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Saving, editor, diff and Markdown options",
     },
     Message {
-        id: "settings.scale_of_the_whole_interface_cmd_cmd_cmd_0",
-        source: "Scale of the whole interface. Cmd+= / Cmd+- / Cmd+0.",
-    },
-    Message {
         id: "settings.scan_with_the_phone_to_open_the_pairing_address",
         source: "Scan with the phone to open the pairing address.",
     },
@@ -12432,7 +12416,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.share_anonymous_usage_data",
-        source: "Share anonymous usage data",
+        source: "Keep a usage log on this computer",
     },
     Message {
         id: "settings.shell",
@@ -12853,10 +12837,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "settings.terminal_bell",
         source: "Terminal bell",
-    },
-    Message {
-        id: "settings.terminal_bell_notifications",
-        source: "Terminal bell notifications",
     },
     Message {
         id: "settings.terminal_font_family",
@@ -14624,7 +14604,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.dictation.recording_hint",
-        source: "Recording… Press Ctrl+Shift+M or Stop to transcribe, Esc to cancel.",
+        source: "Recording… Press {shortcut} or Stop to transcribe, Esc to cancel.",
     },
     Message {
         id: "state.dictation.silence_stop_off",
@@ -16484,7 +16464,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.msg.menu_bar_hidden_command_palette_cmd_ctrl_k_still_available",
-        source: "Menu bar hidden · command palette Cmd/Ctrl+K still available",
+        source: "Menu bar hidden · command palette {shortcut} still available",
     },
     Message {
         id: "state.msg.menu_bar_native",
@@ -18611,18 +18591,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Terminal copy on select on",
     },
     Message {
-        id: "state.prefs.density",
-        source: "Density: {value}",
-    },
-    Message {
-        id: "state.prefs.density.comfortable",
-        source: "Comfortable",
-    },
-    Message {
-        id: "state.prefs.density.compact",
-        source: "Compact",
-    },
-    Message {
         id: "state.prefs.editor_font",
         source: "Editor font size: {size} px",
     },
@@ -19168,19 +19136,19 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "terminal.hint.split_full",
-        source: "Terminal split · {key}F finds · {key}C copies a selection or sends Ctrl-C · {key}W closes the pane",
+        source: "Terminal split · {find} finds · {copy} copies a selection or sends Ctrl-C · {close} closes the pane",
     },
     Message {
         id: "terminal.hint.split_short",
-        source: "{key}F find · {key}C copy/Ctrl-C · {key}W close",
+        source: "{find} find · {copy} copy/Ctrl-C · {close} close",
     },
     Message {
         id: "terminal.hint.terminal_full",
-        source: "{key}F finds · {key}C copies a selection or sends Ctrl-C · {key}. sends Ctrl-C · {key}W closes the terminal",
+        source: "{find} finds · {copy} copies a selection or sends Ctrl-C · {stop} sends Ctrl-C · {close} closes the terminal",
     },
     Message {
         id: "terminal.hint.terminal_short",
-        source: "{key}F find · {key}C copy · {key}W close",
+        source: "{find} find · {copy} copy · {close} close",
     },
     Message {
         id: "terminal.history.empty",
@@ -19433,74 +19401,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "todo.row_aria",
         source: "{status}: {text}",
-    },
-    Message {
-        id: "tour.agents.body",
-        source: "Start a session in the center pane, fork it, or launch scout, reviewer and worker agents in parallel; each reports back into the transcript and inbox.",
-    },
-    Message {
-        id: "tour.agents.title",
-        source: "Agents and parallel runs",
-    },
-    Message {
-        id: "tour.approvals.body",
-        source: "Build mode asks before mutating tools run; review the exact diff or command in the approval card, or switch to Auto or Deny in Settings.",
-    },
-    Message {
-        id: "tour.approvals.title",
-        source: "Approvals before changes",
-    },
-    Message {
-        id: "tour.back",
-        source: "Back",
-    },
-    Message {
-        id: "tour.browser.body",
-        source: "Inspect pages in the browser pane, edit files beside the chat, and search or replace across the workspace with Mod+Shift+F.",
-    },
-    Message {
-        id: "tour.browser.title",
-        source: "Live browser and editor",
-    },
-    Message {
-        id: "tour.close",
-        source: "Close tour",
-    },
-    Message {
-        id: "tour.done",
-        source: "Done",
-    },
-    Message {
-        id: "tour.next",
-        source: "Next",
-    },
-    Message {
-        id: "tour.skip",
-        source: "Skip tour",
-    },
-    Message {
-        id: "tour.step",
-        source: "{current} of {total}",
-    },
-    Message {
-        id: "tour.terminal.body",
-        source: "The dock hosts a real PTY with tabs, splits, search and saved quick commands; Mod+J jumps back to sessions from anywhere.",
-    },
-    Message {
-        id: "tour.terminal.title",
-        source: "Terminal and quick commands",
-    },
-    Message {
-        id: "tour.title",
-        source: "Take the tour",
-    },
-    Message {
-        id: "tour.workspaces.body",
-        source: "Each worktree opens as a workspace with its own sessions, files, branch and status. Switch with the Jump palette, Mod+J.",
-    },
-    Message {
-        id: "tour.workspaces.title",
-        source: "Workspaces and worktrees",
     },
     Message {
         id: "viewer.mermaid.diagram",

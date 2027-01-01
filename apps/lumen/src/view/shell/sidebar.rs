@@ -122,9 +122,7 @@ pub(in crate::view) fn inset(block: El) -> El {
 
 /// The search field and, under it, the onboarding checklist row: one block, 2px apart.
 fn top_block(state: &State, width: f32) -> El {
-    let compact = crate::theme_tokens::compact_density();
-    let search_h = crate::theme_tokens::dense(NAV_ROW_H, 28.0);
-    let mut height = search_h;
+    let mut height = NAV_ROW_H;
     let mut block = col()
         .gap(NAV_ROW_GAP)
         .padding(Edges::xy(SIDEBAR_INSET, 0.0))
@@ -134,14 +132,14 @@ fn top_block(state: &State, width: f32) -> El {
         ));
     if !state.checklist_hidden() {
         height += NAV_ROW_GAP + NAV_ROW_H;
-        block = block.child(checklist_row(state, compact, width));
+        block = block.child(checklist_row(state, width));
     }
     block.size(Size::Grow(1.0), Size::Fixed(height))
 }
 
 /// The Onboarding checklist entry: a 16px progress ring, the label and Hide. The row opens
 /// the tour; Hide folds it away until the preference is reset.
-fn checklist_row(state: &State, compact: bool, width: f32) -> El {
+fn checklist_row(state: &State, width: f32) -> El {
     let (done, total) = state.checklist_progress();
     let step = ((done * 4) / total.max(1)).min(4);
     let hide_hovered = is_hovered(state, "sidebar.checklist.hide");
@@ -174,10 +172,7 @@ fn checklist_row(state: &State, compact: bool, width: f32) -> El {
     let mut open = crate::view::widgets::press::Pressable::new("sidebar.checklist.open", label)
         .build(
             row()
-                .size(
-                    Size::Grow(1.0),
-                    Size::Fixed(if compact { 28.0 } else { NAV_ROW_H }),
-                )
+                .size(Size::Grow(1.0), Size::Fixed(NAV_ROW_H))
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_MD)
@@ -719,8 +714,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
             false,
         );
         let action_h = if has_clear { 30.0 } else { 0.0 };
-        let height = (18.0 * lines.len().max(1) as f32 + action_h + 12.0)
-            .max(crate::theme_tokens::dense(38.0, 32.0));
+        let height = (18.0 * lines.len().max(1) as f32 + action_h + 12.0).max(38.0);
         let mut empty = col()
             .size(Size::Grow(1.0), Size::Fixed(height))
             .padding(Edges::xy(SPACE_MD, SPACE_SM))
@@ -765,10 +759,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
         out.push(inset(
             crate::view::widgets::press::Pressable::new("sessions.more", label.clone()).build(
                 row()
-                    .size(
-                        Size::Grow(1.0),
-                        Size::Fixed(crate::theme_tokens::dense(28.0, 24.0)),
-                    )
+                    .size(Size::Grow(1.0), Size::Fixed(28.0))
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)

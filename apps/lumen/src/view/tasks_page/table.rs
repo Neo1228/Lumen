@@ -143,7 +143,7 @@ pub(super) fn state_tone(state: &str) -> Tone {
     }
 }
 
-pub(super) fn state_label(state: &str) -> String {
+pub(in crate::view) fn state_label(state: &str) -> String {
     let lower = state.to_ascii_lowercase();
     if lower == "open" || lower == "opened" {
         tr("forge.tasks.status.open")

@@ -122,22 +122,6 @@ impl State {
         self.save_prefs();
     }
 
-    pub fn set_density(&mut self, density: Density) {
-        self.app.settings_ui.prefs.density = density;
-        self.save_prefs();
-        let value = match density {
-            Density::Comfortable => {
-                lumen_i18n::text(self.lang(), "state.prefs.density.comfortable")
-            }
-            Density::Compact => lumen_i18n::text(self.lang(), "state.prefs.density.compact"),
-        };
-        self.status = StatusMessage::info(lumen_i18n::text_args(
-            self.lang(),
-            "state.prefs.density",
-            &[("value", Arg::Str(&value))],
-        ));
-    }
-
     /// Row height of the code viewer and editor for the current font size and line-height pref.
     #[must_use]
     pub fn editor_row_height(&self) -> f32 {

@@ -389,7 +389,7 @@ impl State {
         self.composer.dictation.level = 0.58;
         self.composer.dictation.session_id =
             self.active_session().map(|session| session.id.clone());
-        self.status = StatusMessage::info(tr("state.dictation.recording_hint"));
+        self.announce_recording();
     }
 
     pub fn set_dictation_whisper_model(&mut self, path: &str) {
@@ -587,7 +587,21 @@ impl State {
         if !self.terminal_input_active() && !self.editor_has_keys() {
             self.focus_composer_for_dictation();
         }
-        self.status = StatusMessage::info(tr("state.dictation.recording_hint"));
+        self.announce_recording();
+    }
+
+    /// The status line of a recording, with the chord that stops it.
+    fn announce_recording(&mut self) {
+        let keys = self.shortcut_label("chat.dictation");
+        let hint = if keys.is_empty() {
+            tr("state.dictation.recording_hint_unbound")
+        } else {
+            tr_args(
+                "state.dictation.recording_hint",
+                &[("shortcut", Arg::Str(&keys))],
+            )
+        };
+        self.status = StatusMessage::info(hint);
     }
 
     fn focus_composer_for_dictation(&mut self) {

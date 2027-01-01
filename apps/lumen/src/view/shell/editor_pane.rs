@@ -130,7 +130,8 @@ fn editor_pane(state: &State, width: f32, height: f32, origin: (f32, f32)) -> El
         return pane;
     }
     // Editing has its own footer inside the body; reading gets the facts footer.
-    let footer_h = if state.inspector().edit_mode {
+    // A PDF has its own bar under the pages, so it gets no second footer.
+    let footer_h = if state.inspector().edit_mode || state.viewer_pdf_active() {
         0.0
     } else {
         CENTRE_FOOTER_H

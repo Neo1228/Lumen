@@ -468,12 +468,12 @@ fn pr_meta_row(detail: &PrDetail, main_w: f32, gutter: f32) -> El {
     let inner = (main_w - gutter * 2.0).max(120.0);
     let status = &detail.pr;
     let lowered = status.state.to_ascii_lowercase();
-    let mut chars = lowered.chars();
-    let state_text = match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect::<String>(),
-        None => String::new(),
+    // The state ("Open"), not the verb of the same English word.
+    let state_text = if lowered == "draft" {
+        tr("shell.workspaces.state_draft")
+    } else {
+        crate::view::tasks_page::state_label(&lowered)
     };
-    let state_text = lumen_i18n::tr_source(&state_text);
     let tone = if lowered.contains("merge") {
         t().callout_important
     } else if lowered.contains("clos") || lowered.contains("cancel") {

@@ -452,26 +452,23 @@ fn push_token_usage_rows(
     } else {
         rows.push(settings_info_row(
             "Total usage",
-            format!(
-                "{} {} · {} {} · {} {} · {}% {}",
-                format_tokens(usage.totals.total()),
-                tr("tokens"),
-                format_usd(usage.cost_usd),
-                tr("estimated"),
-                usage.active_days,
-                tr("active days"),
-                cache_percent,
-                tr("cached")
+            tr_args(
+                "settings.usage.total_line",
+                &[
+                    ("tokens", Arg::Str(&format_tokens(usage.totals.total()))),
+                    ("cost", Arg::Str(&format_usd(usage.cost_usd))),
+                    ("days", Arg::Usize(usage.active_days)),
+                    ("percent", Arg::Str(&cache_percent.to_string())),
+                ],
             ),
         ));
     }
     if analytics && !usage.unpriced_models.is_empty() {
         rows.push(settings_info_row(
             "Unpriced models",
-            format!(
-                "{}: {}",
-                tr("Cost excludes"),
-                usage.unpriced_models.join(", ")
+            tr_args(
+                "settings.usage.cost_excludes",
+                &[("models", Arg::Str(&usage.unpriced_models.join(", ")))],
             ),
         ));
     }
@@ -495,14 +492,14 @@ fn push_token_usage_rows(
     for provider in usage.providers.iter().filter(|_| analytics) {
         rows.push(settings_info_row(
             "Provider usage",
-            format!(
-                "{} · {} {} · {} · {} {}",
-                provider.source.label(),
-                format_tokens(provider.tokens.total()),
-                tr("tokens"),
-                format_usd(provider.cost_usd),
-                provider.events,
-                tr("events")
+            tr_args(
+                "settings.usage.provider_line",
+                &[
+                    ("name", Arg::Str(provider.source.label())),
+                    ("tokens", Arg::Str(&format_tokens(provider.tokens.total()))),
+                    ("cost", Arg::Str(&format_usd(provider.cost_usd))),
+                    ("events", Arg::Usize(provider.events)),
+                ],
             ),
         ));
     }

@@ -80,24 +80,16 @@ pub(super) fn glyph_button(
 
 /// Tooltips of the tab's controls.
 pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
-    let mod_key = if cfg!(target_os = "macos") {
-        "⌘⇧"
-    } else {
-        "Ctrl+Shift+"
-    };
+    let named =
+        |label: &str, action: &str| crate::view::overlays::with_shortcut(state, tr(label), action);
     Some(match key {
-        "inspector.tab.files" => tr_args(
-            "sidebar_home.tab.explorer_key",
-            &[("key", Arg::Str(mod_key))],
-        ),
+        "inspector.tab.files" => named("sidebar_home.tab.explorer_key", "sidebar.explorer.toggle"),
         "inspector.tab.agents" => tr("agents.continue_session"),
         "inspector.tab.checks" => tr("forge.checks.checks"),
         "inspector.tab.source-control" => {
-            tr_args("scm.tab.source_control_key", &[("key", Arg::Str(mod_key))])
+            named("scm.tab.source_control_key", "sidebar.sourceControl.toggle") // i18n-ignore
         }
-        "inspector.tab.search" => {
-            tr_args("sidebar_home.tab.search_key", &[("key", Arg::Str(mod_key))])
-        }
+        "inspector.tab.search" => named("sidebar_home.tab.search_key", "sidebar.search.toggle"),
         "inspector.tab.notes" => tr("scm.tab.notes"),
         "inspector.tab.plugins" => tr("scm.tab.plugins"),
         "inspector.tab.more" => tr("overlays.more_tabs"),

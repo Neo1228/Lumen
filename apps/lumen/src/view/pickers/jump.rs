@@ -4,6 +4,7 @@ use super::*;
 use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::{SPACE_4XL, SPACE_XL_PLUS};
 use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
+use crate::view::field::{FieldLook, query_line};
 use crate::view::theme::Elevation;
 use crate::view::widgets::menu::MenuItem;
 
@@ -228,33 +229,7 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
             );
     let text_budget = (list_w - 2.0 - 24.0 - 14.0 - 12.0 - pill_w - 24.0).max(40.0);
     let font = FS_BODY + 1.0;
-    let (query, query_color, preedit_shown) = if preedit.is_empty() {
-        let query_text = if query_value.is_empty() {
-            placeholder.to_owned()
-        } else {
-            query_value.to_owned()
-        };
-        (
-            fit_text(&query_text, font, text_budget, false),
-            if query_value.is_empty() {
-                dim()
-            } else {
-                fg_text()
-            },
-            String::new(),
-        )
-    } else {
-        let pre = fit_text(preedit, font, (text_budget - 2.0).max(1.0), false);
-        let pre_w = text_width_px(&pre, font, false) + 1.0;
-        let room = (text_budget - pre_w - 1.0).max(0.0);
-        let q = if room > 4.0 && !query_value.is_empty() {
-            fit_text(query_value, font, room - 1.0, false)
-        } else {
-            String::new()
-        };
-        (q, fg_text(), pre)
-    };
-    let mut field = row()
+    let field = row()
         .key("picker.query")
         .role("text")
         .focusable(true)
@@ -268,15 +243,15 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
         .gap(SPACE_LG)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, muted()));
-    if !query.is_empty() {
-        field = field.child(fixed_label(&query, font, query_color, 20.0));
-    }
-    if !preedit_shown.is_empty() {
-        let pre_w = (text_width_px(&preedit_shown, font, false) + 1.0).ceil();
-        field = field.child(
-            El::text(preedit_shown, font, t().primary).size(Size::Fixed(pre_w), Size::Fixed(20.0)),
-        );
-    }
+    let look = FieldLook::sized(font, fg_text());
+    let field = field.child(query_line(
+        state,
+        query_value,
+        preedit,
+        placeholder,
+        text_budget,
+        look,
+    ));
     row()
         .size(Size::Grow(1.0), Size::Fixed(JUMP_HEADER_H))
         .padding(edges(JUMP_INSET, JUMP_INSET, JUMP_INSET, 0.0))

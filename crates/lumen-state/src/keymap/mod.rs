@@ -3,6 +3,8 @@
 
 mod actions;
 mod disable;
+#[cfg(test)]
+mod message_chords;
 mod surface_actions;
 mod view;
 

@@ -115,6 +115,8 @@ pub(super) const fn uncounted_run_w() -> f32 {
     reason = "view builder: each argument is one independent layout input"
 )]
 pub(super) fn status_popover(
+    state: &State,
+    left_edge: Option<f32>,
     key: &str,
     title: &str,
     detail: &str,
@@ -143,7 +145,21 @@ pub(super) fn status_popover(
         menu = menu.child(child);
     }
     let panel_w = panel_w.min(width - 16.0);
-    let left = (width - panel_w - 14.0).max(8.0).round();
+    let Fitted {
+        panel: menu,
+        panel_h,
+        ..
+    } = fit_panel(
+        state,
+        key,
+        menu,
+        panel_w,
+        panel_h,
+        popover_room(height),
+        (1, 0),
+    );
+    // At the right end of the status bar unless the control that opens it is elsewhere.
+    let left = left_edge.unwrap_or(width - panel_w - 14.0).max(8.0).round();
     let top = (height - STATUS_H - panel_h - 8.0).max(8.0).round();
     dialog_menu_frame(
         &format!("{key}.scrim"),
@@ -261,6 +277,8 @@ pub(super) fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
         );
     }
     status_popover(
+        state,
+        None,
         "caffeinate.panel",
         &tr("shell.status.caffeinate_title"),
         &status,

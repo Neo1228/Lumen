@@ -1,4 +1,4 @@
-//! Font, palette, theme import and bell rows of the terminal pane.
+//! Font, palette, theme import and scrollback rows of the terminal pane.
 
 use super::*;
 
@@ -177,8 +177,8 @@ pub(super) fn import_scheme_row(state: &State, cols: SettingsCols, kp: &str) -> 
     )
 }
 
-/// Notifications for the terminal bell.
-pub(super) fn bell_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+/// How much output the terminal keeps.
+pub(super) fn scrollback_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let scrollback_custom = state.terminal_scrollback_is_custom();
     let scrollback = state.settings_ui().prefs().terminal_scrollback();
     let mut scrollback_choices: Vec<(String, String, ScrollbackChoice)> =
@@ -207,26 +207,10 @@ pub(super) fn bell_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             (label.as_str(), key.as_str(), selected, *choice)
         })
         .collect();
-    vec![
-        anchored(
-            state,
-            kp,
-            "terminal-bell",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.terminal_bell_notifications",
-                "settings.notify_and_flash_the_pane_when_a_bell_rings_in_an_unfocused_term",
-                state.settings_ui().prefs().notify_terminal_bell,
-                &format!("{kp}settings.notify.bell"),
-                State::set_notify_terminal_bell,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "scrollback",
-            scrollback_row(state, cols, kp, &scrollback_options, scrollback_custom),
-        ),
-    ]
+    vec![anchored(
+        state,
+        kp,
+        "scrollback",
+        scrollback_row(state, cols, kp, &scrollback_options, scrollback_custom),
+    )]
 }

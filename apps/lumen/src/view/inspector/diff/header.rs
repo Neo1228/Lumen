@@ -150,7 +150,11 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
                 state,
                 AppIcon::ArrowUp,
                 "scm.diff.prev",
-                &tr("inspector.diff.prev_change"),
+                &crate::view::overlays::with_shortcut(
+                    state,
+                    tr("inspector.diff.prev_change"),
+                    "editor.previousChange", // i18n-ignore
+                ),
                 HEADER_ICON_PX,
                 if changes == 0 { dim() } else { muted() },
             )
@@ -161,7 +165,11 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
                 state,
                 AppIcon::ArrowDown,
                 "scm.diff.next",
-                &tr("inspector.diff.next_change"),
+                &crate::view::overlays::with_shortcut(
+                    state,
+                    tr("inspector.diff.next_change"),
+                    "editor.nextChange", // i18n-ignore
+                ),
                 HEADER_ICON_PX,
                 if changes == 0 { dim() } else { muted() },
             )
