@@ -297,10 +297,10 @@ mod tests {
                     EROFS: read-only file system, mkdir '/w/c'\n\
                     failed to write `/w/d`\n\nCaused by:\n  Operation not permitted\n";
         let found = refused_writes(said, Path::new("/w"));
-        let paths: Vec<_> = found.iter().filter_map(|one| one.path.to_str()).collect();
+        let paths: Vec<&Path> = found.iter().map(|one| one.path.as_path()).collect();
         assert_eq!(
             paths,
-            ["/w/.envrc", "/w/made.lock", "/w/a", "/w/b", "/w/c", "/w/d"]
+            ["/w/.envrc", "/w/made.lock", "/w/a", "/w/b", "/w/c", "/w/d"].map(Path::new)
         );
         let folders: Vec<bool> = found.iter().map(|one| one.folder).collect();
         assert_eq!(folders, [false, false, false, false, true, false]);
