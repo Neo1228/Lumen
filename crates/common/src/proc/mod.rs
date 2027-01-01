@@ -24,7 +24,7 @@ pub use detach::stage_launcher_problem;
 pub use detach::use_launcher_for_tests;
 pub use detach::{
     ExecReporter, LauncherCause, LauncherProblem, agent_command, confined_command, exec_failure,
-    exec_reporter, launch_failure, launcher_main, prepare_launcher, require_launcher,
+    exec_reporter, launch_failure, launcher_main, own_program, prepare_launcher, require_launcher,
     restore_prompts, take_launcher_problem,
 };
 pub use env_policy::{
@@ -40,7 +40,7 @@ pub use identity::{
     process_start,
 };
 #[cfg(windows)]
-pub use job::{Containment, contain};
+pub use job::{Containment, contain, contain_within};
 pub use login_env::command;
 pub use posix::{
     Ends, run_posix_bounded, run_posix_cancellable, run_user_shell_bounded, shell_quote, shell_word,

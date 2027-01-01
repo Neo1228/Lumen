@@ -144,6 +144,8 @@ pub struct AppSpec<S: 'static> {
     /// [`WindowCommand::Close`]. Return `false` to stay open (for example to show a prompt about
     /// unsaved work); request [`WindowCommand::Close`] again once the user has answered.
     pub on_close_request: Option<fn(&mut S) -> bool>,
+    /// See [`AppSpec::on_presented`].
+    pub on_presented: Option<fn(&mut S)>,
     /// See [`AppSpec::on_exit`].
     pub on_exit: Option<fn(&mut S)>,
     /// macOS: the native menu bar. Polled (throttled) while the window is alive; the host builds
@@ -270,6 +272,7 @@ impl<S: 'static> AppSpec<S> {
             window_command: None,
             dock_badge: None,
             on_close_request: None,
+            on_presented: None,
             on_exit: None,
             native_menu: None,
             on_menu: None,
@@ -578,6 +581,13 @@ impl<S: 'static> AppSpec<S> {
     /// Receive the files and links the system hands the app; see [`AppSpec::on_open_request`].
     pub const fn on_open_request(mut self, callback: fn(&mut S, OpenRequest)) -> Self {
         self.on_open_request = Some(callback);
+        self
+    }
+
+    /// Called when what the view last returned is on the screen: after its frame was handed to
+    /// the system, or when the frame there already shows the same. A hidden window gets no call.
+    pub const fn on_presented(mut self, callback: fn(&mut S)) -> Self {
+        self.on_presented = Some(callback);
         self
     }
 

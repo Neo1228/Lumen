@@ -30,6 +30,7 @@ mod standing;
 mod tests;
 mod tools;
 mod windows;
+mod worker;
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -46,6 +47,7 @@ pub use settings::{Options, load_level, load_options, parse_hosts, save_level, s
 pub use settings::{ScopedLevel, scoped_level, scoped_options};
 pub use standing::{APPARMOR_FIX, Missing, Reach, Standing, WINDOWS_HELPER};
 pub use tools::{Tool, Tools, confined};
+pub use worker::confine_worker;
 
 /// How far an agent's shell commands are confined.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

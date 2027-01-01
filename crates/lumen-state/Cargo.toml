@@ -24,6 +24,7 @@ lumen-core.workspace = true
 lumen-share.workspace = true
 lumen-terminal.workspace = true
 lumen-editor.workspace = true
+lumen-documents.workspace = true
 lumen-workspace.workspace = true
 lumen-orchestration.workspace = true
 lumen-integrations.workspace = true
@@ -52,9 +53,10 @@ lumen-bots = { workspace = true, features = ["test-support"] }
 lumen-dictation = { workspace = true, features = ["test-support"] }
 lumen-keymap = { workspace = true, features = ["test-support"] }
 lumen-store = { workspace = true, features = ["test-support"] }
+lumen-documents = { workspace = true, features = ["test-support"] }
 lumen-platform = { workspace = true, features = ["test-support"] }
 ureq.workspace = true
 
 [features]
 # Test hooks (`State::raw`, `apply_scene`, `seed_*`) for the app's view tests. Additive; never enable in release builds.
-test-support = ["lumen-common/test-support", "lumen-core/test-support", "lumen-companion/test-support", "lumen-provider/test-support", "lumen-bots/test-support", "lumen-store/test-support", "lumen-keymap/test-support", "lumen-dictation/test-support", "lumen-workspace/test-support"]
+test-support = ["lumen-common/test-support", "lumen-core/test-support", "lumen-companion/test-support", "lumen-provider/test-support", "lumen-bots/test-support", "lumen-store/test-support", "lumen-documents/test-support", "lumen-keymap/test-support", "lumen-dictation/test-support", "lumen-workspace/test-support"]

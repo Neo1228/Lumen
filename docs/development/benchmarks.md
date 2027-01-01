@@ -58,7 +58,21 @@ blocked by it.
 
 | `target/release/lumen`, macOS arm64 | Bytes |
 | --- | --- |
-| Recorded baseline | 90,530,672 |
-| Budget (baseline + 10%) | 99,583,739 |
+| Recorded baseline, 2027-01-01 | 105,003,520 |
+| Budget (baseline + 10%) | 115,503,872 |
+
+The baseline before was 90,530,672 (2026-12-30), with a budget of 99,583,739. `main` had grown to 97,504,000 when SVG files and PDF pages began to be drawn without outside programs, which adds about 7.5 MB:
+
+| Part | Size |
+| --- | --- |
+| Code and constants | 6.4 MB |
+| Symbol names | 1.0 MB |
+| The helper process that decodes them | 0.08 MB |
+
+- SVG is about 2.7 MB: `usvg`, `resvg`, and a second text shaper (`harfrust` 0.16 with `read-fonts`, beside the 0.5 that the interface uses).
+- PDF is about 4.7 MB: mostly the `hayro` crates (parser, fonts, interpreter, image decoders, character maps), then `vello_cpu`, `pic_scale` and `brotli`.
+- Left in on purpose: pictures inside SVG files (0.44 MB), the standard PDF fonts (0.26 MB) and the character maps for Chinese, Japanese and Korean (0.48 MB). Without them documents lose content.
+
+Follow-up: bring `harfrust` to one version. That removes the duplicate shaper. It changes `Cargo.lock` to versions that have to be fetched from the network, and `cosmic-text` and `usvg` have to agree on one.
 
 To raise it, set `BASE_BYTES` in the script to the measured size and say in the commit what grew.

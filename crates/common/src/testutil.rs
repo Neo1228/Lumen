@@ -26,6 +26,31 @@ pub fn http_agent() -> ureq::Agent {
 /// ceiling only costs time when something is really stuck.
 pub const CEILING: Duration = Duration::from_secs(60);
 
+/// The most memory this process has held at once, in bytes.
+#[must_use]
+pub fn peak_memory() -> u64 {
+    #[cfg(target_os = "macos")]
+    let peak = nix::sys::resource::getrusage(nix::sys::resource::UsageWho::RUSAGE_SELF)
+        .map_or(0, |usage| usage.max_rss().cast_unsigned());
+    #[cfg(target_os = "linux")]
+    let peak = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            let line = status
+                .lines()
+                .find_map(|line| line.strip_prefix("VmHWM:"))?;
+            line.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()
+        })
+        .map_or(0, |kib| kib * 1024);
+    #[cfg(windows)]
+    let peak = win32job::utils::get_process_memory_info(win32job::utils::get_current_process())
+        .map_or(0, |used| used.peak_pagefile_usage as u64);
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    let peak = 1;
+    assert_ne!(peak, 0, "the memory of this process is unknown");
+    peak
+}
+
 /// Poll `cond` every 5 ms and return at the first success; fail with `what` after [`CEILING`].
 pub fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
     let end = Instant::now() + CEILING;

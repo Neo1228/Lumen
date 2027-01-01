@@ -38,20 +38,6 @@ pub(super) fn decode_image_bytes(state: &State) -> Option<Arc<Image>> {
     Image::new(width, height, rgba)
 }
 
-/// Premultiplied RGBA from the SVG rasterizer to straight-alpha RGBA for the GPU image.
-pub(in crate::view::inspector) fn unpremultiply(mut rgba: Vec<u8>) -> Vec<u8> {
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        let alpha = pixel[3];
-        if alpha > 0 && alpha < 255 {
-            for channel in &mut pixel[..3] {
-                *channel = ((u32::from(*channel) * 255 + u32::from(alpha) / 2) / u32::from(alpha))
-                    .min(255) as u8;
-            }
-        }
-    }
-    rgba
-}
-
 pub(super) fn decoded_viewer_image(
     state: &State,
     png: &[u8],
