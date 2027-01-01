@@ -284,7 +284,7 @@ pub(super) fn append_delta(path: &Path, delta: &DeltaPayload) -> std::io::Result
     file = out
         .into_inner()
         .map_err(std::io::IntoInnerError::into_error)?;
-    file.sync_data()?;
+    lumen_core::fsutil::sync_file(&file)?;
     Ok(bytes + u64::from(torn))
 }
 
