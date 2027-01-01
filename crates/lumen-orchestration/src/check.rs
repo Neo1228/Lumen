@@ -73,32 +73,55 @@ fn prepare(
                 "cannot start check command '{named}': {why}"
             )));
         }
-        let (wrapped, tmpdir) =
-            confine(data_dir, cwd, &program, &args, level).map_err(CheckResult::refused)?;
-        let mut command = lumen_common::proc::confined_command(wrapped.program)
+        let confined = confine(data_dir, cwd, &program, &args, level)?;
+        let mut command = lumen_common::proc::confined_command(confined.helper.program)
             .map_err(CheckResult::unstarted)?;
-        command.args(wrapped.args).env("TMPDIR", tmpdir);
-        (command, Some(program.to_string_lossy().into_owned()))
+        command
+            .args(confined.helper.args)
+            .env("TMPDIR", confined.tmpdir);
+        (command, confined.token)
     };
     command.current_dir(cwd);
     lumen_common::proc::withhold_lumen_secrets(&mut command);
     Ok((command, confined))
 }
 
-/// The helper's command line for `program args`, and the temporary folder of the policy.
+/// The sandbox helper's command line, the temporary folder of the policy and the token of the
+/// launch inside.
+struct Confinement {
+    helper: sandbox::Confined,
+    tmpdir: PathBuf,
+    token: Option<String>,
+}
+
 fn confine(
     data_dir: &Path,
     cwd: &Path,
     program: &Path,
     args: &[OsString],
     level: Level,
-) -> Result<(sandbox::Confined, PathBuf), String> {
+) -> Result<Confinement, CheckResult> {
     let home = lumen_common::host::home_dir()
-        .ok_or_else(|| sandbox::refusal("the home folder is unknown"))?;
-    let mut policy = Policy::new(cwd, &home, data_dir, &[], level != Level::Offline)?;
-    policy.seal(&sandbox::secret_root()?, None);
-    let wrapped = sandbox::confine(program.as_os_str(), args, &policy)?;
-    Ok((wrapped, policy.tmpdir))
+        .ok_or_else(|| CheckResult::refused(sandbox::refusal("the home folder is unknown")))?;
+    let mut policy = Policy::new(cwd, &home, data_dir, &[], level != Level::Offline)
+        .map_err(CheckResult::refused)?;
+    let secrets = sandbox::secret_root().map_err(CheckResult::refused)?;
+    policy.seal(&secrets, None);
+    // Inside, the launcher starts the command and says when it cannot.
+    let reporter = lumen_common::proc::exec_reporter(&policy.tmpdir, program.as_os_str(), args)
+        .map_err(CheckResult::unstarted)?;
+    let (helper, token) = match reporter {
+        Some(reporter) => (
+            sandbox::confine(reporter.program.as_os_str(), &reporter.args, &policy),
+            Some(reporter.token),
+        ),
+        None => (sandbox::confine(program.as_os_str(), args, &policy), None),
+    };
+    Ok(Confinement {
+        helper: helper.map_err(CheckResult::refused)?,
+        tmpdir: policy.tmpdir,
+        token,
+    })
 }
 
 /// Why `program`, a path or a name, cannot be started from `cwd`, when that is to be seen.
@@ -161,7 +184,7 @@ impl CheckResult {
 /// Prepared on the thread that asks, started and awaited on any.
 pub(crate) struct Check {
     command: Command,
-    /// What the sandbox helper is to start, with the sandbox on.
+    /// With the sandbox on, the token of the launch inside it.
     confined: Option<String>,
     program: String,
     line: String,
@@ -250,13 +273,10 @@ impl RunningCheck {
                 if stop() { Watch::Stop } else { Watch::Go }
             },
         );
-        let failed = lumen_common::proc::launch_failure(output.code, &output.stderr)
-            .map(str::to_owned)
-            .or_else(|| {
-                let program = self.confined.as_deref()?;
-                sandbox::exec_failure(output.code, &output.stdout, &output.stderr, program)
-                    .map(|why| format!("'{program}': {why}"))
-            });
+        let failed = match self.confined.as_deref() {
+            Some(token) => lumen_common::proc::exec_failure(output.code, &output.stderr, token),
+            None => lumen_common::proc::launch_failure(output.code, &output.stderr),
+        };
         if let Some(why) = failed {
             return CheckResult::unstarted(format!("cannot start check command {why}"));
         }

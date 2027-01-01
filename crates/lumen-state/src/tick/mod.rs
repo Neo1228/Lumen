@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use crate::State;
 use crate::persist::{DRAFT_AUTOSAVE_DELAY, EXTERNAL_SESSION_POLL};
 use crate::status::{StatusKind, StatusMessage};
+use lumen_core::proc::LauncherCause;
 
 use self::jobs::JOBS;
 
@@ -137,15 +138,17 @@ impl State {
 
     /// Say that an agent had no verified launcher: in the status line and in the inbox.
     fn launcher_problem_tick(&mut self) -> bool {
-        let Some((why, refused)) = lumen_core::proc::take_launcher_problem() else {
+        let Some(problem) = lumen_core::proc::take_launcher_problem() else {
             return false;
         };
-        let id = if refused {
-            "agents.launcher.refused"
-        } else {
-            "agents.launcher.terminal"
+        let id = match (problem.refused, problem.cause) {
+            (false, _) => "agents.launcher.terminal",
+            (true, LauncherCause::Changed) => "agents.launcher.refused.changed",
+            (true, LauncherCause::Locked) => "agents.launcher.refused.locked",
+            (true, LauncherCause::Folder) => "agents.launcher.refused.folder",
         };
-        let body = lumen_i18n::tr_with(id, &[("reason", &why)]);
+        let path = problem.path.display();
+        let body = lumen_i18n::tr_with(id, &[("reason", &problem.why), ("path", &path)]);
         self.push_inbox(&lumen_i18n::tr("agents.launcher.title"), &body, "error", "");
         self.status = StatusMessage::error(body);
         true
