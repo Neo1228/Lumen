@@ -137,6 +137,12 @@ fn runs_ok(program: &Path, args: &[&str]) -> bool {
 pub struct SandboxPlan {
     pub read: Vec<PathBuf>,
     pub write: Vec<PathBuf>,
+    /// The folder of the copy Lumen starts agents through: never written.
+    pub locked: Vec<PathBuf>,
+    /// Its lock files: a handle for reading is enough to hold one.
+    pub hidden: Vec<PathBuf>,
+    /// Why these folders cannot be granted.
+    pub refused: Option<String>,
 }
 
 fn canon(path: &Path) -> PathBuf {
@@ -183,7 +189,41 @@ pub fn plan_for(
             }
         }
     }
+    if let Some(home) = lumen_common::host::home_dir() {
+        close_launcher(&mut plan, &home);
+    }
     plan
+}
+
+/// The same rules as the command sandbox: Lumen starts what is in the launcher's folder
+/// outside any sandbox.
+fn close_launcher(plan: &mut SandboxPlan, home: &Path) {
+    // Resolved as far as it exists, so that a link on the way counts.
+    let root = lumen_common::scratch::launcher_root(home);
+    let launcher = root
+        .ancestors()
+        .find_map(|there| {
+            let real = lumen_common::paths::canonicalize(there).ok()?;
+            let rest = root.strip_prefix(there).ok()?;
+            // Joining nothing would leave a separator at the end.
+            Some(if rest.as_os_str().is_empty() {
+                real
+            } else {
+                real.join(rest)
+            })
+        })
+        .unwrap_or_else(|| root.clone());
+    if plan
+        .write
+        .iter()
+        .any(|folder| launcher.starts_with(folder) || folder.starts_with(&launcher))
+    {
+        plan.refused = Some(
+            "a folder the plugin may write holds the copy Lumen starts agents through".to_owned(),
+        );
+    }
+    plan.hidden.push(launcher.join("locks"));
+    plan.locked.push(launcher);
 }
 
 /// The macOS profile text: deny everything, then allow system files, the plan's folders and
@@ -224,6 +264,18 @@ pub fn macos_profile(plan: &SandboxPlan, program: &Path) -> String {
     text.push_str(")\n");
     // Later rules win: a hook written there would run outside the sandbox.
     text.push_str("(deny file-write* (regex #\"/\\.[gG][iI][tT](/|$)\"))\n");
+    for path in &plan.locked {
+        text.push_str(&format!(
+            "(deny file-write* (subpath {}))\n",
+            sbpl_quote(path)
+        ));
+    }
+    for path in &plan.hidden {
+        text.push_str(&format!(
+            "(deny file-read* file-write* (subpath {}))\n",
+            sbpl_quote(path)
+        ));
+    }
     text
 }
 
@@ -288,7 +340,32 @@ pub fn bwrap_args(
         ]);
         // Over the writable bind: a hook written there would run outside the sandbox.
         let git = path.join(".git").display().to_string();
-        args.extend(["--ro-bind-try".into(), git.clone(), git]);
+        // Not through a link: that would show the plugin whatever it points at.
+        if !path.join(".git").is_symlink() {
+            args.extend(["--ro-bind-try".into(), git.clone(), git]);
+        }
+    }
+    // Only where a bound folder shows them is there anything to close.
+    let shown = |path: &Path| {
+        plan.read
+            .iter()
+            .chain(&plan.write)
+            .any(|folder| path.starts_with(folder))
+    };
+    for path in plan
+        .locked
+        .iter()
+        .filter(|path| shown(path) && exists(path))
+    {
+        let path = path.display().to_string();
+        args.extend(["--ro-bind".into(), path.clone(), path]);
+    }
+    for path in plan
+        .hidden
+        .iter()
+        .filter(|path| shown(path) && exists(path))
+    {
+        args.extend(["--tmpfs".into(), path.display().to_string()]);
     }
     if !named
         && !plan
@@ -310,6 +387,37 @@ pub fn bwrap_args(
     args
 }
 
+/// Whether the folders of `plan` still mean what the person granted.
+fn confinable(plan: &SandboxPlan, program: &Path) -> Result<(), String> {
+    if let Some(why) = &plan.refused {
+        return Err(why.clone());
+    }
+    // A command may have made a link where git will look for hooks.
+    if let Some(link) = plan
+        .write
+        .iter()
+        .map(|folder| folder.join(".git"))
+        .find(|git| git.is_symlink())
+    {
+        return Err(format!("`{}` is a symbolic link", link.display()));
+    }
+    // A plugin that writes its own folder must not point its program out of it: the target
+    // would be shown to it.
+    let Some(own) = plan.read.first().filter(|own| plan.write.contains(own)) else {
+        return Ok(());
+    };
+    let inside = program
+        .parent()
+        .is_some_and(|parent| canon(parent).starts_with(own));
+    if inside && program.is_symlink() && !canon(program).starts_with(own) {
+        return Err(format!(
+            "`{}` is a symbolic link out of the plugin folder, which the plugin may write",
+            program.display()
+        ));
+    }
+    Ok(())
+}
+
 /// Rewrite `program args` so the OS confines it. Returns the original pair when `mode` is off or
 /// the system has no mechanism.
 pub fn wrap(
@@ -322,6 +430,9 @@ pub fn wrap(
         return Ok((program.to_path_buf(), args.to_vec()));
     }
     let status = detect();
+    if matches!(status.mechanism, Mechanism::SandboxExec | Mechanism::Bwrap) {
+        confinable(plan, program)?;
+    }
     match status.mechanism {
         Mechanism::None => Ok((program.to_path_buf(), args.to_vec())),
         Mechanism::SandboxExec => {
@@ -428,6 +539,7 @@ mod tests {
         let plan = SandboxPlan {
             read: vec![PathBuf::from("/x/a\"b")],
             write: vec![PathBuf::from("/x/data")],
+            ..SandboxPlan::default()
         };
         let text = macos_profile(&plan, Path::new("/x/bin/run"));
         assert!(text.contains("(deny default)"));
@@ -441,6 +553,7 @@ mod tests {
         let plan = SandboxPlan {
             read: vec![PathBuf::from("/p/plugin"), PathBuf::from("/p/data")],
             write: vec![PathBuf::from("/p/data")],
+            ..SandboxPlan::default()
         };
         let args = bwrap_args(&plan, Path::new("/p/plugin/run"), |_| true);
         assert!(args.contains(&"--unshare-net".to_owned()));
@@ -516,6 +629,7 @@ mod tests {
             let plan = SandboxPlan {
                 read: vec![data.clone()],
                 write: vec![data.clone()],
+                ..SandboxPlan::default()
             };
             let script = format!(
                 "echo ok > {d}/a.txt && echo wrote; cat {o} 2>/dev/null && echo LEAK; echo x > {p}/b.txt 2>/dev/null && echo ESCAPED; echo end",
@@ -550,11 +664,76 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_plugin_may_not_write_a_folder_that_holds_the_launcher() {
+        let dir = lumen_common::testutil::TestDir::new("sandbox-launcher");
+        let home = canon(&dir);
+        let cache = home.join(".cache");
+        std::fs::create_dir_all(cache.join("lumen-launcher/locks")).unwrap();
+        let mut plan = SandboxPlan {
+            write: vec![cache.clone()],
+            ..SandboxPlan::default()
+        };
+        close_launcher(&mut plan, &home);
+        assert!(confinable(&plan, Path::new("/bin/sh")).is_err());
+        let profile = macos_profile(&plan, Path::new("/bin/sh"));
+        let launcher = sbpl_quote(&cache.join("lumen-launcher"));
+        assert!(
+            profile.contains(&format!("(deny file-write* (subpath {launcher}))")),
+            "{profile}"
+        );
+
+        // A folder that only reads it, as the home folder, sees no lock file either.
+        let mut plan = SandboxPlan {
+            read: vec![home.clone()],
+            ..SandboxPlan::default()
+        };
+        close_launcher(&mut plan, &home);
+        assert_eq!(plan.refused, None);
+        let args = bwrap_args(&plan, Path::new("/bin/sh"), |_| true).join(" ");
+        let locks = cache.join("lumen-launcher/locks").display().to_string();
+        assert!(args.contains(&format!("--tmpfs {locks}")), "{args}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_plugin_is_not_bound_or_started_through_a_link() {
+        let dir = lumen_common::testutil::TestDir::new("sandbox-link");
+        let root = canon(&dir);
+        let (own, ws) = (root.join("plugin"), root.join("ws"));
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::create_dir_all(&ws).unwrap();
+        std::os::unix::fs::symlink("..", ws.join(".git")).unwrap();
+        let read = SandboxPlan {
+            read: vec![own.clone(), ws.clone()],
+            ..SandboxPlan::default()
+        };
+        let write = SandboxPlan {
+            write: vec![ws.clone()],
+            ..read
+        };
+        let args = bwrap_args(&write, Path::new("/bin/sh"), |_| true);
+        let git = ws.join(".git").display().to_string();
+        assert!(!args.contains(&git), "{args:?}");
+        assert!(confinable(&write, Path::new("/bin/sh")).is_err());
+
+        std::os::unix::fs::symlink("/etc/hosts", own.join("run")).unwrap();
+        let mut plan = SandboxPlan {
+            read: vec![own.clone()],
+            ..SandboxPlan::default()
+        };
+        assert!(confinable(&plan, &own.join("run")).is_ok());
+        plan.write.push(own.clone());
+        assert!(confinable(&plan, &own.join("run")).is_err());
+    }
+
     #[test]
     fn bwrap_keeps_git_folders_read_only() {
         let plan = SandboxPlan {
             read: Vec::new(),
             write: vec![PathBuf::from("/w")],
+            ..SandboxPlan::default()
         };
         let args = bwrap_args(&plan, Path::new("/usr/bin/true"), |_| true);
         let git = PathBuf::from("/w").join(".git").display().to_string();
@@ -576,6 +755,7 @@ mod tests {
         let plan = SandboxPlan {
             read: vec![ws.clone()],
             write: vec![ws.clone()],
+            ..SandboxPlan::default()
         };
         let shell = Path::new("/bin/sh");
         let write = |name: &str| {
