@@ -81,6 +81,7 @@ impl Lumen {
             .arg(&data)
             .current_dir(&work)
             .env("HOME", &self.home)
+            .env("LUMEN_TEST_LOCK_WAIT_MS", "500")
             .env_remove("SSH_ASKPASS");
         // A refused agent or gate is tried again later: the first word on the task ends the
         // command.
@@ -101,6 +102,12 @@ impl Lumen {
         (task, output)
     }
 
+    /// The lock file of the build in `folder`, apart from the copies: hidden from commands.
+    fn lock_of(&self, folder: &Path) -> PathBuf {
+        let name = folder.file_name().expect("name").to_string_lossy();
+        self.copies().join("locks").join(format!("{name}.lock"))
+    }
+
     fn noted(&self, name: &str, file: &str) -> String {
         std::fs::read_to_string(self.dir.join(name).join("work").join(file)).unwrap_or_default()
     }
@@ -111,7 +118,7 @@ impl Lumen {
             .expect("copies")
             .flatten()
             .map(|entry| entry.path())
-            .filter(|path| path.is_dir())
+            .filter(|path| path.is_dir() && !path.ends_with("locks"))
             .collect();
         folders.sort();
         folders
@@ -148,9 +155,9 @@ fn the_processes_of_a_build_share_one_copy_and_old_ones_are_removed() {
     let held = lumen.copies().join("he1d");
     for folder in [&old, &held] {
         std::fs::create_dir_all(folder).expect("folder");
-        std::fs::write(folder.with_extension("lock"), "").expect("lock");
+        std::fs::write(lumen.lock_of(folder), "").expect("lock");
     }
-    let lock = std::fs::File::open(held.with_extension("lock")).expect("lock");
+    let lock = std::fs::File::open(lumen.lock_of(&held)).expect("lock");
     lock.lock_shared().expect("held");
 
     let (task, _) = lumen.run("second", Level::Off, NOTE_LAUNCHER, "true");
@@ -221,4 +228,79 @@ fn without_a_launcher_nothing_confined_starts() {
     assert!(!lumen.dir.join("on/work/ran").exists(), "the agent started");
     let why = format!("{:?}", task.error);
     assert!(why.contains("no verified launcher"), "{why}");
+}
+
+/// Held by whoever can open them: a lock needs no more than a handle for reading.
+#[test]
+fn a_held_lock_is_waited_for_only_so_long_and_named() {
+    let lumen = Lumen::new("launcher-locked");
+    let (task, _) = lumen.run("first", Level::Off, NOTE_LAUNCHER, "true");
+    assert_eq!(task.state, TaskState::Passed, "{:?}", task.error);
+    let build = lumen.builds().pop().expect("a copy");
+    for lock in [lumen.copies().join("locks/.lock"), lumen.lock_of(&build)] {
+        let held = std::fs::File::open(&lock).expect("lock");
+        held.lock().expect("held");
+        let name = lock
+            .file_name()
+            .expect("name")
+            .to_string_lossy()
+            .into_owned();
+        let (task, out) = lumen.run(&format!("off-{name}"), Level::Off, "true", "true");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(task.state, TaskState::Passed, "{:?} {said}", task.error);
+        assert!(said.contains(&lock.display().to_string()), "{said}");
+        if !matches!(sandbox::support(), Support::Unavailable(_)) {
+            let (task, _) = lumen.run(&format!("on-{name}"), Level::Workspace, "true", "true");
+            let why = format!("{:?}", task.error);
+            assert!(
+                why.contains(&lock.display().to_string()) && why.contains("end the process"),
+                "{why}"
+            );
+        }
+    }
+}
+
+/// As in a home folder mounted `noexec`: the copy is right and cannot run.
+#[test]
+fn a_copy_that_cannot_run_is_a_problem_of_the_launcher() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let lumen = Lumen::new("launcher-noexec");
+    let (task, _) = lumen.run("first", Level::Off, NOTE_LAUNCHER, "true");
+    assert_eq!(task.state, TaskState::Passed, "{:?}", task.error);
+    let copy = PathBuf::from(lumen.noted("first", "launcher"));
+    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o600)).expect("mode");
+
+    let (task, out) = lumen.run("off", Level::Off, "true", "true");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(task.state, TaskState::Passed, "{:?} {said}", task.error);
+    assert!(said.contains("does not run"), "{said}");
+    if matches!(sandbox::support(), Support::Unavailable(_)) {
+        return;
+    }
+    let (task, _) = lumen.run("on", Level::Workspace, "true", "true");
+    let why = format!("{:?}", task.error);
+    assert!(
+        why.contains("does not run") && why.contains("writable and executable"),
+        "{why}"
+    );
+}
+
+/// A command that prints what a sandbox helper would say, and ends the way it would, still
+/// failed: only the launch inside the sandbox can say that it did not start, by a token the
+/// command never sees.
+#[test]
+fn a_command_cannot_pretend_that_it_did_not_start() {
+    if matches!(sandbox::support(), Support::Unavailable(_)) {
+        return;
+    }
+    let lumen = Lumen::new("launcher-pretend");
+    let gate = "ls \"$TMPDIR\"/.lumen-exec-* 2>/dev/null > left; \
+                echo \"sandbox-exec: execvp() of '/bin/sh' failed: no\" >&2; \
+                echo 'lumen: cannot start [0] /bin/sh: no' >&2; \
+                if [ \"$(uname)\" = Darwin ]; then exit 71; else exit 127; fi";
+    let (task, _) = lumen.run("run", Level::Workspace, "true", gate);
+    let said = format!("{:?}", task.error);
+    assert!(said.contains("tests gate failed"), "{said}");
+    assert_eq!(lumen.noted("run", "left"), "", "the token stayed readable");
 }

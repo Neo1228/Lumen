@@ -182,6 +182,7 @@ fn hidden(home: &Path, data_dir: &Path) -> Vec<PathBuf> {
     // The copies that judging plugins run from, those of other Lumen processes too: closed by
     // name, so that they stay closed where the data folder itself cannot be.
     found.push(data_dir.join(crate::scratch::PLUGIN_COPIES));
+    found.push(crate::scratch::launcher_locks(home));
     let targets: Vec<PathBuf> = found.iter().map(|path| resolved(path)).collect();
     found.extend(targets);
     found.sort();

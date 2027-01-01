@@ -335,6 +335,23 @@ mod enforced {
         }
     }
 
+    /// A command that could open a lock file could hold it, and stop every launch.
+    #[test]
+    fn no_command_opens_a_lock_of_the_launcher() {
+        if !available() {
+            return;
+        }
+        let fx = fixture();
+        let locks = crate::scratch::launcher_locks(&fx.home);
+        std::fs::create_dir_all(&locks).expect("locks");
+        std::fs::write(locks.join(".lock"), "HELD").expect("lock");
+        let (_, text) = run(
+            &fx.policy(false),
+            &format!("cat '{}'", locks.join(".lock").display()),
+        );
+        assert!(!text.contains("HELD"), "{text}");
+    }
+
     /// The way out a linked `.git` was: the next command got its target writable.
     #[test]
     fn a_git_link_a_command_made_opens_nothing_outside_the_workspace() {
