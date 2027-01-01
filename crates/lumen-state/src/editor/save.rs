@@ -65,7 +65,13 @@ impl State {
             }
             return;
         }
-        match lumen_editor::editor::load(&self.ws.cwd, &viewer.path, editor_limit(&viewer.path)) {
+        // The viewer already cut it: do not read it all again to be told so.
+        let loaded = if viewer.lines.is_cut() {
+            Err(lumen_editor::editor::TOO_MANY_LINES.to_owned())
+        } else {
+            lumen_editor::editor::load(&self.ws.cwd, &viewer.path, editor_limit(&viewer.path))
+        };
+        match loaded {
             Ok(editor) => {
                 self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.editing_arg0_esc_to_leave_arg1_s_to_save",
@@ -94,6 +100,7 @@ impl State {
                 self.code.edit_mode = true;
                 self.set_focus(FocusArea::Viewer);
                 self.lsp_open_editor();
+                self.trim_tab_text();
             }
             Err(err) if err == "file exceeds max_bytes" => {
                 self.status = StatusMessage::info(lumen_i18n::tr_args(
@@ -114,6 +121,7 @@ impl State {
                     ],
                 ));
             }
+            Err(err) if err == lumen_editor::editor::TOO_MANY_LINES => self.say_too_many_lines(),
             Err(err) => {
                 self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.edit_failed_err",
@@ -121,6 +129,17 @@ impl State {
                 ))
             }
         }
+    }
+
+    fn say_too_many_lines(&mut self) {
+        self.status = StatusMessage::info(lumen_i18n::text_args(
+            self.lang(),
+            "editor_files.limits.lines",
+            &[(
+                "limit",
+                lumen_i18n::Arg::Usize(lumen_core::textlines::MAX_LINES),
+            )],
+        ));
     }
 
     /// Open `text` in edit mode as the unsaved contents of the new workspace file `relative`,

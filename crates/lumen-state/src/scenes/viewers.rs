@@ -165,7 +165,7 @@ fn plain_viewer(path: &str, binary: bool, size: u64, lines: Vec<String>) -> View
         path: path.to_owned(),
         is_binary: binary,
         size,
-        lines: Arc::new(lines),
+        lines: Arc::new(lines.into()),
         image_png: None,
         encoding: None,
         eol: None,

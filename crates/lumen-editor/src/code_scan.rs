@@ -1,6 +1,8 @@
 //! Line-to-line lexical state (open block comments and multi-line strings) and indent guide
 //! positions. Both are pure scans, cheap enough to run for every frame.
 
+use lumen_core::textlines::LineSource;
+
 /// What is still open at the end of a line.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Carry {
@@ -140,13 +142,13 @@ fn indent_of(line: &str) -> Option<usize> {
 
 /// Characters per indent level, guessed from the first lines of a file.
 #[must_use]
-pub fn indent_unit(lines: &[String]) -> usize {
-    let head = || lines.iter().take(400);
+pub fn indent_unit<L: LineSource + ?Sized>(lines: &L) -> usize {
+    let head = || lines.all().take(400);
     if head().any(|l| l.starts_with('\t')) {
         return 1;
     }
     head()
-        .filter_map(|l| indent_of(l))
+        .filter_map(indent_of)
         .filter(|n| *n >= 2)
         .min()
         .map_or(4, |n| n.min(8))
@@ -155,21 +157,16 @@ pub fn indent_unit(lines: &[String]) -> usize {
 /// Character columns of the indent guides of line `index`. A blank line takes the guides both
 /// of its nearest non-blank neighbours share.
 #[must_use]
-pub fn indent_guides(lines: &[String], index: usize, unit: usize) -> Vec<usize> {
-    let depth = lines
-        .get(index)
-        .and_then(|l| indent_of(l))
+pub fn indent_guides<L: LineSource + ?Sized>(lines: &L, index: usize, unit: usize) -> Vec<usize> {
+    let depth = (index < lines.count())
+        .then(|| indent_of(lines.line(index)))
+        .flatten()
         .unwrap_or_else(|| {
-            let above = lines[..index.min(lines.len())]
-                .iter()
-                .rev()
-                .take(100)
-                .find_map(|l| indent_of(l));
+            let above = lines.span(0..index).rev().take(100).find_map(indent_of);
             let below = lines
-                .iter()
-                .skip(index + 1)
+                .span(index + 1..lines.count())
                 .take(100)
-                .find_map(|l| indent_of(l));
+                .find_map(indent_of);
             above.unwrap_or(0).min(below.unwrap_or(0))
         });
     (0..depth).step_by(unit.max(1)).collect()

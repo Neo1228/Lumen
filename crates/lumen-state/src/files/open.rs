@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self};
 
 use lumen_core::dock::PRIMARY_GROUP;
+use lumen_core::textlines::{MAX_LINES, TextLines};
+use lumen_editor::editor::{Encoding, Eol};
 
 use super::*;
 use crate::State;
@@ -33,7 +35,7 @@ pub(crate) fn read_file_job(
         path: cleaned.clone(),
         is_binary: false,
         size: 0,
-        lines: Vec::new(),
+        lines: Default::default(),
         image_png: None,
         encoding: None,
         eol: None,
@@ -53,7 +55,8 @@ pub(crate) fn read_file_job(
     } else {
         MAX_VIEW_BYTES
     };
-    let mut bytes = Vec::new();
+    // Sized once: a large file must not be grown into a buffer twice its size.
+    let mut bytes = Vec::with_capacity(meta.len().min(most) as usize + 1);
     match fs::File::open(&path).and_then(|file| file.take(most + 1).read_to_end(&mut bytes)) {
         Ok(_) => {}
         Err(err) => {
@@ -97,44 +100,54 @@ pub(crate) fn read_file_job(
             })
         && lumen_editor::image_decode::info::image_metadata(&bytes).is_some();
     let is_image = is_png || is_other_image;
-    // The viewer draws a PDF; decoded as text it would be a second copy of the whole file.
-    let decoded = if is_image || pdf {
-        None
-    } else {
-        decode_viewer_text(&bytes, truncated)
-    };
-    let is_binary = decoded.is_none();
-    // A hex preview shows the head of the file only: say so for any file longer than it.
-    let truncated = truncated || (is_binary && !is_image && bytes.len() > HEX_PREVIEW_BYTES);
+    let size = meta.len();
+    let mut long_binary = false;
     let mut cut = false;
-    let (lines, encoding, eol) = match decoded {
-        Some(decoded) => {
-            let lines = if svg {
-                bytes = Vec::new();
-                let (lines, more) = source::lines_within(&decoded.text, source::MAX_SVG_TEXT_BYTES);
-                cut = more;
-                lines
-            } else {
-                decoded.text.lines().map(str::to_owned).collect()
-            };
-            (
-                lines,
-                Some(decoded.encoding.label()),
-                Some(decoded.eol.label()),
-            )
+    // The viewer draws a PDF; decoded as text it would be a second copy of the whole file.
+    let as_text = !is_image && !pdf;
+    let (lines, encoding, eol) = if as_text && !svg && is_plain_text(&bytes) {
+        // The bytes read become the text: no second copy of a large file.
+        let text = String::from_utf8(std::mem::take(&mut bytes)).unwrap_or_default();
+        (
+            TextLines::from_text(text, MAX_LINES),
+            Some(Encoding::default().label()),
+            Some(Eol::default().label()),
+        )
+    } else {
+        match as_text
+            .then(|| decode_viewer_text(&bytes, truncated))
+            .flatten()
+        {
+            Some(decoded) => {
+                let encoding = decoded.encoding.label();
+                let eol = decoded.eol.label();
+                let lines = if svg {
+                    bytes = Vec::new();
+                    let (lines, more) =
+                        source::lines_within(&decoded.text, source::MAX_SVG_TEXT_BYTES);
+                    cut = more;
+                    lines
+                } else {
+                    TextLines::from_text(decoded.text, MAX_LINES)
+                };
+                (lines, Some(encoding), Some(eol))
+            }
+            None => {
+                // A hex preview shows the head of the file only: say so for any longer file.
+                long_binary = !is_image && size > HEX_PREVIEW_BYTES as u64;
+                let head = &bytes[..bytes.len().min(HEX_PREVIEW_BYTES)];
+                (hex_dump(head).into(), None, None)
+            }
         }
-        None => (
-            hex_dump(&bytes[..bytes.len().min(HEX_PREVIEW_BYTES)]),
-            None,
-            None,
-        ),
     };
+    let is_binary = encoding.is_none();
+    let truncated = truncated || long_binary || cut || lines.is_cut();
     let image_png = if is_image { Some(bytes) } else { None };
     OpenResult {
         seq,
         path: display_path,
         is_binary,
-        size: meta.len(),
+        size,
         lines,
         image_png,
         encoding,
@@ -209,6 +222,13 @@ fn readable_file(
         ));
     }
     Ok((path, meta))
+}
+
+/// UTF-8 as it is shown: no byte-order mark, no `\r` to remove, no NUL.
+fn is_plain_text(bytes: &[u8]) -> bool {
+    !bytes.starts_with(&[0xEF, 0xBB, 0xBF])
+        && !bytes.iter().any(|byte| matches!(byte, 0 | b'\r'))
+        && std::str::from_utf8(bytes).is_ok()
 }
 
 /// Decode text with BOM/UTF-16 support (the editor's decoder). A truncated file may split a

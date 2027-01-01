@@ -70,6 +70,7 @@ A large file opens and edits; the parts that would have to read all of it after 
 | over 2 MiB | language server, code folding, symbol outline and sticky symbol, rendered previews (Markdown, table, SVG, notes) |
 | over 8 MiB | also crash-recovery copies: unsaved text is only in memory until you save |
 | over 128 MiB | editing: the first 128 MiB are shown read-only |
+| over 4,000,000 lines | editing: the first 4,000,000 lines are shown read-only |
 
 Syntax colours, line wrapping, find, undo and Vim keys stay on. A line longer than 10,000 bytes wraps into fixed-width rows of at most 200 characters, even with wrapping off, and is shown without syntax colours; only its rows on screen are built.
 
@@ -81,6 +82,10 @@ Measured on an Apple M3 Pro, release build, one keystroke and the frame after it
 | 8 MiB | 0.6 ms | 0.6 ms | 17 ms | +57 MB |
 | 32 MiB | 2.6 ms | 1.0 ms | 67 ms | +150 MB |
 | 128 MiB | 10 to 16 ms | 2 to 3 ms | 0.25 to 0.3 s | +540 MB |
+
+### Text held for tabs
+
+The tabs of a window hold at most 256 MiB of text. Past 192 MiB the tabs used longest ago give their text up and read it again when you return; scroll, caret and folds stay if the file still has the same size and modification time. An undo history goes with the text. The tab on screen, tabs a split pane shows and buffers with unsaved changes are always kept, even when they alone pass the limit.
 
 ## Editor buffers and tabs
 

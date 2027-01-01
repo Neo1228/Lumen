@@ -87,7 +87,11 @@ pub(super) fn shifted_preview(dx: f32, build: impl FnOnce() -> El) -> El {
 /// Parsed blocks and block layout of the open file at `content_w`, cached across frames.
 type CachedLayout = (Option<Rc<[String]>>, Rc<[Block]>, Rc<MarkdownIndex>);
 
-fn cached_layout(state: &State, lines: &[String], content_w: f32) -> CachedLayout {
+fn cached_layout(
+    state: &State,
+    lines: &lumen_core::textlines::TextLines,
+    content_w: f32,
+) -> CachedLayout {
     let key = LayoutKey {
         text: state.viewer_identity(),
         width_bits: content_w.to_bits(),
@@ -236,7 +240,7 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
 /// Rendered Markdown of the open file, scrolled by `viewer_scroll`.
 pub(super) fn viewer_markdown_preview(
     state: &State,
-    lines: &[String],
+    lines: &lumen_core::textlines::TextLines,
     width: f32,
     body_h: f32,
 ) -> El {

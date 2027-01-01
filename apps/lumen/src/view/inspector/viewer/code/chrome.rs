@@ -54,11 +54,11 @@ pub(super) fn sticky_row(
 /// The lines on screen as (line, wrapped rows, first row), found from the row index.
 pub(super) fn visible_lines(
     state: &State,
-    lines: &[String],
+    lines: &lumen_core::textlines::TextLines,
     (wrap, max_chars, extra_row): (bool, usize, bool),
     (folds, first_visible, last_visible): (&std::collections::HashMap<usize, usize>, usize, usize),
 ) -> Vec<(usize, usize, usize)> {
-    let line_at = |index: usize| lines.get(index).map_or("", String::as_str);
+    let line_at = |index: usize| lines.get(index).unwrap_or("");
     let line_total = lines.len() + usize::from(extra_row);
     let fold_end = |line: usize| folds.get(&line).copied();
     // The lines on screen as (line, wrapped rows, first row), found from the row index.

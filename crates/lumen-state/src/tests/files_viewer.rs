@@ -231,7 +231,7 @@ fn a_twenty_thousand_line_file_opens_whole_and_a_binary_file_says_it_is_cut() {
     let _ = fs::write(&big, numbered_lines(20_000));
     let result = read_file_job(root.clone(), big, "big.txt".into(), 1);
     assert_eq!(result.lines.len(), 20_000);
-    assert_eq!(result.lines[15_000], "line 15000");
+    assert_eq!(&result.lines[15_000], "line 15000");
     assert!(!result.truncated);
 
     let huge = dir.join("huge.txt");
