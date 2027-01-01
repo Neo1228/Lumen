@@ -220,6 +220,30 @@ mod tests {
         assert!(home_dir().is_some_and(|home| allows(&home)));
     }
 
+    /// The data folder comes from these variables and from the home folder.
+    #[test]
+    fn a_test_run_cannot_resolve_the_real_data_folder() {
+        let real = std::ffi::OsStr::new("/usr/local/lumen-real");
+        let variables = [
+            "HOME",
+            "USERPROFILE",
+            "LUMEN_HOME",
+            "XDG_DATA_HOME",
+            "APPDATA",
+        ];
+        if crate::testutil::rerun_with_env(
+            module_path!(),
+            "a_test_run_cannot_resolve_the_real_data_folder",
+            &variables.map(|name| (name, real)),
+        ) {
+            return;
+        }
+        for name in &variables[2..] {
+            assert_eq!(dir_var(name), None, "{name}");
+        }
+        assert!(home_dir().is_some_and(|home| allows(&home)));
+    }
+
     #[test]
     fn git_in_a_test_build_does_not_look_above_a_scratch_directory() {
         let dir = crate::testutil::TestDir::new("ceiling");
