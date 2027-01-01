@@ -20,6 +20,19 @@ impl Session {
         Ok(())
     }
 
+    /// The lossless picture of a resting page.
+    fn screenshot_answered(&mut self, result: &Value) {
+        let png = result
+            .get("data")
+            .and_then(Value::as_str)
+            .filter(|data| data.len() <= MAX_LIVE_FRAME_BYTES / 3 * 4 + 16)
+            .and_then(|data| base64_decode(data).ok())
+            .filter(|png| png.len() <= MAX_LIVE_FRAME_BYTES && png.starts_with(&PNG_MAGIC));
+        if let Some(png) = self.frames.resting.answered(png, Instant::now()) {
+            self.shared.set_frame(png);
+        }
+    }
+
     pub(super) fn handle_response(
         &mut self,
         call: PendingCall,
@@ -80,6 +93,7 @@ impl Session {
                 }
             }
             PendingCall::Probe => self.probe_answered(&result),
+            PendingCall::Screenshot => self.screenshot_answered(&result),
             PendingCall::Title => {
                 if let Some(value) = result
                     .get("result")
@@ -320,9 +334,12 @@ impl Session {
                 }
                 match base64_decode(data) {
                     Ok(bytes)
-                        if bytes.len() <= MAX_LIVE_FRAME_BYTES && bytes.starts_with(&PNG_MAGIC) =>
+                        if bytes.len() <= MAX_LIVE_FRAME_BYTES
+                            && bytes.starts_with(&JPEG_MAGIC) =>
                     {
-                        self.shared.set_frame(bytes);
+                        if self.frames.resting.moved(&bytes, Instant::now()) {
+                            self.shared.set_frame(bytes);
+                        }
                     }
                     _ => self.shared.note_dropped_frame(),
                 }

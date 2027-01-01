@@ -13,6 +13,8 @@ pub(super) enum PendingCall {
     Title,
     UserAgent,
     Probe,
+    /// The lossless screenshot of a resting page.
+    Screenshot,
 }
 
 #[derive(Deserialize)]
@@ -260,6 +262,13 @@ impl Session {
             }
             let now = Instant::now();
             self.ack_frame(now)?;
+            if self.frames.resting.wants_screenshot(now) {
+                self.send_pending(
+                    "Page.captureScreenshot",
+                    json!({"format": "png"}),
+                    PendingCall::Screenshot,
+                )?;
+            }
             self.pending
                 .retain(|_, (_, at)| now.duration_since(*at) < PENDING_TTL);
         }
