@@ -4,6 +4,8 @@
 //! Each line is reduced to a small `LineScan` without allocating, and [`FoldScanner`] keeps those
 //! between edits, so a keystroke rescans only the lines that changed.
 
+use lumen_core::textlines::LineSource;
+
 /// Languages whose braces open and close foldable blocks.
 fn brace_folds(language_id: &str) -> bool {
     !matches!(language_id, "markdown" | "plaintext" | "diff")
@@ -211,13 +213,16 @@ fn brace_pairs(scans: impl Iterator<Item = LineScan>) -> Vec<(usize, usize)> {
 
 /// Walk `lines` and report `(open, close)` line pairs where a brace opened on one line closes on a
 /// later line. Braces inside comments and strings are ignored.
-pub fn brace_fold_ranges(language_id: &str, lines: &[String]) -> Vec<(usize, usize)> {
+pub fn brace_fold_ranges<L: LineSource + ?Sized>(
+    language_id: &str,
+    lines: &L,
+) -> Vec<(usize, usize)> {
     let syntax = Syntax::of(language_id);
     if !syntax.braces {
         return Vec::new();
     }
     let mut in_block = false;
-    brace_pairs(lines.iter().map(|line| {
+    brace_pairs(lines.all().map(|line| {
         let scan = scan_line(line, syntax, in_block);
         in_block = scan.block_out;
         scan
@@ -234,7 +239,7 @@ pub struct FoldScanner {
 impl FoldScanner {
     /// Bring the cache up to date with `lines`, rescanning only the changed middle and any
     /// following line whose block-comment state moved. Returns how many lines it scanned.
-    fn update(&mut self, language_id: &str, lines: &[String]) -> usize {
+    fn update<L: LineSource + ?Sized>(&mut self, language_id: &str, lines: &L) -> usize {
         if self.language != language_id {
             language_id.clone_into(&mut self.language);
             self.lines.clear();
@@ -243,25 +248,25 @@ impl FoldScanner {
         let prefix = self
             .lines
             .iter()
-            .zip(lines)
+            .zip(lines.all())
             .take_while(|((old, _), new)| old == *new)
             .count();
-        let limit = self.lines.len().min(lines.len()) - prefix;
+        let limit = self.lines.len().min(lines.count()) - prefix;
         let suffix = self.lines[prefix..]
             .iter()
             .rev()
-            .zip(lines[prefix..].iter().rev())
+            .zip(lines.span(prefix..lines.count()).rev())
             .take(limit)
             .take_while(|((old, _), new)| old == *new)
             .count();
         let old_end = self.lines.len() - suffix;
-        let new_end = lines.len() - suffix;
+        let new_end = lines.count() - suffix;
         if prefix < old_end || prefix < new_end {
             self.lines.splice(
                 prefix..old_end,
-                lines[prefix..new_end]
-                    .iter()
-                    .map(|line| (line.clone(), LineScan::default())),
+                lines
+                    .span(prefix..new_end)
+                    .map(|line| (line.to_owned(), LineScan::default())),
             );
         }
         let mut in_block = prefix > 0 && self.lines[prefix - 1].1.block_out;
@@ -279,10 +284,10 @@ impl FoldScanner {
 
     /// Every foldable `(first, last)` line range of `lines`: indentation blocks plus brace pairs,
     /// merged so each starting line has at most one range (the widest). Sorted by first line.
-    pub fn ranges(
+    pub fn ranges<L: LineSource + ?Sized>(
         &mut self,
         language_id: &str,
-        lines: &[String],
+        lines: &L,
         tab_width: usize,
     ) -> Vec<(usize, usize)> {
         self.update(language_id, lines);
@@ -331,7 +336,11 @@ impl FoldScanner {
 }
 
 /// [`FoldScanner::ranges`] for a buffer scanned once.
-pub fn fold_ranges(language_id: &str, lines: &[String], tab_width: usize) -> Vec<(usize, usize)> {
+pub fn fold_ranges<L: LineSource + ?Sized>(
+    language_id: &str,
+    lines: &L,
+    tab_width: usize,
+) -> Vec<(usize, usize)> {
     FoldScanner::default().ranges(language_id, lines, tab_width)
 }
 

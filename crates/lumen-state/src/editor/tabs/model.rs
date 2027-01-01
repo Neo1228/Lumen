@@ -1,5 +1,6 @@
 //! Editor tab records and the live tab strip.
 
+use super::budget::Dropped;
 use super::*;
 
 /// One tab as the view paints it.
@@ -60,6 +61,8 @@ pub(crate) struct StashedBuffer {
     pub(crate) autosave_seen: crate::editor::bg_autosave::AutosaveSeen,
     /// Cached line/wrap index of the stashed buffer (reused on restore).
     pub(crate) metrics: EditorMetrics,
+    /// Set when the text was given up to stay within the tab text limit.
+    pub(crate) dropped: Option<Dropped>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]

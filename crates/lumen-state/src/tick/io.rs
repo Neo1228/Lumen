@@ -105,6 +105,7 @@ impl State {
                 continue;
             }
             self.show_opened_file(result);
+            self.trim_tab_text();
         }
         self.files.tree.open_rx = Some(rx);
         if self.files.tree.pending_open == 0 && self.restoring_buffers() {

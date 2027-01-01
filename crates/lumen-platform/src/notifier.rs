@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
 /// Bump when the applet or its script changes, so an older build is replaced.
-const VERSION: &str = "1";
+const VERSION: &str = "2";
 const APPLET: &str = "Lumen Notifier.app";
 
 const APPLET_SOURCE: &str = r#"on run

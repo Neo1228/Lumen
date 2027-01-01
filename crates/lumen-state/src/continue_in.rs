@@ -206,7 +206,7 @@ impl State {
             }
             None => viewer
                 .selected_line
-                .and_then(|line| Some((line, line, viewer.lines.get(line)?.clone()))),
+                .and_then(|line| Some((line, line, viewer.lines.get(line)?.to_owned()))),
         };
         let Some((first, last, text)) = picked.filter(|(_, _, text)| !text.trim().is_empty())
         else {

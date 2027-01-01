@@ -16,7 +16,7 @@ use lumen_git::diff::{DiffSource, DiffView};
 /// A file pane that is not the live buffer, as the view paints it.
 #[derive(Clone, Copy, Debug)]
 pub struct PeekView<'a> {
-    pub lines: &'a [String],
+    pub lines: &'a lumen_core::textlines::TextLines,
     pub scroll: f32,
     /// The buffer has unsaved edits.
     pub dirty: bool,
@@ -261,16 +261,19 @@ impl State {
     /// A buffer stashed while editing keeps only the editor's text; a pane that draws it needs
     /// the lines.
     pub(crate) fn sync_peek_lines(&mut self) {
-        let shown: Vec<String> = self
-            .dock()
+        for path in self.paths_in_panes() {
+            self.fill_stashed_lines(&path);
+        }
+    }
+
+    /// The buffers the split layout has on screen.
+    pub(crate) fn paths_in_panes(&self) -> Vec<String> {
+        self.dock()
             .leaf_groups()
             .into_iter()
             .filter_map(|group| self.layout.bench.group(group))
             .filter_map(|model| model.active.editor_path().map(str::to_owned))
-            .collect();
-        for path in shown {
-            self.fill_stashed_lines(&path);
-        }
+            .collect()
     }
 
     /// The diff pane a split layout holds, for persisting.

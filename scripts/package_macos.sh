@@ -61,25 +61,19 @@ fi
 
 BUNDLE_DIR="${BUNDLE_DIR:-$TARGET_DIR/release/bundle/osx}"
 APP="$BUNDLE_DIR/Lumen.app"
-ICON_SRC="$ROOT/assets/lumen-app-icon-1024.png"
+ICON_SRC="$ROOT/assets/app-icon/lumen.icns"
 if [ ! -f "$ICON_SRC" ]; then
   echo "package_macos: missing app icon: $ICON_SRC" >&2
   exit 1
 fi
 
-rm -rf "$APP" "$BUNDLE_DIR/Lumen.iconset"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$BUNDLE_DIR/Lumen.iconset"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 install -m 755 "$BINARY" "$APP/Contents/MacOS/lumen"
 mkdir -p "$APP/Contents/Resources/bin"
 ln -sfn ../../MacOS/lumen "$APP/Contents/Resources/bin/lumen"
 
-ICONSET="$BUNDLE_DIR/Lumen.iconset"
-for spec in "16 16x16" "32 16x16@2x" "32 32x32" "64 32x32@2x" "128 128x128" \
-            "256 128x128@2x" "256 256x256" "512 256x256@2x" "512 512x512" "1024 512x512@2x"; do
-  sips -z "${spec% *}" "${spec% *}" "$ICON_SRC" --out "$ICONSET/icon_${spec#* }.png" >/dev/null
-done
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Lumen.icns"
-rm -rf "$ICONSET"
+install -m 644 "$ICON_SRC" "$APP/Contents/Resources/Lumen.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

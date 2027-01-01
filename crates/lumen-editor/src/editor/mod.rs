@@ -9,6 +9,7 @@ use std::io::{ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
+use lumen_core::textlines::MAX_LINES;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::transaction::{Caret, History, Transaction};
@@ -57,6 +58,16 @@ fn buffer_text(path: &str, text: String) -> (String, Option<String>) {
         return (cells, Some(text));
     }
     (text, None)
+}
+
+/// Why [`load`] refuses a file with more than [`MAX_LINES`] lines.
+pub const TOO_MANY_LINES: &str = "file exceeds max lines";
+
+fn too_many_lines(text: &str) -> bool {
+    // `MAX_LINES` lines take at least one byte each, so a small text needs no count.
+    text.len() > MAX_LINES
+        && text.bytes().filter(|byte| *byte == b'\n').count() + usize::from(!text.ends_with('\n'))
+            > MAX_LINES
 }
 
 /// FNV-1a 64-bit offset basis.
@@ -585,7 +596,12 @@ fn read_document(path: &Path, max_bytes: Option<usize>) -> Result<(Decoded, Stri
         return Err("file exceeds max_bytes".to_owned());
     }
     let hash = hash_bytes(&bytes);
-    Ok((decode(&bytes)?, hash))
+    let decoded = decode(&bytes)?;
+    // What the editor keeps per line would dwarf the text.
+    if max_bytes.is_some() && too_many_lines(&decoded.text) {
+        return Err(TOO_MANY_LINES.to_owned());
+    }
+    Ok((decoded, hash))
 }
 
 #[cfg(test)]

@@ -208,7 +208,7 @@ fn escape_with_unsaved_edits_asks_instead_of_dropping_them() {
             .viewer
             .as_ref()
             .map(|v| v.lines.as_ref().clone()),
-        Some(vec!["one".to_owned()])
+        Some(vec!["one".to_owned()].into())
     );
 }
 

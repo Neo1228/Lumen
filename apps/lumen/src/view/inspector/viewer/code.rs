@@ -101,13 +101,13 @@ pub(super) fn viewer_line_row(flags: LineFlags, line: &str, row_h: f32) -> El {
 /// The indent guide lines of one source line.
 pub(super) fn with_indent_guides(
     mut line_row: El,
-    lines: &[String],
+    lines: &lumen_core::textlines::TextLines,
     line_index: usize,
     unit: usize,
     font_size: f32,
     row_h: f32,
 ) -> El {
-    let line = lines.get(line_index).map_or("", String::as_str);
+    let line = lines.get(line_index).unwrap_or("");
     for col in crate::state::indent_guides(lines, line_index, unit) {
         // A blank line has no text to measure: space widths stand in.
         let mut upto: String = line.chars().take(col).collect();
@@ -227,7 +227,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                 row_h,
             ));
         }
-        let line_at = |index: usize| viewer.lines.get(index).map_or("", String::as_str);
+        let line_at = |index: usize| viewer.lines.get(index).unwrap_or("");
         let visible = visible_lines(
             state,
             &viewer.lines,
@@ -452,7 +452,7 @@ fn line_chunks(
 /// What every row of one frame of the source view shares.
 struct CodeRows<'a> {
     path: &'a str,
-    lines: &'a [String],
+    lines: &'a lumen_core::textlines::TextLines,
     hits: &'a [usize],
     search_index: usize,
     selected_line: Option<usize>,

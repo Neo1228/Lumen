@@ -185,11 +185,7 @@ pub struct ViewerState {
     pub is_binary: bool,
     pub size: u64,
     /// Shared line buffer: clones (the split pane and stashed tabs) point at the same lines.
-    #[expect(
-        clippy::rc_buffer,
-        reason = "edited in place through `Arc::make_mut`; splices change the length"
-    )]
-    pub lines: std::sync::Arc<Vec<String>>,
+    pub lines: std::sync::Arc<lumen_core::textlines::TextLines>,
     /// Raw PNG bytes when the open file is a PNG image shown as a picture.
     pub image_png: Option<Vec<u8>>,
     /// Text encoding and line ending the file was decoded from (`None` for binary/hex).

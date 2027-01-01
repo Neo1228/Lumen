@@ -42,6 +42,7 @@ pub mod shutdown;
 pub mod tabs;
 pub mod text;
 pub mod textfield;
+pub mod textlines;
 pub mod textutil;
 pub mod timeutil;
 pub mod workbench;

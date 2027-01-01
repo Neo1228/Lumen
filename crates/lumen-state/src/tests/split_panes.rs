@@ -69,7 +69,7 @@ fn two_file_panes_keep_one_live_buffer_that_follows_focus() {
         Some("b.rs")
     );
     let peek = state.editor_peek("a.rs").expect("the other pane has text");
-    assert_eq!(peek.lines.first().map(String::as_str), Some("// a.rs"));
+    assert_eq!(peek.lines.first(), Some("// a.rs"));
 
     state.focus_pane(PRIMARY_GROUP);
     assert_eq!(

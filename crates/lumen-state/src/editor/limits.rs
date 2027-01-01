@@ -1,6 +1,7 @@
 //! What is turned off for the open file because of its size or shape, and the line saying so.
 
 use lumen_core::textfield::code::is_long_line;
+use lumen_core::textlines::MAX_LINES;
 use lumen_editor::limits::{EDIT_MAX_BYTES, LARGE_FILE_BYTES};
 
 use super::recovery::MAX_COPY_BYTES;
@@ -31,7 +32,7 @@ impl State {
         {
             return *long;
         }
-        let long = viewer.lines.iter().any(|line| is_long_line(line));
+        let long = viewer.lines.iter().any(is_long_line);
         *cache = Some((viewer.path.clone(), viewer.rev, long));
         long
     }
@@ -62,7 +63,13 @@ impl State {
         }
         let lang = self.lang();
         let mib = |bytes: usize| lumen_i18n::Arg::Usize(bytes / (1024 * 1024));
-        let size = if viewer.size > EDIT_MAX_BYTES as u64 {
+        let size = if viewer.lines.is_cut() {
+            Some(lumen_i18n::text_args(
+                lang,
+                "editor_files.limits.lines",
+                &[("limit", lumen_i18n::Arg::Usize(MAX_LINES))],
+            ))
+        } else if viewer.size > EDIT_MAX_BYTES as u64 {
             Some(lumen_i18n::text_args(
                 lang,
                 "editor_files.limits.read_only",
