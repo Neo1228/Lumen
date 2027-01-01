@@ -34,14 +34,14 @@ pub(super) fn render_in(state: State, scene: &str) -> Runtime<State> {
         .unwrap_or_else(|err| panic!("scene {scene}: {err}"))
 }
 
+/// A state for one drawing of a scene: its store stays in memory.
 pub(super) fn fresh_state(root: &std::path::Path, language: Language) -> State {
-    skip_disk_flush();
     let data = root.join("data");
     let _ = std::fs::remove_dir_all(&data);
     let ws = root.join("ws");
     std::fs::create_dir_all(&ws).expect("create workspace");
     lumen_i18n::set_current(language);
-    State::desktop_in(data, Some(ws), true)
+    State::unsaved(|| State::desktop_in(data, Some(ws), true))
 }
 
 pub(super) fn tree(scene: &str, language: Language) -> String {
@@ -52,13 +52,7 @@ pub(super) fn tree(scene: &str, language: Language) -> String {
 }
 
 pub(super) fn render(root: &std::path::Path, scene: &str, size: (f32, f32)) -> Runtime<State> {
-    skip_disk_flush();
-    let data = root.join("data");
-    let _ = std::fs::remove_dir_all(&data);
-    let ws = root.join("ws");
-    std::fs::create_dir_all(&ws).expect("create workspace");
-    lumen_i18n::set_current(Language::En);
-    let state = State::desktop_in(data, Some(ws), true);
+    let state = fresh_state(root, Language::En);
     lumen_framework::render_scene(&crate::app_spec(), state, Some(scene), size, 1.0)
         .unwrap_or_else(|err| panic!("scene {scene}: {err}"))
 }

@@ -348,7 +348,7 @@ use std::collections::{HashMap, HashSet};
 /// Fresh state for one named scene, with the same workspace setup as the fit audit.
 fn sweep_runtime(name: &str) -> (TempDir, Runtime<State>) {
     let dir = temp_dir("a11y-contract");
-    let mut state = State::new_with_data_dir(dir.join("data"));
+    let mut state = State::unsaved(|| State::new_with_data_dir(dir.join("data")));
     if name == "skills" || name == "artifacts" {
         state.set_workspace(&dir);
     }

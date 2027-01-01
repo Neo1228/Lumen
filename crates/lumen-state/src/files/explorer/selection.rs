@@ -67,6 +67,10 @@ impl State {
     /// Read git status for the tree. One read at a time per folder: requests that arrive while
     /// it runs collapse into one follow-up, so a busy agent cannot pile up `git` processes.
     pub(crate) fn start_file_git_job(&mut self) {
+        // A test binary starts in the folder of its crate: git is not asked about the checkout.
+        if !lumen_common::host::allows(&self.ws.cwd) {
+            return;
+        }
         if let Some((cwd, _)) = self.files.tree.explorer.git_job.as_ref()
             && *cwd == self.ws.cwd
         {
@@ -667,10 +671,20 @@ impl State {
 mod git_job_tests {
     use crate::State;
 
+    /// A state in a folder of the test's own: git is not asked about the checkout in which the
+    /// test binary starts.
+    fn state_in(dir: &lumen_common::testutil::TestDir) -> State {
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        let folder = lumen_common::paths::canonicalize(dir).expect("the folder of the test");
+        state.set_workspace(&folder);
+        assert_eq!(state.ws.cwd, folder);
+        state
+    }
+
     #[test]
     fn git_status_reads_do_not_overlap_and_a_late_request_gets_one_follow_up() {
         let dir = lumen_common::testutil::TestDir::new("git-single-flight");
-        let mut state = State::new_with_data_dir(dir.join("data"));
+        let mut state = state_in(&dir);
         // Opening the folder may have started a read already.
         state.files.tree.explorer.git_job = None;
         state.start_file_git_job();
@@ -688,7 +702,7 @@ mod git_job_tests {
     #[test]
     fn an_observed_change_waits_out_the_rest_and_a_command_does_not() {
         let dir = lumen_common::testutil::TestDir::new("git-rest");
-        let mut state = State::new_with_data_dir(dir.join("data"));
+        let mut state = state_in(&dir);
         state.files.tree.explorer.git_job = None;
         state.start_file_git_job();
         lumen_common::testutil::wait_for("the first read", || {

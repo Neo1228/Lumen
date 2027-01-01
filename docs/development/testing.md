@@ -73,6 +73,8 @@ A test build takes nothing from the machine it runs on (`crates/common/src/host.
 - The home folder is a per-process folder under the temp directory unless `HOME` already lies in one. Child processes get the same folder.
 - Installed tools that hold accounts or reach the network, devices or desktop (agent CLIs, `gh`, `ssh`, `adb`, `security`, `osascript`, …) count only when they lie in the temp directory, where tests put fakes. The login shell is never asked for its environment.
 - New code that starts such a tool passes the name through `host::program`; new code that reads the home folder uses `proc::home_dir`.
+- A `State` does not ask git about a folder outside the temp directory, such as the crate folder a test binary starts in, and git is not started for a folder with no `.git` in or above it. A `State` never waits for the drive either (`fs_atomic::skip_flush_for_tests`): no test can tell what a power cut would leave.
+- A `State` that is only drawn is made with `State::unsaved(|| …)`: its session store, phone snapshot and draft stay in memory. The scene sweeps use it; whatever reads a state's files back needs a state that saves. `setup_cost.rs` in the state and the view tests holds the commands made and files written by one state and one drawn scene to fixed numbers.
 
 `scripts/ci/host_guard.sh [nextest arguments]` runs the suite with an empty `HOME` and logging stand-ins first on `PATH`, and fails on any call or write. `scripts/check.sh`, the Linux CI slices and the macOS slices in `extended.yml` run through it.
 

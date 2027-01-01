@@ -53,6 +53,10 @@ impl State {
             .save_stats
             .requests
             .set(self.store.save_stats.requests.get() + 1);
+        // Nothing is written, so nothing may stay pending for a tick to wait on.
+        if self.store.unsaved() {
+            return;
+        }
         if self.store.save_debounce.is_zero() {
             self.save_now();
         } else if self.store.save_requested.is_none() {
@@ -114,6 +118,9 @@ impl State {
     /// Persist state now. Safe against other Lumen processes sharing the data dir: the write
     /// happens under an advisory lock after merging sessions another process stored.
     pub(crate) fn save_now(&mut self) {
+        if self.store.unsaved() {
+            return;
+        }
         if self.store.save_debounce.is_zero() {
             self.save_now_blocking();
         } else {
@@ -300,6 +307,9 @@ impl State {
 
     pub(crate) fn save_now_blocking(&mut self) {
         self.store.save_requested = None;
+        if self.store.unsaved() {
+            return;
+        }
         let Some(parent) = self.store.path.parent().map(Path::to_path_buf) else {
             return;
         };

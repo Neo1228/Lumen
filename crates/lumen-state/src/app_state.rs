@@ -261,6 +261,10 @@ impl State {
 
     /// Every field at its default, nothing read from disk but the provider registry.
     fn blank(data_dir: PathBuf) -> Self {
+        // A state saves several times in every test, and no test can tell what a power cut
+        // would leave: the flush to the drive is skipped. Temporary file, rename and errors stay.
+        #[cfg(any(test, feature = "test-support"))]
+        lumen_common::fs_atomic::skip_flush_for_tests();
         // Read before the registry: an answer that arrives while it is built is looked at again.
         let login_env_seen = lumen_core::proc::login_env::generation();
         let providers = Arc::new(ProviderRegistry::discover_in(&data_dir));

@@ -289,10 +289,28 @@ pub fn overlay_vars() -> Vec<(String, OsString)> {
     changes().as_ref().clone()
 }
 
+#[cfg(any(test, feature = "test-support"))]
+static COMMANDS: AtomicU64 = AtomicU64::new(0);
+
+/// Test builds only: how many commands this process has made through [`command`] and
+/// [`system_command`] so far, which is every child it can start but the login-shell probe. For
+/// tests that hold a piece of work to a number of programs started.
+#[cfg(any(test, feature = "test-support"))]
+#[must_use]
+pub fn commands_made_for_tests() -> u64 {
+    COMMANDS.load(Ordering::Relaxed)
+}
+
+fn count_command() {
+    #[cfg(any(test, feature = "test-support"))]
+    COMMANDS.fetch_add(1, Ordering::Relaxed);
+}
+
 /// `Command::new(program)` with the overlay's variables, so the child sees what a terminal
 /// would give it and `program` is looked up on the terminal's `PATH`.
 #[must_use]
 pub fn command(program: impl AsRef<OsStr>) -> Command {
+    count_command();
     #[expect(
         clippy::disallowed_methods,
         reason = "the one constructor every child goes through"
@@ -307,6 +325,7 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
 /// never held up by a slow login shell.
 #[must_use]
 pub fn system_command(program: impl AsRef<OsStr>) -> Command {
+    count_command();
     #[expect(
         clippy::disallowed_methods,
         reason = "system tools take the process environment"

@@ -545,7 +545,7 @@ fn audit_center_line(tree: &Tree, flow: &[usize], push: &mut impl FnMut(&'static
 
 fn sweep_scene(name: &str, out: &mut Vec<(Finding, String)>) {
     let dir = temp_dir("layout-geometry");
-    let mut state = State::new_with_data_dir(dir.join("data"));
+    let mut state = State::unsaved(|| State::new_with_data_dir(dir.join("data")));
     if name == "skills" || name == "artifacts" {
         state.set_workspace(&dir);
     }
