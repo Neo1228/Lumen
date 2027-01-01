@@ -137,7 +137,7 @@ pub(crate) fn send_acp(
     if let Err(why) = super::pinned::verify(&agent.label, &agent.command, request) {
         return fail(emit, ProviderError::Other(why));
     }
-    let mut cmd = lumen_common::proc::command(lumen_common::host::program(&agent.command));
+    let mut cmd = lumen_common::proc::agent_command(lumen_common::host::program(&agent.command));
     cmd.args(launch_args(agent, request))
         .current_dir(&request.cwd);
     for (key, value) in agent.quirks.env {

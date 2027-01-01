@@ -3,7 +3,8 @@
 #![allow(clippy::expect_used, reason = "test assertions and fixtures")]
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lumen_common::testutil::TestDir;
@@ -32,6 +33,21 @@ impl ProviderHost for Priced {
             session: None,
             blocked: None,
         }
+    }
+
+    fn append_ledger(&self, _path: &Path, _lines: &str) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// [`Priced`], but its turn ends only once the test lets go of the sender.
+struct Held(Mutex<Receiver<()>>);
+
+impl ProviderHost for Held {
+    fn run(&self, task: &ProviderTask) -> AgentOutput {
+        // Disconnected is the release, so a failed assertion holds no thread.
+        let _ = self.0.lock().expect("released").recv();
+        Priced.run(task)
     }
 
     fn append_ledger(&self, _path: &Path, _lines: &str) -> std::io::Result<()> {
@@ -118,10 +134,14 @@ fn one_slot_is_shared_by_two_runs_in_the_order_they_asked() {
         max_agents: 1,
         ..config()
     };
-    let mut first = engine(&data, config.clone());
-    let mut second = engine(&data, config);
+    let (release, released) = std::sync::mpsc::channel();
+    let mut first = engine(&data, config.clone())
+        .with_provider_host(Arc::new(Held(Mutex::new(released))), Duration::from_secs(5));
+    let mut second = engine(&data, config.clone());
+    let mut third = engine(&data, config);
     let one = start(&mut first, &dir.join("one"), vec![spec("a")]);
     let two = start(&mut second, &dir.join("two"), vec![spec("b")]);
+    let three = start(&mut third, &dir.join("three"), vec![spec("c")]);
     assert_eq!(first.tick(&one).expect("tick").dispatched, ["a"]);
     let waiting = second.tick(&two).expect("tick");
     assert!(waiting.dispatched.is_empty());
@@ -132,8 +152,14 @@ fn one_slot_is_shared_by_two_runs_in_the_order_they_asked() {
             .is_some_and(|why| why.contains("agent slot")),
         "{task:?}"
     );
+    assert!(third.tick(&three).expect("tick").dispatched.is_empty());
+    drop(release);
     first.drive(&one, 60, 20, false).expect("drive");
+    // The slot is free: it is the second run's, which asked before the third.
+    assert!(third.tick(&three).expect("tick").dispatched.is_empty());
     let done = second.drive(&two, 60, 20, false).expect("drive");
+    assert_eq!(done.tasks[0].state, TaskState::Passed);
+    let done = third.drive(&three, 60, 20, false).expect("drive");
     assert_eq!(done.tasks[0].state, TaskState::Passed);
 }
 

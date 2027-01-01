@@ -67,17 +67,6 @@ enum Judgement {
     Unstarted(String),
 }
 
-impl Judgement {
-    /// Whether every command of the gate ran and passed.
-    fn passed(&self) -> bool {
-        match self {
-            Self::Tests { passed, .. } => *passed,
-            Self::Spec { results, .. } => results.iter().all(|result| result.passed),
-            Self::Unstarted(_) => false,
-        }
-    }
-}
-
 /// The key a gate is listed under among the live processes.
 fn live_key(run_id: &str, task_id: &str) -> String {
     format!("gate:{run_id}:{task_id}")
@@ -313,9 +302,10 @@ impl Orchestrator {
         self.live.remove(&live_key(&done.run_id, &done.task_id));
         let (run_id, task_id) = (done.run_id.as_str(), done.task_id.as_str());
         // Cut off by a quit: not judged. The recorded command makes a resume run it again. So
-        // does a gate that did not pass while Lumen is being stopped, whoever stopped it.
-        let stopping = quit::closed(self.store.data_dir());
-        if done.ticket.ended() || (stopping && !done.judged.passed()) {
+        // does every gate while Lumen is being stopped, whoever stopped it: a command that
+        // traps the signal may exit 0, and a run on the old code that was killed looks like
+        // new tests that fail there.
+        if done.ticket.ended() || quit::closed(self.store.data_dir()) {
             return Ok(None);
         }
         let outcome = self.store.with_lock(|store| {
