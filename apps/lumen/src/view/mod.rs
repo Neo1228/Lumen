@@ -109,8 +109,16 @@ fn apply_text_globals(state: &State) {
     crate::state::set_document_fonts(lumen_render::document_fonts);
 }
 
+/// The app's tick: the state's, and whether a worker's colours arrived, which the state does
+/// not know of.
+pub(crate) fn tick(state: &mut State) -> bool {
+    let coloured = chat::code::arrived();
+    state.tick() || coloured
+}
+
 pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     state.frame_begins();
+    chat::code::begin_frame();
     inspector::viewer::forget_document_images();
     crate::theme_tokens::set_dark(state.theme_is_dark());
     crate::theme_tokens::set_high_contrast(state.system_high_contrast());

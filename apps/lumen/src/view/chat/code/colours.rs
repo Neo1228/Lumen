@@ -1,7 +1,9 @@
 //! Tree-sitter colours for what is on screen: code blocks (still streaming or not), the
-//! read-only viewer and diffs. Small texts are parsed where they are asked for; large ones on a
-//! worker, and until it answers the last colours stay (a line without any is coloured by the
-//! line tokenizer).
+//! read-only viewer and diffs. Only what is drawn asks. Small texts are parsed where they are
+//! asked for, within a budget per frame; the rest on a worker, and until it answers the last
+//! colours stay (a line without any is coloured by the line tokenizer).
+
+mod store;
 
 use super::languages::{identifier_color, is_control_keyword, syntax_lang};
 use crate::state::{DiffView, LineKind};
@@ -10,80 +12,19 @@ use crate::view::theme::{
 };
 use lumen_core::textlines::TextLines;
 use lumen_editor::structural::Grammar;
-use lumen_editor::syntax_colour::{Highlighter, LineColours, MAX_BYTES, Run, Token, grammar_for};
+use lumen_editor::syntax_colour::{
+    Highlighter, Limit, LineColours, MAX_BYTES, Outcome, Run, Token, estimated_work, grammar_for,
+};
 use lumen_framework::Color;
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::thread::LocalKey;
+use store::{Key, Lines};
 
-/// Most bytes (or work units) dealt with on the interface thread at once.
-const SYNC_BYTES: usize = 32 * 1024;
-/// Streamed blocks, viewer files and diffs whose colours are kept.
-const KEPT: usize = 24;
-
-/// Colours by line; `None` for a line the tokenizer still colours.
-pub(in crate::view) type Table = Rc<Vec<Option<LineColours>>>;
-
-/// A value that a worker may still be computing.
-enum Later<T> {
-    Here(T),
-    Away(Receiver<T>),
-}
-
-fn away<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Later<T> {
-    let (sender, receiver) = mpsc::channel();
-    lumen_core::jobs::spawn_counted(move || {
-        // The receiver goes away with its slot; the result is then not wanted.
-        let _ = sender.send(work());
-        lumen_framework::wake();
-    });
-    Later::Away(receiver)
-}
-
-/// Take what the worker sent. `false` while there is nothing yet.
-fn arrived<T>(later: &mut Later<T>) -> bool {
-    let Later::Away(receiver) = later else {
-        return true;
-    };
-    match receiver.try_recv() {
-        Ok(value) => {
-            *later = Later::Here(value);
-            true
-        }
-        Err(TryRecvError::Empty | TryRecvError::Disconnected) => false,
-    }
-}
-
-/// One text that may grow: a fenced block of a reply.
-struct Stream {
-    grammar: Grammar,
-    text: String,
-    highlighter: Later<Option<Box<Highlighter>>>,
-    table: Table,
-}
-
-thread_local! {
-    static STREAMS: RefCell<Vec<Stream>> = const { RefCell::new(Vec::new()) };
-    static FILES: Cache<Arc<TextLines>> = const { RefCell::new(Vec::new()) };
-    static DIFFS: Cache<String> = const { RefCell::new(Vec::new()) };
-}
-
-/// A [`Table`] before it is shared: what a worker can send.
-type Lines = Vec<Option<LineColours>>;
-
-/// Whole texts coloured once, newest last.
-type Cache<K> = RefCell<Vec<(K, Colouring)>>;
-
-/// A whole text's colours, or the worker computing them.
-enum Colouring {
-    Done(Table),
-    Running(Later<Lines>),
-}
+pub(in crate::view) use store::{Table, arrived, begin_frame};
+#[cfg(test)]
+pub(in crate::view) use store::{doom_next_worker, seen};
 
 /// Colours of a fenced block tagged `lang` holding `source`; `live` while it still streams.
-/// `None` for a language or size that stays on the tokenizer.
+/// `None` for a language or size that stays on the tokenizer, and until there are colours.
 pub(in crate::view) fn block(lang: &str, source: &str, live: bool) -> Option<Table> {
     let grammar = grammar_for(lang)?;
     // The rows show hidden characters spelled out, so that is the text to read.
@@ -91,105 +32,39 @@ pub(in crate::view) fn block(lang: &str, source: &str, live: bool) -> Option<Tab
     if text.is_empty() || text.len() > MAX_BYTES {
         return None;
     }
-    STREAMS.with_borrow_mut(|streams| {
-        let known = streams
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| s.grammar == grammar && text.starts_with(&s.text))
-            .max_by_key(|(_, s)| s.text.len())
-            .map(|(at, _)| at);
-        let mut stream = match known {
-            Some(at) => streams.remove(at),
-            None => Stream {
-                grammar,
-                text: String::new(),
-                highlighter: Later::Here(Highlighter::new(grammar).map(Box::new)),
-                table: Table::default(),
-            },
-        };
-        text.clone_into(&mut stream.text);
-        advance(&mut stream, live);
-        let table = Rc::clone(&stream.table);
-        if streams.len() >= KEPT {
-            streams.remove(0);
-        }
-        streams.push(stream);
-        Some(table)
-    })
-}
-
-fn advance(stream: &mut Stream, live: bool) {
-    let was_away = matches!(stream.highlighter, Later::Away(_));
-    if !arrived(&mut stream.highlighter) {
-        return;
-    }
-    let Later::Here(Some(highlighter)) = &mut stream.highlighter else {
-        return;
-    };
-    if was_away {
-        stream.table = Rc::new(highlighter.table());
-    }
-    if !highlighter.needs_parse(&stream.text, live) {
-        return;
-    }
-    if highlighter.pending_cost(&stream.text) <= SYNC_BYTES {
-        highlighter.update(&stream.text, live);
-        stream.table = Rc::new(highlighter.table());
-    } else if let Later::Here(Some(mut highlighter)) =
-        std::mem::replace(&mut stream.highlighter, Later::Here(None))
-    {
-        let text = stream.text.clone();
-        stream.highlighter = away(move || {
-            highlighter.update(&text, live);
-            Some(highlighter)
-        });
-    }
+    store::stream(grammar, text, live)
 }
 
 /// Colours of the file open in the read-only viewer.
 pub(in crate::view) fn file(lang: &str, lines: &Arc<TextLines>) -> Option<Table> {
     let grammar = grammar_for(lang)?;
-    let size = lines.text().len();
-    if size > MAX_BYTES {
+    if lines.text().len() > MAX_BYTES {
         return None;
     }
-    kept(
-        &FILES,
-        |key| Arc::ptr_eq(key, lines),
-        || Arc::clone(lines),
-        size,
+    store::whole(
+        |key| matches!(key, Key::File(known) if Arc::ptr_eq(known, lines)),
+        || Key::File(Arc::clone(lines)),
+        || estimated_work(lines.text()),
         || {
             let lines = Arc::clone(lines);
-            move || whole(grammar, lines.text())
+            Box::new(move |limit| whole(grammar, lines.text(), limit))
         },
     )
 }
 
 /// Colours of the lines of `diff`, each side of each hunk read as a text of its own.
 pub(in crate::view) fn diff(diff: &DiffView) -> Option<Table> {
-    let size = diff.raw.len();
-    if size > MAX_BYTES {
+    if diff.raw.len() > MAX_BYTES {
         return None;
     }
-    kept(
-        &DIFFS,
-        |raw| *raw == diff.raw,
-        || diff.raw.clone(),
-        size,
+    store::whole(
+        |key| matches!(key, Key::Diff(path, raw) if *path == diff.path && *raw == diff.raw),
+        || Key::Diff(diff.path.clone(), diff.raw.clone()),
+        || estimated_work(&diff.raw),
         || {
             let sides = sides(diff);
             let count = diff.lines.len();
-            move || {
-                let mut out: Lines = vec![None; count];
-                for (grammar, text, targets) in sides {
-                    for (colours, target) in whole(grammar, &text).into_iter().zip(targets) {
-                        if let Some(slot) = target.and_then(|at| out.get_mut(at)) {
-                            *slot = colours;
-                        }
-                    }
-                }
-                out
-            }
+            Box::new(move |limit| diff_lines(&sides, count, limit))
         },
     )
 }
@@ -230,52 +105,39 @@ fn sides(diff: &DiffView) -> Vec<Side> {
     out
 }
 
-fn whole(grammar: Grammar, text: &str) -> Lines {
-    let Some(mut highlighter) = Highlighter::new(grammar) else {
-        return Vec::new();
-    };
-    highlighter.update(text, false);
-    highlighter.table()
+/// The colours of every side, laid on the diff's own lines. `None` when `limit` passed; it
+/// holds for all sides together.
+fn diff_lines(sides: &[Side], count: usize, limit: Limit) -> (Option<Lines>, u64) {
+    let started = std::time::Instant::now();
+    let mut out: Lines = vec![None; count];
+    let mut spent = 0;
+    for (grammar, text, targets) in sides {
+        let left = Limit {
+            work: limit.work.saturating_sub(spent),
+            time: limit.time.saturating_sub(started.elapsed()),
+        };
+        let (lines, work) = whole(*grammar, text, left);
+        spent += work;
+        let Some(lines) = lines else {
+            return (None, spent);
+        };
+        for (colours, target) in lines.into_iter().zip(targets) {
+            if let Some(slot) = target.and_then(|at| out.get_mut(at)) {
+                *slot = colours;
+            }
+        }
+    }
+    (Some(out), spent)
 }
 
-/// The table for the entry `is` picks, computing it (on a worker when `size` is large) the
-/// first time. `None` while the worker runs.
-fn kept<K, W: FnOnce() -> Lines + Send + 'static>(
-    cache: &'static LocalKey<Cache<K>>,
-    is: impl Fn(&K) -> bool,
-    key: impl FnOnce() -> K,
-    size: usize,
-    work: impl FnOnce() -> W,
-) -> Option<Table> {
-    cache.with_borrow_mut(|entries| {
-        let at = match entries.iter().position(|(k, _)| is(k)) {
-            Some(at) => at,
-            None => {
-                if entries.len() >= KEPT {
-                    entries.remove(0);
-                }
-                let work = work();
-                let colouring = if size <= SYNC_BYTES {
-                    Colouring::Done(Rc::new(work()))
-                } else {
-                    Colouring::Running(away(work))
-                };
-                entries.push((key(), colouring));
-                entries.len() - 1
-            }
-        };
-        let (_, colouring) = entries.get_mut(at)?;
-        if let Colouring::Running(later) = colouring
-            && arrived(later)
-            && let Later::Here(lines) = later
-        {
-            *colouring = Colouring::Done(Rc::new(std::mem::take(lines)));
-        }
-        match colouring {
-            Colouring::Done(table) => Some(Rc::clone(table)),
-            Colouring::Running(_) => None,
-        }
-    })
+/// The colours of one whole text and the work they took.
+fn whole(grammar: Grammar, text: &str, limit: Limit) -> (Option<Lines>, u64) {
+    let Some(mut highlighter) = Highlighter::new(grammar) else {
+        return (None, 0);
+    };
+    let outcome = highlighter.update(text, false, limit);
+    let lines = (outcome != Outcome::Overrun).then(|| highlighter.table());
+    (lines, highlighter.work())
 }
 
 /// The coloured pieces of `row`, which starts `at` bytes into the line `colours` describe.

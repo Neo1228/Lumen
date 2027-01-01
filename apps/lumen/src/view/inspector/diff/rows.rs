@@ -767,7 +767,10 @@ pub(in crate::view) fn embedded_rows(
         notes: Vec::new(),
         key_prefix,
         readonly: true,
-        colours: code::diff(diff),
+        // A file of a pull request page that is scrolled out of view is not coloured.
+        colours: (top < diff.content_h() && top + height > 0.0)
+            .then(|| code::diff(diff))
+            .flatten(),
     };
     let mut canvas = col()
         .size(Size::Fixed(width), Size::Fixed(diff.content_h()))

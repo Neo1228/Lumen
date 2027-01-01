@@ -141,6 +141,7 @@ Chat	apps/lumen/src/view/slash_popup.rs
 Chat	apps/lumen/src/view/todo_panel.rs
 Chat	apps/lumen/src/view/user_input_card.rs
 Chat	apps/lumen/src/view/tests/chat*
+Chat	apps/lumen/src/view/tests/colours.rs
 Chat	apps/lumen/src/view/tests/composer.rs
 Chat	apps/lumen/src/view/tests/queue_cards.rs
 Chat	apps/lumen/src/view/tests/transcript/*

@@ -337,7 +337,6 @@ pub(super) fn code_block_items(
         || ctx.focus.get().is_some()
             && code_rows(source, lang, None).widest > scroll_w - pad.left - pad.right;
     let layout = code_rows(source, lang, wrapped.then_some(code_chars));
-    let colours = block(lang, source, ctx.live);
     let count = layout.rows.len();
     let line_count = count as f32;
     let content_w = if wrapped {
@@ -364,12 +363,17 @@ pub(super) fn code_block_items(
         items.push(margin - prev_margin, |_| blank(margin - prev_margin));
     }
     let code_item = items.len();
+    let live = ctx.live;
     items.push(code_h, |seen| {
         let actions =
             code_block_actions(state, Rc::clone(&shared.text), &keys, wrapped, has_header);
         // Where the first row sits inside the block.
         let first_y = CODE_BORDER_PX + header_h + pad.top;
         let shown = seen.rows(first_y, row_h, count);
+        // Only what is drawn is coloured.
+        let colours = (!shown.is_empty())
+            .then(|| block(lang, source, live))
+            .flatten();
         // Selection geometry: a line is addressable only while the block is not scrolled
         // sideways.
         if select::enabled() && (wrapped || !overflows) {

@@ -13,7 +13,9 @@ mod colours;
 mod highlight;
 mod languages;
 
-pub(in crate::view) use colours::{Table, block, diff, file, segments};
+pub(in crate::view) use colours::{Table, arrived, begin_frame, block, diff, file, segments};
+#[cfg(test)]
+pub(in crate::view) use colours::{doom_next_worker, seen};
 
 pub(in crate::view) use highlight::{highlight_code_line, highlight_with_carry};
 pub(in crate::view) use languages::code_fence_language_label;

@@ -6,23 +6,67 @@
 //! and a live text is reparsed only while that total stays within [`WORK_PER_BYTE`] times its
 //! length: a construct that makes every reparse expensive (a long unclosed string) backs off on
 //! its own, so the work stays linear in the text however many chunks it arrives in.
+//!
+//! Every parse also has a [`Limit`], on work and on time: tree-sitter's progress callback and
+//! the walk over the tree both stop at it, and the text stays on the line tokenizer.
 
 mod classify;
 #[cfg(test)]
 mod tests;
 
 use crate::structural::Grammar;
+use std::ops::ControlFlow;
 use std::sync::Arc;
-use tree_sitter::{InputEdit, ParseOptions, Parser, Point, Tree};
+use std::time::{Duration, Instant};
+use tree_sitter::{InputEdit, ParseOptions, ParseState, Parser, Point, Tree};
 
 /// Longest text that is parsed; longer ones stay on the line tokenizer.
 pub const MAX_BYTES: usize = 256 * 1024;
 
-/// Work units (bytes read by the parser, nodes walked) allowed per byte of a live text.
+/// Work units (bytes read by the parser, steps of the walk) allowed per byte of a live text.
 pub const WORK_PER_BYTE: u64 = 16;
 
 /// Bytes handed to the parser at a time, so what it read is counted closely.
 const READ_CHUNK: usize = 256;
+
+/// The most one parse may do before it is given up.
+#[derive(Clone, Copy, Debug)]
+pub struct Limit {
+    /// Work units: bytes read by the parser plus steps of the walk.
+    pub work: u64,
+    pub time: Duration,
+}
+
+/// What [`Highlighter::update`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Nothing to do, or not within the budget of a live text.
+    Skipped,
+    Parsed,
+    /// The [`Limit`] passed: the highlighter holds no colours.
+    Overrun,
+}
+
+/// About how many work units the first parse of `text` takes. Marks make nodes, and brackets
+/// that do not pair send the parser into error recovery, so length alone says too little.
+#[must_use]
+pub fn estimated_work(text: &str) -> u64 {
+    let (mut marks, mut open) = (0u64, [0i64; 3]);
+    for byte in text.bytes() {
+        marks += u64::from(byte.is_ascii_punctuation());
+        match byte {
+            b'(' => open[0] += 1,
+            b')' => open[0] -= 1,
+            b'[' => open[1] += 1,
+            b']' => open[1] -= 1,
+            b'{' => open[2] += 1,
+            b'}' => open[2] -= 1,
+            _ => {}
+        }
+    }
+    let unpaired: u64 = open.iter().map(|n| n.unsigned_abs()).sum();
+    text.len() as u64 + 2 * marks + 32 * unpaired
+}
 
 /// What a run of a line is. Which keyword or which identifier colour it gets is the
 /// painter's choice; text outside every run is plain.
@@ -103,18 +147,22 @@ impl Highlighter {
         &self.parsed
     }
 
-    /// Work done since the highlighter was made: bytes the parser read plus nodes walked.
+    /// Work done since the highlighter was made: bytes the parser read plus steps of the walk.
     #[must_use]
     pub fn work(&self) -> u64 {
         self.spent
     }
 
-    /// Bytes a call to [`Self::update`] with `text` would have to deal with at once: what was
+    /// About how many work units [`Self::update`] with `text` would take at once: what was
     /// appended, or what the last parse cost when that was more.
     #[must_use]
-    pub fn pending_cost(&self, text: &str) -> usize {
-        let appended = text.len().saturating_sub(self.parsed.len());
-        appended.max(usize::try_from(self.last_cost).unwrap_or(usize::MAX))
+    pub fn expected_work(&self, text: &str) -> u64 {
+        match text.get(self.parsed.len()..) {
+            Some(appended) if self.tree.is_some() && text.starts_with(&self.parsed) => {
+                estimated_work(appended).max(self.last_cost)
+            }
+            _ => estimated_work(text),
+        }
     }
 
     /// Whether [`Self::update`] would parse `text`. A `live` text (still growing) is reparsed
@@ -132,17 +180,24 @@ impl Highlighter {
     }
 
     /// Colour `text` if [`Self::needs_parse`]; what is not reparsed keeps its colours.
-    pub fn update(&mut self, text: &str, live: bool) {
+    pub fn update(&mut self, text: &str, live: bool, limit: Limit) -> Outcome {
         if !self.needs_parse(text, live) {
-            return;
+            return Outcome::Skipped;
         }
         if !text.starts_with(&self.parsed) {
-            self.tree = None;
-            self.parsed.clear();
-            self.starts.clear();
-            self.lines.clear();
+            self.forget();
         }
-        self.reparse(text);
+        self.reparse(text, limit)
+    }
+
+    fn forget(&mut self) {
+        self.tree = None;
+        self.parsed.clear();
+        self.starts.clear();
+        self.lines.clear();
+        self.last_cost = 0;
+        // A cancelled parse would otherwise be resumed by the next one.
+        self.parser.reset();
     }
 
     /// The colours of line `index`; `None` for a line that is not parsed yet.
@@ -164,7 +219,8 @@ impl Highlighter {
             .collect()
     }
 
-    fn reparse(&mut self, text: &str) {
+    fn reparse(&mut self, text: &str, limit: Limit) -> Outcome {
+        let until = Instant::now() + limit.time;
         let old_len = self.parsed.len();
         let old_end = point_at(&self.starts, old_len);
         let first_new_line = self.starts.len().saturating_sub(1);
@@ -187,22 +243,29 @@ impl Highlighter {
                 new_end_position: point_at(&self.starts, text.len()),
             });
         }
-        let mut read = 0u64;
+        let read = std::cell::Cell::new(0u64);
         let bytes = text.as_bytes();
         let mut input = |at: usize, _: Point| -> &[u8] {
             let piece = &bytes[at.min(bytes.len())..(at + READ_CHUNK).min(bytes.len())];
-            read += piece.len() as u64;
+            read.set(read.get() + piece.len() as u64);
             piece
         };
-        let tree =
-            self.parser
-                .parse_with_options(&mut input, old_tree.as_ref(), None::<ParseOptions<'_>>);
+        let mut progress = |_: &ParseState| {
+            if read.get() > limit.work || Instant::now() >= until {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        };
+        let options = ParseOptions::new().progress_callback(&mut progress);
+        let tree = self
+            .parser
+            .parse_with_options(&mut input, old_tree.as_ref(), Some(options));
+        let read = read.get();
         let Some(tree) = tree else {
-            // Only a cancelled parse returns nothing, and no cancellation is set.
-            self.starts.clear();
-            self.lines.clear();
-            self.parsed.clear();
-            return;
+            self.spent += read;
+            self.forget();
+            return Outcome::Overrun;
         };
         let mut from = first_new_line;
         if let Some(old) = old_tree.as_ref() {
@@ -215,7 +278,16 @@ impl Highlighter {
         text.clone_into(&mut self.parsed);
         self.lines.truncate(from);
         let from_byte = self.starts.get(from).copied().unwrap_or(text.len());
-        let (paint, walked) = classify::paint(&tree, text, from_byte);
+        let stop = classify::Stop {
+            steps: limit.work.saturating_sub(read),
+            until,
+        };
+        let (paint, walked) = classify::paint(&tree, text, from_byte, &stop);
+        let Some(paint) = paint else {
+            self.spent += read + walked;
+            self.forget();
+            return Outcome::Overrun;
+        };
         for index in from..self.starts.len() {
             let start = self.starts[index];
             let end = self
@@ -226,8 +298,9 @@ impl Highlighter {
                 .push(runs(&paint[start - from_byte..end - from_byte]).into());
         }
         self.tree = Some(tree);
-        self.last_cost = read + walked + paint.len() as u64 / 16;
+        self.last_cost = read + walked;
         self.spent += self.last_cost;
+        Outcome::Parsed
     }
 }
 
