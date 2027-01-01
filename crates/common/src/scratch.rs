@@ -92,6 +92,7 @@ impl Kept {
 
 struct State {
     holders: usize,
+    #[cfg(unix)]
     launcher: Option<CopyFolder>,
     kept: [Option<Kept>; Folder::ALL.len()],
 }
@@ -99,6 +100,7 @@ struct State {
 fn state() -> MutexGuard<'static, State> {
     static STATE: Mutex<State> = Mutex::new(State {
         holders: 0,
+        #[cfg(unix)]
         launcher: None,
         kept: [const { None }; Folder::ALL.len()],
     });
@@ -127,6 +129,7 @@ impl CopyFolder {
     ///
     /// # Errors
     /// No private folder can be made there.
+    #[cfg(unix)]
     pub(crate) fn for_launcher(home: &Path) -> io::Result<Self> {
         let cache = home.join(".cache");
         std::fs::create_dir_all(&cache)?;
@@ -194,7 +197,10 @@ pub(crate) fn keep_launcher(folder: CopyFolder) {
 }
 
 fn remove_kept(state: &mut State) {
-    state.launcher = None;
+    #[cfg(unix)]
+    {
+        state.launcher = None;
+    }
     for kept in state.kept.iter_mut().filter_map(Option::take) {
         remove(&kept.dir, kept.lock);
     }
