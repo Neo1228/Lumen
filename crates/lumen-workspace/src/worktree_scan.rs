@@ -737,7 +737,18 @@ fn create_with(root: &Path, spec: &CreateSpec, run: GitOk) -> Result<PathBuf, Wo
         spec.base.trim().to_owned()
     };
     let reference = format!("refs/heads/{}", spec.branch);
-    let exists = git_ok(root, &["rev-parse", "--verify", "--quiet", &reference]).is_ok();
+    let query = |name: &str| git(root, &["rev-parse", "--verify", "--quiet", name]);
+    let exists = run::commit_of(query(&reference))?.is_some();
+    // What `add -b` gives the new branch.
+    let start = match base_ref.as_str() {
+        "" => "HEAD",
+        base => base,
+    };
+    let creates = if exists {
+        None
+    } else {
+        run::commit_of(query(&format!("{start}^{{commit}}")))?
+    };
     let args: Vec<&str> = if exists {
         vec!["worktree", "add", &dest_text, &spec.branch]
     } else if base_ref.is_empty() {
@@ -745,7 +756,7 @@ fn create_with(root: &Path, spec: &CreateSpec, run: GitOk) -> Result<PathBuf, Wo
     } else {
         vec!["worktree", "add", "-b", &spec.branch, &dest_text, &base_ref]
     };
-    run::all_or_nothing(root, &dest, &spec.branch, run, || {
+    run::all_or_nothing(root, &dest, &spec.branch, creates.as_deref(), run, || {
         run(root, &args).map_err(|reason| format!("git worktree add failed: {reason}"))?;
         apply_sparse(&dest, &spec.sparse, run)
     })?;
