@@ -21,7 +21,7 @@ use super::source_control_field::scm_filter_field;
 
 const MENU_W: f32 = 232.0;
 fn item_h() -> f32 {
-    crate::theme_tokens::dense(26.0, 24.0)
+    26.0
 }
 /// Confirmation modal metrics: 20px padding, 15px title, 13px description, 32px buttons.
 use crate::view::widgets::controls::{ButtonVariant, DIALOG_GAP, DIALOG_PAD, DialogButton};

@@ -4,17 +4,17 @@ use crate::icons::{self, AppIcon};
 use crate::state::FeatureFlag;
 use crate::state::{PageKind, Session, SettingsPane};
 use crate::theme_tokens::SPACE_MD;
-use crate::theme_tokens::{compact_density, dense, fg_u8};
+use crate::theme_tokens::fg_u8;
+use crate::view::field::{FieldLook, query_line};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::shell::metrics::SEARCH_CARET_RESERVE_PX;
 use crate::view::shell::nav_icons;
-use crate::view::text::{fit_text, tail_chars, text_width_px};
-use crate::view::theme::{ALPHA_EDGE, ALPHA_TINT, RADIUS_CHIP, RADIUS_PILL, RADIUS_XXS};
+use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{ALPHA_EDGE, ALPHA_TINT, RADIUS_CHIP, RADIUS_PILL};
 use crate::view::theme::{ALPHA_SOFT, ICON_LG, ICON_SM, ICON_XS, SPACE_XL_PLUS};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, edges,
-    fg_body, fg_text, frame_divider, muted, sidebar_surface, wash,
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, edges, fg_body,
+    fg_text, frame_divider, muted, sidebar_surface, wash,
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
@@ -566,18 +566,7 @@ pub(in crate::view) fn rail_button(
 pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
     let query = state.input().search;
     let preedit = state.input().search_preedit;
-    let raw_label = if state.input().searching {
-        if query.is_empty() && preedit.is_empty() {
-            tr("shell.rail.search_placeholder")
-        } else {
-            let mut shown = String::with_capacity(query.len() + preedit.len());
-            shown.push_str(query);
-            shown.push_str(preedit);
-            tail_chars(&shown, 28)
-        }
-    } else {
-        tr("shell.rail.search")
-    };
+    let raw_label = tr("shell.rail.search");
     let searching = state.input().searching;
     let hovered = is_hovered(state, "nav.search");
     // The search shortcut appears on hover, as a keycap after the label.
@@ -587,20 +576,13 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
     let shortcut_w = shortcut
         .as_deref()
         .map_or(0.0, |label| text_width_px(label, 10.0, false) + 16.0 + 8.0);
-    let cursor_w = if searching {
-        SEARCH_CARET_RESERVE_PX
-    } else {
-        0.0
-    };
     let has_clear = !state.input().search.is_empty();
     let clear_w = if has_clear { 24.0 } else { 0.0 };
-    let children: f32 = 2.0
-        + if searching { 1.0 } else { 0.0 }
-        + if has_clear { 2.0 } else { 0.0 }
-        + if shortcut.is_some() { 2.0 } else { 0.0 };
+    let children: f32 =
+        2.0 + if has_clear { 2.0 } else { 0.0 } + if shortcut.is_some() { 2.0 } else { 0.0 };
     let content_w = (width - 16.0).max(24.0);
     let gaps = (children - 1.0).max(0.0) * 8.0;
-    let label_budget = (content_w - 16.0 - cursor_w - clear_w - shortcut_w - gaps - 2.0).max(0.0);
+    let label_budget = (content_w - 16.0 - clear_w - shortcut_w - gaps - 2.0).max(0.0);
     let text_label = if label_budget > 4.0 {
         fit_text(&raw_label, FS_BODY, label_budget, false)
     } else {
@@ -627,13 +609,13 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
         })
         .build(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(dense(32.0, 28.0)))
+                .size(Size::Grow(1.0), Size::Fixed(32.0))
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, icon_tone))
-                .then_if(!text_label.is_empty(), |row_el| {
+                .then_if(!searching && !text_label.is_empty(), |row_el| {
                     row_el.child(fixed_label_medium(&text_label, FS_BODY, tone, 18.0))
                 })
                 .then_if(shortcut.is_some(), |row_el| {
@@ -642,12 +624,16 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
                         .child(keycap(shortcut.as_deref().unwrap_or_default()))
                 })
                 .then_if(searching, |row_el| {
-                    row_el.child(
-                        row()
-                            .size(Size::Fixed(1.5), Size::Fixed(LINE_H_MICRO))
-                            .fill(fg_text())
-                            .radius(RADIUS_XXS),
-                    )
+                    let placeholder = tr("shell.rail.search_placeholder");
+                    let look = FieldLook::sized(FS_BODY, fg_text());
+                    row_el.child(query_line(
+                        state,
+                        query,
+                        preedit,
+                        &placeholder,
+                        label_budget,
+                        look,
+                    ))
                 })
                 .then_if(!state.input().search.is_empty(), |row_el| {
                     let clear_hovered = is_hovered(state, "nav.search.clear");
@@ -741,10 +727,7 @@ pub(in crate::view) fn session_row(
         row()
             .role("listitem")
             .checked(selected)
-            .size(
-                Size::Grow(1.0),
-                Size::Fixed(if compact_density() { 32.0 } else { 38.0 }),
-            )
+            .size(Size::Grow(1.0), Size::Fixed(38.0))
             .radius(RADIUS_LG)
             .padding(Edges::xy(SPACE_MD, 0.0))
             .gap(SPACE_MD)

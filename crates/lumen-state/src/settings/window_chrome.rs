@@ -90,13 +90,15 @@ impl State {
             self.close_app_menu();
         }
         self.save_prefs();
-        self.status = StatusMessage::info(lumen_i18n::tr(match mode {
-            MenuBarMode::Native => "state.msg.menu_bar_native",
-            MenuBarMode::InWindow => "state.msg.menu_bar_shown",
-            MenuBarMode::Hidden => {
-                "state.msg.menu_bar_hidden_command_palette_cmd_ctrl_k_still_available"
-            }
-        }));
+        let palette = self.shortcut_label("palette.commands");
+        self.status = StatusMessage::info(match mode {
+            MenuBarMode::Native => lumen_i18n::tr("state.msg.menu_bar_native"),
+            MenuBarMode::InWindow => lumen_i18n::tr("state.msg.menu_bar_shown"),
+            MenuBarMode::Hidden => lumen_i18n::tr_args(
+                "state.msg.menu_bar_hidden_command_palette_cmd_ctrl_k_still_available",
+                &[("shortcut", lumen_i18n::Arg::Str(&palette))],
+            ),
+        });
     }
 
     /// Whether the window asks for a translucent, blurred background (preference).

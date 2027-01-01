@@ -73,53 +73,6 @@ fn workspace_mode_rows(state: &State, fresh: bool, inner: f32) -> Vec<El> {
                 .on_press(|s: &mut State| s.automation_editor_set_fresh_worktree(true)),
             ),
     );
-    let option_w = inner - 24.0;
-    let option_lines = wrap_to_width(
-        &tr("automations.editor.fresh_worktree_option"),
-        FS_SMALL,
-        option_w,
-        true,
-    );
-    let option_h = option_lines.len().max(1) as f32 * 17.0;
-    let mut option = col()
-        .size(Size::Fixed(option_w), Size::Fixed(option_h))
-        .gap(0.0);
-    for line in option_lines {
-        option = option.child(fixed_label_medium(&line, FS_SMALL, fg_text(), 17.0));
-    }
-    rows.push(
-        crate::view::widgets::press::Pressable::new(
-            "automations.editor.fresh_worktree",
-            tr("automations.editor.fresh_worktree"),
-        )
-        .frame(row().key("automations.editor.fresh_worktree"))
-        .role("checkbox")
-        .checked(fresh)
-        .size(Size::Fixed(inner), Size::Fixed((option_h + 13.0).max(30.0)))
-        .align(Align::Center)
-        .gap(SPACE_MD)
-        .on_press(|s: &mut State| s.automation_editor_toggle_fresh_worktree())
-        .child(
-            row()
-                .size(Size::Fixed(16.0), Size::Fixed(16.0))
-                .fill(if fresh {
-                    t().primary
-                } else {
-                    Color::TRANSPARENT
-                })
-                .border(if fresh { Color::TRANSPARENT } else { t().input }, 1.0)
-                .radius(RADIUS_XS)
-                .center()
-                .then_if(fresh, |el| {
-                    el.child(El::icon(
-                        icons::svg(AppIcon::Check),
-                        ICON_SM,
-                        t().primary_foreground,
-                    ))
-                }),
-        )
-        .child(option),
-    );
     rows.push(
         wrapped_text(
             &tr("automations.editor.fresh_worktree_hint"),

@@ -37,11 +37,9 @@ pub(crate) const CONTROL_MD: f32 = 28.0;
 pub(crate) const CONTROL_LG: f32 = 32.0;
 pub(crate) const CONTROL_XL: f32 = 36.0;
 
-// List rows, comfortable and compact density.
+// List rows.
 pub(crate) const ROW_H: f32 = 28.0;
-pub(crate) const ROW_H_COMPACT: f32 = 24.0;
 pub(crate) const ROW_DETAIL_H: f32 = 44.0;
-pub(crate) const ROW_DETAIL_H_COMPACT: f32 = 38.0;
 
 /// Opacity of a disabled control's ink and fills.
 const DISABLED_ALPHA: f32 = 0.5;

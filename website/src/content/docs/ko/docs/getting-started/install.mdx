@@ -1,14 +1,14 @@
 ---
 title: 설치와 빌드
-description: 릴리스 압축 파일로 설치하거나 Lumen을 소스에서 빌드하는 방법
+description: Lumen을 소스에서 빌드하는 방법
 editUrl: https://github.com/Neo1228/Lumen/edit/main/website/src/content/docs/ko/docs/getting-started/install.mdx
 translationOf: docs/getting-started/install.md
-sourceSha256: aedbe62a8c89
+sourceSha256: e55ca0a1ec59
 sidebar:
   order: 1
 ---
 
-Lumen은 플랫폼별 릴리스 압축 파일로 설치하거나 소스에서 빌드할 수 있습니다. 바이너리 하나로 데스크톱 앱, 헤드리스 렌더러, CLI를 모두 실행합니다.
+Lumen은 소스에서 빌드합니다. 아직 배포한 릴리스는 없습니다. 바이너리 하나로 데스크톱 앱, 헤드리스 렌더러, CLI를 모두 실행합니다.
 
 ## 요구 사항
 
@@ -28,116 +28,6 @@ sudo apt-get update
 sudo apt-get install -y pkg-config libx11-dev libxkbcommon-dev \
   libwayland-dev libxcb1-dev libasound2-dev
 ```
-
-## 릴리스 압축 파일로 설치
-
-`v*` 태그를 푸시하면 GitHub 릴리스 페이지에 체크섬과 플랫폼별 압축 파일이 올라갑니다. `LUMEN_UPDATE_KEY` 비밀 값을 설정했을 때만 체크섬에 서명합니다. 그렇지 않으면 `SHA256SUMS`는 체크섬만 제공하며, 업데이터도 그렇게 표시합니다. 수동 워크플로 실행은 릴리스를 만들지 않고 같은 파일을 업로드합니다.
-
-| 플랫폼 | 압축 파일 | 내용 |
-| --- | --- | --- |
-| macOS (Apple silicon과 Intel) | `Lumen-<version>-macos-universal.app.zip` | `Lumen.app` (유니버설 바이너리) |
-| macOS 디스크 이미지 | `Lumen-<version>-macos-universal.dmg` | `Lumen.app`과 응용 프로그램 끌어 놓기 대상 |
-| Linux (x86_64) | `Lumen-<arch>-<version>.tar.gz` | `AppRun`, `usr/bin/lumen`, 데스크톱 항목, 아이콘이 든 `Lumen.AppDir/` |
-| Linux Debian 패키지 | `Lumen-<arch>-<version>.deb` | `/usr/bin/lumen`, 데스크톱 항목, 아이콘 |
-| Linux AppImage | `Lumen-<arch>-<version>.AppImage` | 파일 하나로 된 실행 파일 |
-| Windows (x86_64) | `Lumen-<version>-windows-x86_64.zip` | `lumen.exe`, `lumen.png`, `version.txt`, `lumen.cmd`, `register-associations.ps1`, `unregister-associations.ps1`, `licenses/` |
-| 체크섬 | `SHA256SUMS` | 모든 파일의 SHA-256 해시 |
-
-버전과 기본 주소를 정한 뒤 플랫폼에 맞는 압축 파일을 내려받으세요.
-
-```sh
-VERSION=0.1.0
-BASE="https://github.com/Neo1228/Lumen/releases/download/v${VERSION}"
-curl -fLO "${BASE}/SHA256SUMS"
-```
-
-### 체크섬 확인
-
-내려받은 파일이 있는 폴더에서 확인합니다.
-
-```sh
-# Linux
-sha256sum -c --ignore-missing SHA256SUMS
-
-# macOS
-shasum -a 256 -c --ignore-missing SHA256SUMS
-```
-
-Windows에서는 `Get-FileHash .\<압축 파일> -Algorithm SHA256`의 결과를 `SHA256SUMS`의 같은 파일 줄과 비교하세요.
-
-### macOS
-
-```sh
-curl -fLO "${BASE}/Lumen-${VERSION}-macos-universal.app.zip"
-shasum -a 256 -c --ignore-missing SHA256SUMS
-unzip -q "Lumen-${VERSION}-macos-universal.app.zip"
-mkdir -p ~/Applications
-rm -rf ~/Applications/Lumen.app
-mv Lumen.app ~/Applications/
-~/Applications/Lumen.app/Contents/MacOS/lumen --version
-```
-
-`~/Applications/Lumen.app`을 열거나 `/Applications`로 끌어다 놓으세요. 저장소 비밀 값을 설정한 릴리스는 Developer ID로 서명하고 공증과 staple을 거칩니다. 그렇지 않으면 ad-hoc 서명이라 처음 실행할 때 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 눌러야 합니다. 우클릭 후 **열기**는 macOS 15 이전에만 동작합니다.
-
-디스크 이미지는 `open "Lumen-${VERSION}-macos-universal.dmg"`로 마운트한 뒤 `Lumen.app`을 응용 프로그램 폴더로 끌어다 놓아 설치합니다.
-
-### Linux
-
-관리자 권한 없이 압축 파일로 설치하는 방법입니다.
-
-```sh
-ARCH="$(uname -m)"
-curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.tar.gz"
-curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.desktop"
-curl -fLO "${BASE}/SHA256SUMS"
-sha256sum -c --ignore-missing SHA256SUMS
-mkdir -p ~/.local/opt ~/.local/bin ~/.local/share/applications \
-  ~/.local/share/icons/hicolor/512x512/apps
-tar -xzf "Lumen-${ARCH}-${VERSION}.tar.gz" -C ~/.local/opt
-ln -sf ~/.local/opt/Lumen.AppDir/usr/bin/lumen ~/.local/bin/lumen
-cp ~/.local/opt/Lumen.AppDir/usr/share/applications/lumen.desktop ~/.local/share/applications/
-cp ~/.local/opt/Lumen.AppDir/usr/share/icons/hicolor/512x512/apps/lumen.png \
-  ~/.local/share/icons/hicolor/512x512/apps/lumen.png
-update-desktop-database ~/.local/share/applications
-~/.local/bin/lumen --version
-```
-
-Debian 패키지는 `apt`가 의존성을 해결하도록 설치합니다.
-
-```sh
-curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.deb"
-sha256sum -c --ignore-missing SHA256SUMS
-sudo apt install "./Lumen-${ARCH}-${VERSION}.deb"
-lumen --version
-```
-
-AppImage는 내려받은 뒤 실행 권한을 주고 바로 실행합니다.
-
-```sh
-curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.AppImage"
-sha256sum -c --ignore-missing SHA256SUMS
-chmod +x "Lumen-${ARCH}-${VERSION}.AppImage"
-./Lumen-${ARCH}-${VERSION}.AppImage --version
-```
-
-### Windows
-
-Source Control을 쓰려면 [Git for Windows](https://gitforwindows.org/)가 필요합니다. Lumen은 번들된 `sh.exe`로 Git 스크립트를 실행합니다.
-
-zip을 풉니다. 필요하면 `register-associations.ps1`(PowerShell, 사용자별, 기존 설정을 지우지 않음)을 실행해 Markdown, CSV, TSV의 연결 프로그램 항목과 `lumen://` 프로토콜을 추가할 수 있습니다. 이 항목만 지우려면 `unregister-associations.ps1`을 실행하세요. `lumen.cmd`는 cmd 세션에서 받은 인수를 `lumen.exe`에 넘깁니다. `licenses/` 폴더에는 프로젝트와 번들 글꼴의 라이선스가 있습니다.
-
-```powershell
-$Version = "0.1.0"
-$Base = "https://github.com/Neo1228/Lumen/releases/download/v$Version"
-$Zip = "Lumen-$Version-windows-x86_64.zip"
-Invoke-WebRequest "$Base/$Zip" -OutFile $Zip
-Invoke-WebRequest "$Base/SHA256SUMS" -OutFile SHA256SUMS
-(Get-FileHash $Zip -Algorithm SHA256).Hash
-Expand-Archive $Zip -DestinationPath "$env:LOCALAPPDATA\Programs\Lumen" -Force
-& "$env:LOCALAPPDATA\Programs\Lumen\lumen.exe" --version
-```
-
-터미널에서 `lumen`을 실행하려면 `%LOCALAPPDATA%\Programs\Lumen`을 `PATH`에 추가하세요. 파일 연결, `lumen://` URL 프로토콜, MSI와 `winget` 설치 안내는 [패키징](../../development/packaging/#windows) 문서(영문)에 있습니다.
 
 ## 소스에서 빌드
 

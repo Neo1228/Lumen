@@ -132,6 +132,8 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
     );
     let body_h = (hosts.len().max(1) as f32) * 44.0 + 30.0;
     status_popover(
+        state,
+        None,
         "ssh.panel",
         &tr("shell.status.ssh_title"),
         "",

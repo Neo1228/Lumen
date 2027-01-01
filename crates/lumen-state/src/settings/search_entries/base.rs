@@ -262,12 +262,6 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Terminal,
-        "terminal-bell",
-        "Terminal bell notifications",
-        "bell alert notify flash ring",
-    ),
-    entry(
-        P::Terminal,
         "terminal",
         "Terminal session",
         "open restart pty",
@@ -504,7 +498,7 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         P::Privacy,
         "telemetry",
         "Telemetry",
-        "analytics tracking crash reports",
+        "analytics tracking crash reports usage log",
     ),
     entry(
         P::Privacy,

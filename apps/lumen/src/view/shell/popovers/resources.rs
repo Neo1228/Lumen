@@ -27,7 +27,7 @@ pub(super) fn resources_panel(state: &State, width: f32, height: f32) -> El {
         ),
         (
             "resources.tokens",
-            "shell.status.tokens_total",
+            "shell.status.tokens",
             format_tokens(snap.tokens),
         ),
     ];
@@ -94,6 +94,8 @@ pub(super) fn resources_panel(state: &State, width: f32, height: f32) -> El {
         ));
     }
     status_popover(
+        state,
+        None,
         "resources.panel",
         &tr("shell.status.resources_title"),
         "",

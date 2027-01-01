@@ -58,20 +58,37 @@ pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
             })
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(30.0))
+                    .size(Size::Grow(1.0), Size::Fixed(32.0))
                     .gap(0.0)
                     .justify(Justify::Center)
                     .child(fixed_label_medium(&account.name, FS_BODY, fg_text(), 17.0))
-                    .child(fixed_label(&detail, FS_TINY, muted(), 14.0)),
+                    .child(fixed_label(&detail, FS_TINY, muted(), 15.0)),
             );
         children.push(el);
     }
+    // The account rows are the items of one menu.
+    let count = children.len();
+    let body_h = count as f32 * 44.0;
+    if count > 0 {
+        children = vec![
+            col()
+                .key("accounts.menu")
+                .role("menu")
+                .label(tr("shell.status.accounts_title"))
+                .size(Size::Fixed(inner), Size::Fixed(body_h))
+                .children(children),
+        ];
+    }
+    // Opened by the avatar at the foot of the rail; without the rail, by the status bar.
+    let rail = state.layout_widths().rail;
     status_popover(
+        state,
+        (rail > 0.0).then_some(rail + 2.0),
         "accounts.panel",
         &tr("shell.status.accounts_title"),
         &state.account_active_name(),
         PANEL_W,
-        children.len() as f32 * 44.0,
+        body_h,
         width,
         height,
         children,

@@ -8,6 +8,7 @@
 //! Temporary WAV files live in the system temp directory under a unique name and are removed as
 //! soon as the recording ends, on every path including cancel and failure.
 
+mod hint;
 mod models;
 
 use std::path::PathBuf;
@@ -17,12 +18,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::State;
 use crate::status::StatusMessage;
-use lumen_dictation::{MAX_RECORD_SECONDS, cleanup, native, worker};
-use lumen_i18n::{Arg, tr, tr_args};
-
 use lumen_dictation::detect::{DictationBackends, Recorder, RecorderKind};
 use lumen_dictation::detect::{detect_current, recorder_plan};
 use lumen_dictation::worker::{CaptureCmd, DictationEvent, DictationPipeline, TranscriberPlan};
+use lumen_dictation::{MAX_RECORD_SECONDS, cleanup, native, worker};
+use lumen_i18n::{Arg, tr, tr_args};
 
 /// Interval between input level readings while recording.
 const LEVEL_READ_INTERVAL: Duration = Duration::from_millis(60);
@@ -389,7 +389,7 @@ impl State {
         self.composer.dictation.level = 0.58;
         self.composer.dictation.session_id =
             self.active_session().map(|session| session.id.clone());
-        self.status = StatusMessage::info(tr("state.dictation.recording_hint"));
+        self.announce_recording();
     }
 
     pub fn set_dictation_whisper_model(&mut self, path: &str) {
@@ -587,7 +587,7 @@ impl State {
         if !self.terminal_input_active() && !self.editor_has_keys() {
             self.focus_composer_for_dictation();
         }
-        self.status = StatusMessage::info(tr("state.dictation.recording_hint"));
+        self.announce_recording();
     }
 
     fn focus_composer_for_dictation(&mut self) {

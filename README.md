@@ -72,7 +72,7 @@ The screenshots are rendered at 2x from deterministic scenes with `scripts/scree
 
 ## Quick start
 
-Lumen builds from source with Rust 1.100 or newer on macOS, Linux and Windows. macOS is the verified interactive target; see [Project status](#project-status). Prebuilt archives are described in [Install and build](docs/getting-started/install.md).
+Lumen builds from source with Rust 1.100 or newer on macOS, Linux and Windows. macOS is the verified interactive target; see [Project status](#project-status). No prebuilt release exists yet; [Packaging](docs/development/packaging.md#install-a-prebuilt-release) describes the archives a release will hold.
 
 ```sh
 git clone https://github.com/Neo1228/Lumen.git

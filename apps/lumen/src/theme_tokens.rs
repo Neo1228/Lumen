@@ -13,16 +13,10 @@ thread_local! {
     static DARK_MODE: Cell<bool> = const { Cell::new(true) };
     static TERMINAL_COLORS: Cell<Option<lumen_terminal::terminal::TerminalColors>> =
         const { Cell::new(None) };
-    static COMPACT_DENSITY: Cell<bool> = const { Cell::new(false) };
     static HIGH_CONTRAST: Cell<bool> = const { Cell::new(false) };
     /// Active custom theme and the leaked tokens for it (clicked only when the file changes).
     static CUSTOM: RefCell<(Option<crate::state::ThemeFile>, Option<&'static ThemeTokens>)> =
         const { RefCell::new((None, None)) };
-}
-
-/// Set the app-wide compact density used by list and chrome rows.
-pub(crate) fn set_density(compact: bool) {
-    COMPACT_DENSITY.with(|cell| cell.set(compact));
 }
 
 /// Use the high-contrast token set (the host's High Contrast accessibility setting).
@@ -32,19 +26,6 @@ pub(crate) fn set_high_contrast(on: bool) {
 
 pub(crate) fn high_contrast() -> bool {
     HIGH_CONTRAST.with(Cell::get)
-}
-
-pub(crate) fn compact_density() -> bool {
-    COMPACT_DENSITY.with(Cell::get)
-}
-
-/// Height chosen by the current density.
-pub(crate) fn dense(comfortable: f32, compact: f32) -> f32 {
-    if compact_density() {
-        compact
-    } else {
-        comfortable
-    }
 }
 
 /// Parse `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` into a colour.

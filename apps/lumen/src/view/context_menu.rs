@@ -12,7 +12,6 @@ use crate::view::theme::{ICON_MD, ICON_MD_PLUS};
 use crate::view::widgets::menu::MenuItem;
 
 use crate::state::{MenuAction, MenuCursor, MenuEntry, TabAction, TerminalAction};
-use crate::theme_tokens::dense;
 use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::menu_icons;
 use crate::view::prelude::*;
@@ -25,7 +24,7 @@ use lumen_i18n::Arg;
 
 /// The 1px separator with its 6px margins (5px compact).
 fn group_gap() -> f32 {
-    dense(13.0, 11.0)
+    13.0
 }
 /// 6px of padding with the 1px border folded in.
 const PANEL_PAD: f32 = 7.0;
@@ -36,7 +35,7 @@ fn panel_pad() -> f32 {
 }
 /// 5px above and below a 16px line; compact rows are 24px.
 fn row_h() -> f32 {
-    dense(24.0, 22.0)
+    24.0
 }
 /// Narrowest root menu; a submenu may be 176px.
 const MENU_MIN_W: f32 = 208.0;

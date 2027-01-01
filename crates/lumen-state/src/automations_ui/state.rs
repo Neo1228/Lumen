@@ -266,12 +266,6 @@ impl State {
         }
     }
 
-    pub fn automation_editor_toggle_fresh_worktree(&mut self) {
-        if let Some(draft) = self.pages.automations.editor.as_mut() {
-            draft.fresh_worktree = !draft.fresh_worktree;
-        }
-    }
-
     pub fn automation_editor_set_weekday(&mut self, weekday: u8) {
         if let Some(draft) = self.pages.automations.editor.as_mut() {
             draft.weekday = weekday.min(6);

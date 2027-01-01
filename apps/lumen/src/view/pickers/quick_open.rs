@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XL, SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::view::field::{FieldLook, query_line};
 
 /// The Quick Open dialog body: input row, result list, keycap footer.
 pub(super) fn quick_open_row(
@@ -15,39 +16,12 @@ pub(super) fn quick_open_row(
     let placeholder = tr("picker.placeholder.quick");
     let raw_query = state.picker().query;
     let preedit = state.picker().preedit;
-    let empty = raw_query.is_empty() && preedit.is_empty();
     let budget = (chat_w - 24.0 - 13.0 - 16.0).max(40.0);
-    let (query, query_color, preedit_shown) = if preedit.is_empty() {
-        let query_text = if raw_query.is_empty() {
-            placeholder.as_str()
-        } else {
-            raw_query
-        };
-        (
-            fit_text(query_text, FS_LABEL, budget, false),
-            if raw_query.is_empty() {
-                dim()
-            } else {
-                fg_text()
-            },
-            String::new(),
-        )
-    } else {
-        let pre = fit_text(preedit, FS_LABEL, (budget - 2.0).max(1.0), false);
-        let pre_w = text_width_px(&pre, FS_LABEL, false) + 1.0;
-        let room = (budget - pre_w - 1.0).max(0.0);
-        let q = if room > 4.0 && !raw_query.is_empty() {
-            fit_text(raw_query, FS_LABEL, room - 1.0, false)
-        } else {
-            String::new()
-        };
-        (q, fg_text(), pre)
-    };
-    let mut header = row()
+    let header = row()
         .key("picker.query")
         .role("text")
         .focusable(true)
-        .label(placeholder)
+        .label(placeholder.clone())
         .access(query_access(state))
         .size(Size::Grow(1.0), Size::Fixed(QUICK_HEADER_H))
         .fill(wash(t().secondary, 77))
@@ -56,22 +30,15 @@ pub(super) fn quick_open_row(
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()));
-    if !query.is_empty() {
-        header = header.child(fixed_label(&query, FS_LABEL, query_color, 17.0));
-    }
-    if !preedit_shown.is_empty() {
-        let pre_w = (text_width_px(&preedit_shown, FS_LABEL, false) + 1.0).ceil();
-        header = header.child(
-            El::text(preedit_shown, FS_LABEL, t().primary)
-                .size(Size::Fixed(pre_w), Size::Fixed(17.0)),
-        );
-    }
-    let header = header.child(
-        row()
-            .size(Size::Fixed(1.5), Size::Fixed(14.0))
-            .fill(if empty { dim() } else { fg_text() })
-            .radius(RADIUS_XXS),
-    );
+    let look = FieldLook::sized(FS_LABEL, fg_text());
+    let header = header.child(query_line(
+        state,
+        raw_query,
+        preedit,
+        &placeholder,
+        budget,
+        look,
+    ));
     let (items, count) = picker_items(state, chat_w - 2.0 * QUICK_LIST_PAD - 2.0, max_rows);
     let quick_title = picker_title(PickerKind::Quick);
     let list = picker_listbox(&quick_title, count, items, "listbox")

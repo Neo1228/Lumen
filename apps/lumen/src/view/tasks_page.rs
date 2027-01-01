@@ -34,6 +34,7 @@ use crate::view::widgets::text_line;
 use filters::{filters_popover, query_box, scope_label, scope_menu};
 use pagination::{failure_row, pagination_bar};
 use row_menu::{row_menu, start_buttons};
+pub(in crate::view) use table::state_label;
 use table::{columns, provider_icon, provider_key, tab_kind_key, task_row};
 
 const GUTTER: f32 = 24.0;

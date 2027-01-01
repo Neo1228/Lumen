@@ -106,7 +106,6 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     crate::theme_tokens::set_high_contrast(state.system_high_contrast());
     crate::theme_tokens::motion::set_reduced(state.reduce_motion_effective());
     crate::theme_tokens::set_custom_theme(state.active_theme());
-    crate::theme_tokens::set_density(state.settings_ui().prefs().is_compact());
     crate::theme_tokens::set_terminal_colors(state.terminal_colors());
     i18n::set_lang(state.lang());
     lumen_framework::render::set_ui_locale(state.lang().code());

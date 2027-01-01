@@ -61,7 +61,7 @@ pub(super) struct Finding {
 }
 
 impl Finding {
-    /// Stable allow-list identity, independent of appearance, language, width and density.
+    /// Stable allow-list identity, independent of appearance, language and width.
     pub(super) fn identity(&self) -> String {
         let detail = match self.category {
             "off-pixel" => "grid".to_owned(),

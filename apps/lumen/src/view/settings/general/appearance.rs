@@ -181,12 +181,14 @@ pub(super) fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {
             |s| s.reset_ui_zoom(),
         ),
     ];
-    settings_action_row(
-        cols,
-        "settings.ui_zoom",
+    let chords = tr_args(
         "settings_a.appearance.zoom_desc",
-        controls,
-    )
+        &[
+            ("zoom_in", Arg::Str(&state.shortcut_label("zoom.in"))),
+            ("zoom_out", Arg::Str(&state.shortcut_label("zoom.out"))),
+        ],
+    );
+    settings_action_row_text(cols, "settings.ui_zoom", &chords, controls)
 }
 
 pub(in crate::view) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {

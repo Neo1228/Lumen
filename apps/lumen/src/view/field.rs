@@ -3,7 +3,7 @@
 //! place the caret with the same text measure.
 
 use crate::view::theme::RADIUS_XXS;
-use lumen_core::textfield::TextField;
+use lumen_core::textfield::{Lines, TextField};
 
 use lumen_framework::{Direction, Position};
 
@@ -212,6 +212,31 @@ fn caret(key: &str, height: f32, caret_flash: Option<lumen_framework::Flash>) ->
         Some(flash) => base.key(format!("{key}.caret")).flash(flash),
         None => base.blink(),
     }
+}
+
+/// The shared field drawn for a query that is not a [`TextField`] itself (the pickers and the
+/// sidebar filter keep their own buffer): the caret touches the text and precedes the placeholder.
+pub(in crate::view) fn query_line(
+    state: &State,
+    query: &str,
+    preedit: &str,
+    placeholder: &str,
+    width: f32,
+    look: FieldLook,
+) -> El {
+    let mut field = TextField::with_text(Lines::Single, query);
+    field.set_preedit(preedit);
+    // No origin is passed, so no pointer geometry is reported for this copy.
+    single_line_body(
+        state,
+        "query.line",
+        &field,
+        true,
+        placeholder,
+        width,
+        look,
+        None,
+    )
 }
 
 /// Find the laid-out rectangle `(x, y, w, h)` of the element keyed `key` inside `root`, in

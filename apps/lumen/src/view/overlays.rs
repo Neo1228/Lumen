@@ -24,7 +24,12 @@ fn history_tooltip(state: &State, back: bool) -> String {
     } else {
         ("history.forward", tr("shell.rail.go_forward"))
     };
-    let chord = state.shortcut_label(id);
+    with_shortcut(state, label, id)
+}
+
+/// `label` with the chord the keymap binds to `action`, or `label` alone when none is bound.
+pub(in crate::view) fn with_shortcut(state: &State, label: String, action: &str) -> String {
+    let chord = state.shortcut_label(action);
     if chord.is_empty() {
         label
     } else {

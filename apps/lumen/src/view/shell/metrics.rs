@@ -24,6 +24,3 @@ pub(super) const SIDEBAR_TOGGLE_ICON_PX: f32 = ICON_LG;
 
 /// Status bar text budgets: compact below 420.
 pub(super) const STATUS_COMPACT_BELOW_PX: f32 = 420.0;
-
-/// Width reserved for the typing caret in the sidebar search field.
-pub(super) const SEARCH_CARET_RESERVE_PX: f32 = 10.5;

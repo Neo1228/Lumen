@@ -12,7 +12,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::terminal_chips::{recent_images_row_h, terminal_chip_row};
 use crate::view::terminal_images::inline_image_el;
-use crate::view::text::{fit_text, mod_key, mono_width_family, shorten, text_width_px};
+use crate::view::text::{fit_text, mono_width_family, shorten, text_width_px};
 use crate::view::theme::{
     ALPHA_ROW_HOVER, ALPHA_SOFT, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim,
     divider, edges, muted, over, red, wash, yellow,
@@ -56,14 +56,36 @@ const CARD_BORDER: f32 = 1.0;
 
 /// Full bottom-row hint for the hover tooltip of a truncated hint.
 pub(in crate::view) fn terminal_hint_tooltip(state: &State) -> String {
-    let key = mod_key();
+    // The keys come from the keymap; a dash stands for a command without one.
+    let chord = |id: &str| {
+        Some(state.shortcut_label(id))
+            .filter(|label| !label.is_empty())
+            .unwrap_or_else(|| "–".to_owned())
+    };
+    let (find, copy, close) = (chord("find"), chord("edit.copy"), chord("tab.close"));
+    let stop = chord("run.stop");
     if let Some(exit) = state.terminal_view().and_then(|view| view.exit) {
         return tr_args("terminal.process_exited", &[("how", Arg::Str(&exit))]);
     }
     if state.panels().center_tab == CenterTab::Chat {
-        tr_args("terminal.hint.split_full", &[("key", Arg::Str(key))])
+        tr_args(
+            "terminal.hint.split_full",
+            &[
+                ("find", Arg::Str(&find)),
+                ("copy", Arg::Str(&copy)),
+                ("close", Arg::Str(&close)),
+            ],
+        )
     } else {
-        tr_args("terminal.hint.terminal_full", &[("key", Arg::Str(key))])
+        tr_args(
+            "terminal.hint.terminal_full",
+            &[
+                ("find", Arg::Str(&find)),
+                ("copy", Arg::Str(&copy)),
+                ("stop", Arg::Str(&stop)),
+                ("close", Arg::Str(&close)),
+            ],
+        )
     }
 }
 
