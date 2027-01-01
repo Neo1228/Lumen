@@ -4,7 +4,7 @@
 
 use super::fit_audit::audit_runtime;
 use super::*;
-use crate::state::{Density, Lang, Msg, Session};
+use crate::state::{Lang, Msg, Session};
 
 const SCALE_CELLS: &[(f32, f32, f32, bool)] = &[
     // (width, height, scale, dark)
@@ -20,7 +20,6 @@ fn render_at(
     scale: f32,
     dark: bool,
     lang: Lang,
-    density: Density,
 ) -> Runtime<State> {
     let mut state = state;
     state.handle_resize(width, height);
@@ -35,7 +34,6 @@ fn render_at(
     );
     *runtime.state_mut_clean().raw().theme_dark = dark;
     runtime.state_mut().set_language(lang);
-    runtime.state_mut().set_density(density);
     runtime.set_theme(dark);
     runtime.set_reduce_motion(runtime.state().reduce_motion_effective());
     runtime.mark_dirty();
@@ -153,19 +151,15 @@ fn collect_audit(factory: &dyn Fn() -> State, label: &str) -> Vec<String> {
     for &width in &widths {
         for dark in [true, false] {
             for lang in [Lang::En, Lang::Ko] {
-                {
-                    let density = Density::Comfortable;
-                    let height = if width <= 700.0 { 720.0 } else { 948.0 };
-                    let runtime = render_at(factory(), width, height, 1.0, dark, lang, density);
-                    let context = format!(
-                        "width={} theme={} lang={:?} density={:?}",
-                        width,
-                        if dark { "dark" } else { "light" },
-                        lang,
-                        density
-                    );
-                    audit_cell(label, &runtime, &context, &mut out);
-                }
+                let height = if width <= 700.0 { 720.0 } else { 948.0 };
+                let runtime = render_at(factory(), width, height, 1.0, dark, lang);
+                let context = format!(
+                    "width={} theme={} lang={:?}",
+                    width,
+                    if dark { "dark" } else { "light" },
+                    lang,
+                );
+                audit_cell(label, &runtime, &context, &mut out);
             }
         }
     }
@@ -761,15 +755,7 @@ fn high_contrast_and_reduced_motion_stay_static_and_legible() {
     assert!(state.reduce_motion_effective());
     assert!(state.system_high_contrast());
     state.set_reduce_motion(ReduceMotion::Reduced);
-    let mut runtime = render_at(
-        state,
-        1512.0,
-        948.0,
-        2.0,
-        true,
-        Lang::En,
-        Density::Comfortable,
-    );
+    let mut runtime = render_at(state, 1512.0, 948.0, 2.0, true, Lang::En);
     check_invariants("high contrast reduce motion", &runtime);
     assert!(runtime.reduce_motion());
     // Reduced motion freezes shimmer/pulse and carets: advancing time paints identical frames.
@@ -790,7 +776,7 @@ fn high_contrast_and_reduced_motion_stay_static_and_legible() {
             assert!(state.apply_scene(name));
             state.set_os_accessibility(true, true);
             state.set_reduce_motion(ReduceMotion::Reduced);
-            let runtime = render_at(state, 480.0, 720.0, 1.0, dark, Lang::Ko, Density::Compact);
+            let runtime = render_at(state, 480.0, 720.0, 1.0, dark, Lang::Ko);
             check_invariants(&format!("hc {name}"), &runtime);
             assert!(runtime.reduce_motion());
         }
@@ -808,15 +794,7 @@ fn huge_cells(factory: &dyn Fn() -> State, label: &str) -> Vec<String> {
     for &(width, height) in &[(480.0_f32, 720.0_f32), (1512.0, 948.0)] {
         for dark in [true, false] {
             for lang in [Lang::En, Lang::Ko] {
-                let runtime = render_at(
-                    factory(),
-                    width,
-                    height,
-                    1.0,
-                    dark,
-                    lang,
-                    Density::Comfortable,
-                );
+                let runtime = render_at(factory(), width, height, 1.0, dark, lang);
                 let context = format!("{label} {width}x{height} dark={dark} lang={lang:?}");
                 audit_cell(label, &runtime, &context, &mut out);
             }
@@ -935,7 +913,6 @@ impl Rng {
 
 #[test]
 fn state_fuzz_never_panics_and_keeps_scene_invariants() {
-    use crate::state::Density;
     use lumen_framework::{Chord, ChordKey, ChordMods, KeyInput};
 
     const TEXTS: &[&str] = &[
@@ -1155,13 +1132,7 @@ fn state_fuzz_never_panics_and_keeps_scene_invariants() {
                 _ => {
                     if step % 25 == 0 {
                         let lang = [Lang::En, Lang::Ko, Lang::Ja, Lang::Zh][rng.pick(4)];
-                        let density = if rng.pick(2) == 0 {
-                            Density::Compact
-                        } else {
-                            Density::Comfortable
-                        };
                         runtime.state_mut().set_language(lang);
-                        runtime.state_mut().set_density(density);
                         let dark = rng.pick(2) == 0;
                         *runtime.state_mut_clean().raw().theme_dark = dark;
                         runtime.set_theme(dark);

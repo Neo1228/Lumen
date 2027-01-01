@@ -431,13 +431,9 @@ impl State {
         self.mark_chat_at_bottom();
     }
 
-    /// Row height of the inspector file tree at the current density.
+    /// Row height of the inspector file tree .
     pub fn files_row_h(&self) -> f32 {
-        if self.app.settings_ui.prefs.is_compact() {
-            lumen_core::layout::FILES_ROW_H_COMPACT
-        } else {
-            lumen_core::layout::FILES_ROW_H
-        }
+        lumen_core::layout::FILES_ROW_H
     }
 
     pub(super) fn max_files_scroll(&self) -> usize {

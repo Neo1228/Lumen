@@ -7,12 +7,13 @@ use crate::state::{PickerKind, ProviderFix};
 use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::composer;
 use crate::view::composer_chrome;
+use crate::view::field::{FieldLook, query_line};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::pickers::model_footer;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::Elevation;
-use crate::view::theme::{ALPHA_TINT, ICON_LG_PLUS, RADIUS_CARD, RADIUS_XXS};
+use crate::view::theme::{ALPHA_TINT, ICON_LG_PLUS, RADIUS_CARD};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, dim, edges, fg_text, muted, over, yellow,
 };
@@ -410,33 +411,10 @@ fn model_panel(state: &State, width: f32) -> (El, f32) {
 fn query_header(state: &State, w: f32) -> El {
     let query = state.picker().query;
     let preedit = state.picker().preedit;
-    let empty = query.is_empty() && preedit.is_empty();
     let font = FS_BODY + 1.0;
     let chip = account_chip(state);
     let chip_w = chip.as_ref().map_or(0.0, |_| ACCOUNT_W + 10.0);
     let budget = (w - 32.0 - 16.0 - 12.0 - chip_w).max(20.0);
-    let (shown, color, preedit_shown) = if preedit.is_empty() {
-        let text = if query.is_empty() {
-            tr("picker.placeholder.models")
-        } else {
-            query.to_owned()
-        };
-        (
-            fit_text(&text, font, budget, false),
-            if query.is_empty() { dim() } else { fg_text() },
-            String::new(),
-        )
-    } else {
-        let pre = fit_text(preedit, font, (budget - 2.0).max(1.0), false);
-        let pre_w = text_width_px(&pre, font, false) + 1.0;
-        let room = (budget - pre_w - 1.0).max(0.0);
-        let q = if room > 4.0 && !query.is_empty() {
-            fit_text(query, font, room - 1.0, false)
-        } else {
-            String::new()
-        };
-        (q, fg_text(), pre)
-    };
     let access = if preedit.is_empty() {
         AccessInfo::default()
             .with_value(query)
@@ -460,22 +438,17 @@ fn query_header(state: &State, w: f32) -> El {
         .gap(SPACE_LG)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, muted()));
-    if !shown.is_empty() {
-        bar = bar.child(fixed_label(&shown, font, color, 20.0));
-    }
-    if !preedit_shown.is_empty() {
-        let pre_w = (text_width_px(&preedit_shown, font, false) + 1.0).ceil();
-        bar = bar.child(
-            El::text(preedit_shown, font, t().primary).size(Size::Fixed(pre_w), Size::Fixed(20.0)),
-        );
-    }
+    let placeholder = tr("picker.placeholder.models");
+    let look = FieldLook::sized(font, fg_text());
     bar = bar
-        .child(
-            row()
-                .size(Size::Fixed(1.5), Size::Fixed(16.0))
-                .fill(if empty { dim() } else { fg_text() })
-                .radius(RADIUS_XXS),
-        )
+        .child(query_line(
+            state,
+            query,
+            preedit,
+            &placeholder,
+            budget,
+            look,
+        ))
         .child(spacer());
     if let Some(chip) = chip {
         bar = bar.child(chip);
@@ -794,20 +767,59 @@ fn mode_panel(state: &State) -> (El, f32) {
     (panel, h)
 }
 
+/// What a mode does under an approval policy. Neither setting alone says it: the sentence must be
+/// true for the pair.
+pub(in crate::view) fn mode_desc_id(mode: HarnessMode, approval: ApprovalMode) -> &'static str {
+    match (mode, approval) {
+        (HarnessMode::Plan, _) => "picker.mode.plan_desc",
+        (HarnessMode::Build, ApprovalMode::Ask) => "picker.mode.build_desc",
+        (HarnessMode::AcceptEdits, ApprovalMode::Ask) => "picker.mode.accept_edits_desc",
+        (HarnessMode::Build | HarnessMode::AcceptEdits, ApprovalMode::Auto) => {
+            "picker.mode.build_desc_auto"
+        }
+        (HarnessMode::Build | HarnessMode::AcceptEdits, ApprovalMode::Deny) => {
+            "picker.mode.build_desc_deny"
+        }
+        // External agents take full access as leave to skip the policy.
+        (HarnessMode::Full, ApprovalMode::Auto) => "picker.mode.full_desc",
+        (HarnessMode::Full, ApprovalMode::Ask) => "picker.mode.full_desc_ask",
+        (HarnessMode::Full, ApprovalMode::Deny) => "picker.mode.full_desc_deny",
+    }
+}
+
 fn mode_text(state: &State, mode: HarnessMode) -> (String, String) {
-    let build_desc = match state.approval_policy() {
-        ApprovalMode::Ask => "picker.mode.build_desc",
-        ApprovalMode::Auto => "picker.mode.build_desc_auto",
-        ApprovalMode::Deny => "picker.mode.build_desc_deny",
+    let name = match mode {
+        HarnessMode::Plan => "picker.mode.plan",
+        HarnessMode::Build => "picker.mode.build",
+        HarnessMode::AcceptEdits => "picker.mode.accept_edits",
+        HarnessMode::Full => "picker.mode.full",
     };
-    match mode {
-        HarnessMode::Plan => (tr("picker.mode.plan"), tr("picker.mode.plan_desc")),
-        HarnessMode::Build => (tr("picker.mode.build"), tr(build_desc)),
-        HarnessMode::AcceptEdits => (
-            tr("picker.mode.accept_edits"),
-            tr("picker.mode.accept_edits_desc"),
-        ),
-        HarnessMode::Full => (tr("picker.mode.full"), tr("picker.mode.full_desc")),
+    let desc = mode_desc_id(mode, state.approval_policy());
+    (tr(name), tr(desc))
+}
+
+#[cfg(test)]
+mod mode_tests {
+    use super::*;
+
+    #[test]
+    fn a_mode_sentence_never_claims_more_than_the_pair_does() {
+        use ApprovalMode::{Ask, Auto, Deny};
+        let id = mode_desc_id;
+        for approval in [Ask, Auto, Deny] {
+            assert_eq!(id(HarnessMode::Plan, approval), "picker.mode.plan_desc");
+        }
+        // "Commands still ask" only where they do.
+        assert_eq!(
+            id(HarnessMode::AcceptEdits, Ask),
+            "picker.mode.accept_edits_desc"
+        );
+        for mode in [HarnessMode::Build, HarnessMode::AcceptEdits] {
+            assert_eq!(id(mode, Auto), "picker.mode.build_desc_auto");
+            assert_eq!(id(mode, Deny), "picker.mode.build_desc_deny");
+        }
+        assert_eq!(id(HarnessMode::Full, Ask), "picker.mode.full_desc_ask");
+        assert_eq!(id(HarnessMode::Full, Deny), "picker.mode.full_desc_deny");
     }
 }
 

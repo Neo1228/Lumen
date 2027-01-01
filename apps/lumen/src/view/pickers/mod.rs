@@ -8,13 +8,11 @@ use crate::view::pickers::rows::{jump_list_items, picker_items};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::RADIUS_PILL;
-use crate::view::theme::{
-    ALPHA_EDGE, ALPHA_FAINT, ALPHA_ROW_HOVER, ALPHA_TINT, RADIUS_CARD, RADIUS_XXS,
-};
+use crate::view::theme::{ALPHA_EDGE, ALPHA_FAINT, ALPHA_ROW_HOVER, ALPHA_TINT, RADIUS_CARD};
 use crate::view::theme::{ALPHA_HOVER_STRONG, ICON_LG, ICON_MD, ICON_SM, RADIUS_SM};
 use crate::view::theme::{
     COMPOSER_H, FS_3XS, FS_BODY, FS_LABEL, FS_TINY, PICKER_CHROME_H, PICKER_ROW_GAP, PICKER_ROW_H,
-    RADIUS_LG, RADIUS_MD, SCRIM_ALPHA, dim, divider, edges, fg_text, muted, over, wash,
+    RADIUS_LG, RADIUS_MD, SCRIM_ALPHA, divider, edges, fg_text, muted, over, wash,
 };
 use crate::view::widgets::keys::{KeyStyle, key_cap};
 use crate::view::widgets::{
@@ -25,6 +23,7 @@ use lumen_i18n::Arg;
 use lumen_provider::Effort;
 
 mod composer_popover;
+pub(in crate::view) use composer_popover::mode_desc_id;
 mod context;
 pub(super) mod rows;
 

@@ -21,7 +21,7 @@ Open Lumen. On the first launch the **Welcome to Lumen** card appears, with thre
 
 1. **Connect a provider.** Pick your CLI or API-key provider. If its row has a button such as **Install**, **Sign in** or **Add key**, press it and finish that first. Then press **Next**.
 2. **Open a folder.** Type `~/lumen-tutorial` in **Folder path**, then press **Open folder**.
-3. **Choose approval mode.** Keep **Ask before tools run** and press **Finish**.
+3. **Choose an approval policy.** Keep **Ask first** and press **Finish**.
 
 If you have used Lumen before, there is no welcome card. Type `/workspace ~/lumen-tutorial` in the message box and press `Enter`, then type `/approvals ask` and press `Enter`.
 

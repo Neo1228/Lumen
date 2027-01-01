@@ -5,7 +5,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::NavOverlay;
 use crate::theme_tokens::fg_u8;
 use crate::view::chat::metrics::{five_numbers, miss_cost, miss_reason};
-use crate::view::dialog_scroll::{Fitted, fit_panel};
+use crate::view::dialog_scroll::{DIALOG_MARGIN, Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
@@ -13,7 +13,7 @@ use crate::view::text::{fit_text, format_tokens, text_width_px, wrap_to_width};
 use crate::view::theme::{ALPHA_HALF, ALPHA_TINT, ICON_3XL, RADIUS_CHIP};
 use crate::view::theme::{
     FS_3XS, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM,
-    STATUS_H, dim, edges, fg_text, header_surface, muted, over, red,
+    STATUS_H, TOPBAR_H, dim, edges, fg_text, header_surface, muted, over, red,
 };
 use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::{
@@ -61,6 +61,12 @@ pub(in crate::view) fn nav_popover_overlay(state: &State, width: f32, height: f3
 
 const ROW_H: f32 = 30.0;
 const PAD: f32 = 7.0;
+
+/// The height to hand [`fit_panel`] so that a popover ends 8px below the title bar and 8px
+/// above the status bar.
+fn popover_room(height: f32) -> f32 {
+    height - TOPBAR_H - STATUS_H - 16.0 + 2.0 * DIALOG_MARGIN
+}
 
 /// A status-bar panel: it opens above the bar.
 fn menu_surface(key: &str) -> El {

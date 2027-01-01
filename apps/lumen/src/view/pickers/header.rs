@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_SM};
+use crate::view::field::{FieldLook, query_line};
 
 pub(super) fn picker_title(kind: PickerKind) -> String {
     match kind {
@@ -164,62 +165,21 @@ pub(super) fn picker_query_row(
         let preedit = state.picker().preedit;
         let fixed = layout.title_space + 13.0 + 1.5 + layout.gaps + layout.hint_w + 2.0;
         let query_budget = (inner_w - fixed).max(40.0);
-        let (query, query_color, preedit_shown) = if preedit.is_empty() {
-            let query_text = if raw_query.is_empty() {
-                placeholder.as_str()
-            } else {
-                raw_query
-            };
-            let query_color = if raw_query.is_empty() {
-                dim()
-            } else {
-                fg_text()
-            };
-            (
-                fit_text(query_text, FS_LABEL, query_budget, false),
-                query_color,
-                String::new(),
-            )
-        } else {
-            // Keep the composition visible: reserve its width first and ellipsise the
-            // committed query in the remainder.
-            let pre = fit_text(preedit, FS_LABEL, (query_budget - 2.0).max(1.0), false);
-            let pre_w = text_width_px(&pre, FS_LABEL, false) + 1.0;
-            let room = (query_budget - pre_w - 1.0).max(0.0);
-            let q = if room > 4.0 && !raw_query.is_empty() {
-                fit_text(raw_query, FS_LABEL, room - 1.0, false)
-            } else {
-                String::new()
-            };
-            (q, fg_text(), pre)
-        };
-        let caret_color = if raw_query.is_empty() && preedit.is_empty() {
-            dim()
-        } else {
-            fg_text()
-        };
         header = header
             .role("text")
             .focusable(true)
-            .label(placeholder)
+            .label(placeholder.clone())
             .access(query_access(state))
             .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()));
-        if !query.is_empty() {
-            header = header.child(fixed_label(&query, FS_LABEL, query_color, 17.0));
-        }
-        if !preedit_shown.is_empty() {
-            let pre_w = (text_width_px(&preedit_shown, FS_LABEL, false) + 1.0).ceil();
-            header = header.child(
-                El::text(preedit_shown, FS_LABEL, t().primary)
-                    .size(Size::Fixed(pre_w), Size::Fixed(17.0)),
-            );
-        }
-        header = header.child(
-            row()
-                .size(Size::Fixed(1.5), Size::Fixed(14.0))
-                .fill(caret_color)
-                .radius(RADIUS_XXS),
-        );
+        let look = FieldLook::sized(FS_LABEL, fg_text());
+        header = header.child(query_line(
+            state,
+            raw_query,
+            preedit,
+            &placeholder,
+            query_budget,
+            look,
+        ));
     }
     header = header.child(spacer());
     if state.picker().kind == PickerKind::Models {

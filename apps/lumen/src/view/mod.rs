@@ -103,7 +103,7 @@ mod worker;
 
 /// The process-wide settings of text: fallback locale, interface face, and the fonts documents
 /// are drawn with.
-fn set_text_globals(state: &State) {
+fn apply_text_globals(state: &State) {
     lumen_framework::render::set_ui_locale(state.lang().code());
     lumen_framework::render::set_system_ui_font(state.pane_prefs().app_font_family == "system");
     crate::state::set_document_fonts(lumen_render::document_fonts);
@@ -114,10 +114,9 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     crate::theme_tokens::set_high_contrast(state.system_high_contrast());
     crate::theme_tokens::motion::set_reduced(state.reduce_motion_effective());
     crate::theme_tokens::set_custom_theme(state.active_theme());
-    crate::theme_tokens::set_density(state.settings_ui().prefs().is_compact());
     crate::theme_tokens::set_terminal_colors(state.terminal_colors());
     i18n::set_lang(state.lang());
-    set_text_globals(state);
+    apply_text_globals(state);
     glass::set_active(state.window_chrome_translucent());
     let width = state.panels().viewport.0.max(1.0);
     let height = state.panels().viewport.1.max(1.0);

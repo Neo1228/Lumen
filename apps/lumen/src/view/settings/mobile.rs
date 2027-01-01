@@ -17,9 +17,7 @@ use crate::view::settings::fields::{
 };
 use crate::view::settings::general::choice_options;
 use crate::view::settings::i18n::tr;
-use crate::view::settings::metrics::{
-    DESC_LINE_H_PX, LABEL_H_COMFORTABLE_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
-};
+use crate::view::settings::metrics::{DESC_LINE_H_PX, LABEL_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::settings_label_col;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
@@ -133,7 +131,7 @@ fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str, 
     let label = settings_label_col(
         "settings.pairing_qr_code",
         fit_text(&description, FS_LABEL, desc_w, false),
-        LABEL_H_COMFORTABLE_PX,
+        LABEL_H_PX,
         4.0,
     );
     let height = QR_SIZE + 24.0;

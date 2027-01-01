@@ -4,7 +4,7 @@ use super::*;
 use crate::view::theme::{Elevation, SPACE_MD, SPACE_SM, SPACE_XL};
 
 mod look;
-use look::{bell_rows, look_rows};
+use look::{look_rows, scrollback_rows};
 
 pub(super) fn speed_label(x100: u16) -> String {
     if x100.is_multiple_of(100) {
@@ -712,7 +712,7 @@ pub(super) fn terminal_rows_existing(
     cols: SettingsCols,
     kp: &str,
 ) -> (Vec<El>, Vec<El>) {
-    (look_rows(state, cols, kp), bell_rows(state, cols, kp))
+    (look_rows(state, cols, kp), scrollback_rows(state, cols, kp))
 }
 
 pub(super) fn scrollback_row(

@@ -2,6 +2,7 @@
 //! generated commit message.
 
 use crate::state::{FETCH_MINUTES_CHOICES, SettingsField};
+use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
 use crate::view::settings::i18n::tr;
@@ -9,6 +10,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
+use lumen_i18n::Arg;
 
 fn minutes_label(minutes: u32) -> String {
     if minutes == 0 {
@@ -16,7 +18,10 @@ fn minutes_label(minutes: u32) -> String {
     } else if minutes >= 60 {
         format!("{} h", minutes / 60)
     } else {
-        format!("{minutes} {}", tr("min"))
+        tr_args(
+            "settings.git.fetch_minutes",
+            &[("n", Arg::Usize(minutes as usize))],
+        )
     }
 }
 

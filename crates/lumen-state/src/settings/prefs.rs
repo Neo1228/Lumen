@@ -26,10 +26,10 @@ mod types;
 pub use model::Prefs;
 pub use types::{
     AUTO_SAVE_DELAY_DEFAULT, AUTO_SAVE_DELAY_MAX, AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_STEP,
-    Density, DiffDefaultView, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX, EDITOR_FONT_MIN,
-    EDITOR_LINE_HEIGHT_MAX, EDITOR_LINE_HEIGHT_MIN, EDITOR_WEIGHT_DEFAULT, EDITOR_WEIGHT_MAX,
-    EDITOR_WEIGHT_MIN, Lang, MarkdownDefaultView, NotifyEvent, ReduceMotion, TERMINAL_FONT_DEFAULT,
-    TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX,
+    DiffDefaultView, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX, EDITOR_FONT_MIN, EDITOR_LINE_HEIGHT_MAX,
+    EDITOR_LINE_HEIGHT_MIN, EDITOR_WEIGHT_DEFAULT, EDITOR_WEIGHT_MAX, EDITOR_WEIGHT_MIN, Lang,
+    MarkdownDefaultView, NotifyEvent, ReduceMotion, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX,
+    TERMINAL_FONT_MIN, TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX,
     TERMINAL_LINE_HEIGHT_MIN, TERMINAL_SCROLLBACK_CHOICES,
 };
 use types::{
@@ -79,21 +79,18 @@ mod tests {
     fn preferences_default_and_round_trip() {
         let (dir, mut state) = fresh("roundtrip");
         let prefs = state.settings_ui().prefs().clone();
-        assert_eq!(prefs.density, Density::Comfortable);
         assert_eq!(prefs.editor_font_size(), 13.0);
         assert_eq!(prefs.terminal_font_size(), 13.0);
         assert!(prefs.word_wrap());
         assert_eq!(prefs.terminal_scrollback(), 5_000);
         assert!(prefs.notify_sound);
 
-        state.set_density(Density::Compact);
         state.set_editor_font_size(15.5);
         state.set_terminal_font_size(15.0);
         state.set_word_wrap(false);
         state.set_terminal_scrollback(20_000);
         drop(state);
         let loaded = Prefs::load(&dir);
-        assert_eq!(loaded.density, Density::Compact);
         assert_eq!(loaded.editor_font_size, 15.5);
         assert_eq!(loaded.terminal_font_size, 15.0);
         assert!(!loaded.word_wrap);
@@ -135,11 +132,11 @@ mod tests {
         let (dir, _state) = fresh("tolerant");
         std::fs::write(
             dir.join(FILE),
+            // "density" is a preference an earlier version had; the file still loads.
             r#"{"density":"compact","terminal_font_size":"huge","word_wrap":false,"unknown":1}"#,
         )
         .expect("write prefs");
         let loaded = Prefs::load(&dir);
-        assert_eq!(loaded.density, Density::Compact);
         assert!(!loaded.word_wrap);
         assert_eq!(loaded.terminal_font_size, TERMINAL_FONT_DEFAULT);
         let _ = std::fs::remove_dir_all(&dir);

@@ -764,13 +764,6 @@ fn audit_settings(runtime: &Runtime<State>, out: &mut Vec<Finding>) {
             if overlay_a != overlay_b {
                 continue;
             }
-            if scene.texts[ai].content.starts_with("Density: ")
-                || scene.texts[bi].content.starts_with("Density: ")
-                || scene.texts[ai].content.starts_with("밀도: ")
-                || scene.texts[bi].content.starts_with("밀도: ")
-            {
-                continue;
-            }
             let Some(overlap) = intersection(ar, br) else {
                 continue;
             };

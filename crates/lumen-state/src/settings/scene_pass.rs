@@ -1,7 +1,7 @@
 //! Settings scenes for visual passes: seeded hosts, and one scene whose pane, language, theme and
 //! density come from the environment so every pane can be captured in every combination.
 
-use super::{Density, Lang, SettingsPane};
+use super::{Lang, SettingsPane};
 use crate::State;
 use crate::settings::experimental::RemoteHost;
 
@@ -46,10 +46,7 @@ impl State {
         if var("LUMEN_SCENE_THEME") == "light" {
             self.set_theme(false);
         }
-        if var("LUMEN_SCENE_DENSITY") == "compact" {
-            self.set_density(Density::Compact);
-        }
-        // Switching theme or density posts a status note; a pane capture should not show it.
+        // Switching theme posts a status note; a pane capture should not show it.
         self.status = crate::status::StatusMessage::ready();
         let pane = SettingsPane::parse(&var("LUMEN_SCENE_PANE")).unwrap_or(SettingsPane::General);
         if pane == SettingsPane::Remote {

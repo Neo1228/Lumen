@@ -39,6 +39,23 @@ pub(in crate::view::inspector) fn fit_path_tail(text: &str, size: f32, max_width
     out
 }
 
+/// The button that goes to the next or the previous change, named with its chord.
+fn change_button(state: &State, forward: bool, none: bool) -> El {
+    let (glyph, key, label, action) = if forward {
+        let action = "editor.nextChange"; // i18n-ignore
+        let label = tr("inspector.diff.next_change");
+        (AppIcon::ArrowDown, "scm.diff.next", label, action)
+    } else {
+        let action = "editor.previousChange"; // i18n-ignore
+        let label = tr("inspector.diff.prev_change");
+        (AppIcon::ArrowUp, "scm.diff.prev", label, action)
+    };
+    let label = crate::view::overlays::with_shortcut(state, label, action);
+    let ink = if none { dim() } else { muted() };
+    icon_button(state, glyph, key, &label, HEADER_ICON_PX, ink)
+        .on_press(move |s: &mut State| s.diff_go_to_change(forward))
+}
+
 pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
     let all = matches!(diff.source, DiffSource::All(_));
     let all_name = tr_args(
@@ -145,28 +162,8 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
             )
             .on_press(|s: &mut State| s.diff_toggle_layout())
         })
-        .child(
-            icon_button(
-                state,
-                AppIcon::ArrowUp,
-                "scm.diff.prev",
-                &tr("inspector.diff.prev_change"),
-                HEADER_ICON_PX,
-                if changes == 0 { dim() } else { muted() },
-            )
-            .on_press(|s: &mut State| s.diff_go_to_change(false)),
-        )
-        .child(
-            icon_button(
-                state,
-                AppIcon::ArrowDown,
-                "scm.diff.next",
-                &tr("inspector.diff.next_change"),
-                HEADER_ICON_PX,
-                if changes == 0 { dim() } else { muted() },
-            )
-            .on_press(|s: &mut State| s.diff_go_to_change(true)),
-        )
+        .child(change_button(state, false, changes == 0))
+        .child(change_button(state, true, changes == 0))
         .child({
             let counter_w = text_width(&counter, FS_TINY, false) + COUNTER_PAD_X_PX;
             El::text(counter, FS_TINY, muted())

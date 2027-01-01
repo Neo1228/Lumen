@@ -22,7 +22,7 @@ Precedence: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`, macOS `~/.lumen`, Window
 | `sessions.log.jsonl.1` | Data directory | Previous journal kept during compaction for recovery |
 | `sessions.lock` | Data directory | Cooperative advisory lock for the session store |
 | `draft.json` | Data directory | Unsent composer draft and cursor: `{"draft":"…","cursor":N}`, max 1 MiB |
-| `preferences.json` | Data directory | Language (en/ko), turn and agent notifications, sound, indent width, terminal shell, scrollback, copy-on-select, density, editor and terminal font sizes, word wrap |
+| `preferences.json` | Data directory | Language (en/ko), turn and agent notifications, sound, indent width, terminal shell, scrollback, copy-on-select, editor and terminal font sizes, word wrap |
 | `transcripts/<pid>/` | Data directory | Cold session spill files. Folders of other processes older than 24 h are removed |
 | `workspace-trust.json` | Data directory | Workspace hook and MCP trust grants (0600, locked, atomic) |
 | `mcp-tools.json` | Data directory | Approved MCP tool definitions, token cost and last call per server (0600, locked, atomic) |

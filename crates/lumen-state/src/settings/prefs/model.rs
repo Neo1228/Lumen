@@ -34,8 +34,6 @@ pub struct Prefs {
     pub terminal_shell: String,
     /// New shells report their prompts, commands and directory to the terminal.
     pub terminal_shell_integration: bool,
-    /// Vertical density of the Settings page.
-    pub density: Density,
     /// Editor and viewer text size in pixels.
     pub editor_font_size: f32,
     /// Terminal grid text size in pixels.
@@ -174,7 +172,6 @@ impl Default for Prefs {
             indent_width: 0,
             terminal_shell: String::new(),
             terminal_shell_integration: true,
-            density: Density::Comfortable,
             editor_font_size: EDITOR_FONT_DEFAULT,
             terminal_font_size: TERMINAL_FONT_DEFAULT,
             terminal_font_family: TerminalFontFamily::Default,

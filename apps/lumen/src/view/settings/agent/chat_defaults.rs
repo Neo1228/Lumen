@@ -1,6 +1,7 @@
 //! Default model, permission and reasoning of new chats.
 
 use super::*;
+use crate::view::pickers::mode_desc_id;
 use crate::view::settings::rows::settings_switch_row_ex;
 
 /// The sandbox choices; running unasked inside it is offered only where it can be enforced.
@@ -140,16 +141,7 @@ pub(in super::super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp
                 state,
                 cols,
                 "settings.mode",
-                match settings.mode {
-                    HarnessMode::Plan => "picker.mode.plan_desc",
-                    HarnessMode::Build => match settings.approval_mode {
-                        ApprovalMode::Ask => "picker.mode.build_desc",
-                        ApprovalMode::Auto => "picker.mode.build_desc_auto",
-                        ApprovalMode::Deny => "picker.mode.build_desc_deny",
-                    },
-                    HarnessMode::AcceptEdits => "picker.mode.accept_edits_desc",
-                    HarnessMode::Full => "picker.mode.full_desc",
-                },
+                mode_desc_id(settings.mode, settings.approval_mode),
                 &choice_options(
                     settings.mode,
                     &[
@@ -186,11 +178,7 @@ pub(in super::super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp
                 state,
                 cols,
                 "settings.approval_policy",
-                match settings.approval_mode {
-                    ApprovalMode::Ask => "picker.mode.build_desc",
-                    ApprovalMode::Auto => "picker.mode.build_desc_auto",
-                    ApprovalMode::Deny => "picker.mode.build_desc_deny",
-                },
+                mode_desc_id(settings.mode, settings.approval_mode),
                 &choice_options(
                     settings.approval_mode,
                     &[

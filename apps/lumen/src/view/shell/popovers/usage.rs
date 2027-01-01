@@ -92,7 +92,15 @@ pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
         panel: menu,
         panel_h,
         ..
-    } = fit_panel(state, "usage", menu, panel_w, panel_h, height, (1, 0));
+    } = fit_panel(
+        state,
+        "usage",
+        menu,
+        panel_w,
+        panel_h,
+        popover_room(height),
+        (1, 0),
+    );
     let left = 42.0_f32.min((width - panel_w - 8.0).max(8.0)).round();
     let top = (height - STATUS_H - panel_h - 8.0).max(8.0).round();
     dialog_menu_frame(

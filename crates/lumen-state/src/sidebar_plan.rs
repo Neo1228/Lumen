@@ -94,11 +94,7 @@ impl State {
     }
 
     fn sidebar_top_h(&self) -> f32 {
-        let search_h = if self.app.settings_ui.prefs.is_compact() {
-            28.0
-        } else {
-            NAV_ROW_H
-        };
+        let search_h = NAV_ROW_H;
         let checklist_h = if self.checklist_hidden() {
             0.0
         } else {
@@ -195,7 +191,6 @@ impl State {
         let sessions_collapsed = self.sidebar_section_collapsed(SidebarSection::Sessions);
         let show_detail =
             !compact && show_agents && !agents_collapsed && self.selected_run().is_some();
-        let compact_density = self.app.settings_ui.prefs.is_compact();
         // Search, checklist, Bots, divider, workspace list, remote rows, Sessions header, spacer.
         let workspaces = self.workspace_section(height);
         // With no list to show the section still draws its header and a note (scanning or empty).
@@ -229,17 +224,10 @@ impl State {
         // Search block, Sessions header and the trailing spacer.
         let base_children =
             3 + remote_children + bots_children + workspace_children + task_children;
-        let (row_h, overflow_h) = if compact_density {
-            (
-                layout::SIDEBAR_SESSION_ROW_H_COMPACT,
-                layout::SIDEBAR_OVERFLOW_ROW_H_COMPACT,
-            )
-        } else {
-            (
-                layout::SIDEBAR_SESSION_ROW_H,
-                layout::SIDEBAR_OVERFLOW_ROW_H,
-            )
-        };
+        let (row_h, overflow_h) = (
+            layout::SIDEBAR_SESSION_ROW_H,
+            layout::SIDEBAR_OVERFLOW_ROW_H,
+        );
         let (session_slots, show_overflow) = if sessions_collapsed {
             (0, false)
         } else {

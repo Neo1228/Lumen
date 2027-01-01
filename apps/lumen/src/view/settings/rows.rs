@@ -5,8 +5,8 @@ use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{
     CARD_PAD_X_PX, DESC_FS_PX, DESC_LINE_H_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
-    GROUP_HEADING_H_PX, GROUP_SPACING_PX, LABEL_H_COMFORTABLE_PX, LABEL_H_COMPACT_PX,
-    ROW_H_COMFORTABLE_PX, ROW_H_COMPACT_PX, ROW_MIN_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
+    GROUP_HEADING_H_PX, GROUP_SPACING_PX, LABEL_H_PX, ROW_H_PX, ROW_MIN_H_PX, TITLE_FS_PX,
+    TITLE_LINE_H_PX,
 };
 use crate::view::settings::select::{self, FS_TITLE};
 use crate::view::text::{slug, text_width_px, text_width_px_weight, wrap_to_width};
@@ -21,7 +21,6 @@ use crate::view::widgets::{
 use std::cell::Cell;
 
 thread_local! {
-    static COMPACT: Cell<bool> = const { Cell::new(false) };
     static CONTENT_W: Cell<f32> = const { Cell::new(560.0) };
 }
 
@@ -29,45 +28,32 @@ thread_local! {
 /// below read the current context stored by the page entry point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::view) struct SettingsCtx {
-    pub compact: bool,
     pub content_w: f32,
 }
 
 impl Default for SettingsCtx {
     fn default() -> Self {
-        Self {
-            compact: false,
-            content_w: 560.0,
-        }
+        Self { content_w: 560.0 }
     }
 }
 
 impl SettingsCtx {
     pub(in crate::view) fn current() -> Self {
         Self {
-            compact: compact(),
             content_w: content_w(),
         }
     }
 
     pub(in crate::view) fn row_h(self) -> f32 {
-        if self.compact {
-            ROW_H_COMPACT_PX
-        } else {
-            ROW_H_COMFORTABLE_PX
-        }
+        ROW_H_PX
     }
 
     pub(in crate::view) fn label_h(self) -> f32 {
-        if self.compact {
-            LABEL_H_COMPACT_PX
-        } else {
-            LABEL_H_COMFORTABLE_PX
-        }
+        LABEL_H_PX
     }
 
     pub(in crate::view) fn pad_y(self) -> f32 {
-        ((self.row_h() - self.label_h()) / 2.0).max(if self.compact { 5.0 } else { 9.0 })
+        ((self.row_h() - self.label_h()) / 2.0).max(9.0)
     }
 }
 
@@ -86,16 +72,7 @@ pub(in crate::view) fn page_content_w() -> f32 {
     content_w()
 }
 
-/// Set the row density of the Settings page rows built after this call.
-pub(in crate::view) fn set_compact_density(compact: bool) {
-    COMPACT.with(|cell| cell.set(compact));
-}
-
-fn compact() -> bool {
-    COMPACT.with(Cell::get)
-}
-
-/// Standard settings row height (59 comfortable, 51 compact).
+/// Standard settings row height.
 fn row_h() -> f32 {
     SettingsCtx::current().row_h()
 }
@@ -900,7 +877,17 @@ pub(in crate::view) fn settings_action_row(
     description: &str,
     controls: Vec<El>,
 ) -> El {
-    let (title, description) = (tr(title), tr(description));
+    settings_action_row_text(cols, title, &tr(description), controls)
+}
+
+/// [`settings_action_row`] with a description that is already worded.
+pub(in crate::view) fn settings_action_row_text(
+    cols: SettingsCols,
+    title: &str,
+    description: &str,
+    controls: Vec<El>,
+) -> El {
+    let title = tr(title);
     let controls_w = controls_width(&controls);
     let controls_h = controls
         .iter()
@@ -914,7 +901,7 @@ pub(in crate::view) fn settings_action_row(
         .align(Align::Center)
         .size(Size::Fixed(controls_w), Size::Fixed(controls_h))
         .children(controls);
-    settings_control_row(cols, &title, &description, group, controls_w, controls_h)
+    settings_control_row(cols, &title, description, group, controls_w, controls_h)
 }
 
 /// A full-row "show more" button with a chevron, keyed `{key_prefix}settings.disclose.{id}`:

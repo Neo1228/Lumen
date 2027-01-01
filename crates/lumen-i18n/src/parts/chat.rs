@@ -1634,6 +1634,8 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         tr: "Duraklatıldı: bu sohbet ${spent} tuttu, ${limit} sınırınız aşıldı. Devam etmek için yeniden gönderin.",
         de: "Pausiert: Dieser Chat hat ${spent} gekostet, mehr als dein Limit von ${limit}. Sende erneut, um fortzufahren.",
     ),
+    msg!("state.dictation.recording_hint_unbound",
+        en: "Recording… Press Stop to transcribe, Esc to cancel.", ko: "녹음 중… 중지를 눌러 전사하고, Esc로 취소하세요.", zh: "正在录音… 点击“停止”进行转写，按 Esc 取消。", zh_hant: "錄音中… 按「停止」以轉錄，按 Esc 取消。", ja: "録音中… 文字起こしするには停止を押し、キャンセルするには Esc を押してください。", es: "Grabando… Pulsa Detener para transcribir, Esc para cancelar.", fr: "Enregistrement… Appuyez sur Arrêter pour transcrire, Échap pour annuler.", pt: "Gravando… Pressione Parar para transcrever, Esc para cancelar.", ru: "Запись… Нажмите «Остановить» для расшифровки, Esc — отмена.", tr: "Kaydediliyor… Yazıya dökmek için Durdur, iptal için Esc.", de: "Aufnahme… Zum Transkribieren auf Stoppen klicken, Esc zum Abbrechen."),
     msg!("state.msg.other_chat_still_working",
         en: "“{title}” is still working; messages here wait for it", ko: "“{title}” 작업이 진행 중입니다. 여기서 보낸 메시지는 끝난 뒤 실행됩니다", zh: "“{title}”仍在运行；此处的消息将等它完成", zh_hant: "“{title}”仍在執行；此處的訊息會等它完成",
         ja: "“{title}” は実行中です。ここのメッセージは終了後に送られます", es: "“{title}” sigue trabajando; los mensajes de aquí esperan", fr: "« {title} » travaille encore ; les messages d’ici attendent", pt: "“{title}” ainda está trabalhando; as mensagens daqui aguardam",

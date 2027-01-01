@@ -69,9 +69,6 @@ pub(super) fn settings_page(
 ) -> El {
     i18n::set_lang(state.lang());
     select::reset();
-    rows::set_compact_density(
-        state.settings_ui().prefs().density == crate::state::Density::Compact,
-    );
     let narrow = main_w < NARROW_W;
     if narrow {
         // Below 816px the sidebar is a left sheet opened from the header button; typing into the

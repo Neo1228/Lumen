@@ -380,8 +380,12 @@ pub(super) fn facet_select(
     setter: fn(&mut State, usize),
 ) -> El {
     let open = state.settings_ui().open_select() == Some(id);
-    let (label, n) = items.get(chosen).cloned().unwrap_or_default();
-    let shown = format!("{label} {n}");
+    let (label, _) = items.get(chosen).cloned().unwrap_or_default();
+    // Three selects stand side by side, so each names its filter; the counts stay in the lists.
+    let shown = fmt(
+        "settings.shortcuts_filter_choice",
+        &[("name", title), ("value", &label)],
+    );
     if open {
         let entries = items
             .iter()

@@ -137,12 +137,6 @@ impl Prefs {
         (row * 100.0).round() / 100.0
     }
 
-    /// Compact density applies to Settings, Sessions, the app rail, the file tree and menus.
-    #[must_use]
-    pub fn is_compact(&self) -> bool {
-        self.density == Density::Compact
-    }
-
     #[must_use]
     pub fn word_wrap(&self) -> bool {
         self.word_wrap

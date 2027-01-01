@@ -207,3 +207,115 @@ A `preflight` job gates every build: it asserts a `v*` tag equals the `Cargo.tom
 - No arm64 Linux or Windows release artifacts.
 - macOS notarization and Developer ID signing require repository secrets on tag releases; manual dry runs without secrets remain unsigned only when `allow_unsigned` is set.
 - No Linux desktop integration script beyond the `.deb` `postinst` hooks; desktop-file install and database refresh are manual steps for the archive and AppImage paths.
+
+## Install a prebuilt release
+
+No release exists yet, so these commands work only after the first one is published.
+
+Each `v*` tag publishes checksums and one archive per platform to the GitHub release page. Checksums are signed when the `LUMEN_UPDATE_KEY` secret is configured; otherwise `SHA256SUMS` is checksum-only and the updater labels it that way. Manual workflow runs upload the same artifacts without creating a release.
+
+| Platform | Archive | Contents |
+| --- | --- | --- |
+| macOS (Apple silicon and Intel) | `Lumen-<version>-macos-universal.app.zip` | `Lumen.app` (universal binary) |
+| macOS disk image | `Lumen-<version>-macos-universal.dmg` | `Lumen.app` and an Applications drag target |
+| Linux (x86_64) | `Lumen-<arch>-<version>.tar.gz` | `Lumen.AppDir/` with `AppRun`, `usr/bin/lumen`, desktop entry, and icon |
+| Linux Debian package | `Lumen-<arch>-<version>.deb` | `/usr/bin/lumen`, desktop entry, and icon |
+| Linux AppImage | `Lumen-<arch>-<version>.AppImage` | Single-file executable |
+| Windows (x86_64) | `Lumen-<version>-windows-x86_64.zip` | `lumen.exe`, `lumen.png`, `version.txt`, `lumen.cmd`, `register-associations.ps1`, `unregister-associations.ps1`, and `licenses/` |
+| Checksums | `SHA256SUMS` | SHA-256 digest of every artifact |
+
+Set the version and base URL, then download the archive for the platform.
+
+```sh
+VERSION=0.1.0
+BASE="https://github.com/Neo1228/Lumen/releases/download/v${VERSION}"
+curl -fLO "${BASE}/SHA256SUMS"
+```
+
+### Verify checksums
+
+Run the check from the directory that contains the downloaded files.
+
+```sh
+# Linux
+sha256sum -c --ignore-missing SHA256SUMS
+
+# macOS
+shasum -a 256 -c --ignore-missing SHA256SUMS
+```
+
+On Windows, compare `Get-FileHash .\<archive> -Algorithm SHA256` with the matching line in `SHA256SUMS`.
+
+### macOS
+
+```sh
+curl -fLO "${BASE}/Lumen-${VERSION}-macos-universal.app.zip"
+shasum -a 256 -c --ignore-missing SHA256SUMS
+unzip -q "Lumen-${VERSION}-macos-universal.app.zip"
+mkdir -p ~/Applications
+rm -rf ~/Applications/Lumen.app
+mv Lumen.app ~/Applications/
+~/Applications/Lumen.app/Contents/MacOS/lumen --version
+```
+
+Open `~/Applications/Lumen.app` or drag it to `/Applications`. Release builds are signed with the Developer ID when repository secrets are configured, notarized, and stapled; otherwise they are ad-hoc signed and the first launch uses **System Settings → Privacy & Security → Open Anyway** (right-click **Open** only works before macOS 15).
+
+The disk image is mounted with `open "Lumen-${VERSION}-macos-universal.dmg"` and installed by dragging `Lumen.app` to Applications.
+
+### Linux
+
+Archive install without root:
+
+```sh
+ARCH="$(uname -m)"
+curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.tar.gz"
+curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.desktop"
+curl -fLO "${BASE}/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+mkdir -p ~/.local/opt ~/.local/bin ~/.local/share/applications \
+  ~/.local/share/icons/hicolor/512x512/apps
+tar -xzf "Lumen-${ARCH}-${VERSION}.tar.gz" -C ~/.local/opt
+ln -sf ~/.local/opt/Lumen.AppDir/usr/bin/lumen ~/.local/bin/lumen
+cp ~/.local/opt/Lumen.AppDir/usr/share/applications/lumen.desktop ~/.local/share/applications/
+cp ~/.local/opt/Lumen.AppDir/usr/share/icons/hicolor/512x512/apps/lumen.png \
+  ~/.local/share/icons/hicolor/512x512/apps/lumen.png
+update-desktop-database ~/.local/share/applications
+~/.local/bin/lumen --version
+```
+
+Install the Debian package with dependencies resolved by `apt`:
+
+```sh
+curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.deb"
+sha256sum -c --ignore-missing SHA256SUMS
+sudo apt install "./Lumen-${ARCH}-${VERSION}.deb"
+lumen --version
+```
+
+Run the AppImage directly after marking it executable:
+
+```sh
+curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.AppImage"
+sha256sum -c --ignore-missing SHA256SUMS
+chmod +x "Lumen-${ARCH}-${VERSION}.AppImage"
+./Lumen-${ARCH}-${VERSION}.AppImage --version
+```
+
+### Windows
+
+Source Control needs [Git for Windows](https://gitforwindows.org/): Lumen runs its Git scripts with the bundled `sh.exe`.
+
+Extract the zip; optionally run `register-associations.ps1` (PowerShell, per-user, additive) to add Markdown/CSV/TSV Open With entries and the `lumen://` protocol, or `unregister-associations.ps1` to remove only those keys. `lumen.cmd` forwards args to `lumen.exe` from a cmd session. The `licenses/` folder carries the project and bundled-font licenses.
+
+```powershell
+$Version = "0.1.0"
+$Base = "https://github.com/Neo1228/Lumen/releases/download/v$Version"
+$Zip = "Lumen-$Version-windows-x86_64.zip"
+Invoke-WebRequest "$Base/$Zip" -OutFile $Zip
+Invoke-WebRequest "$Base/SHA256SUMS" -OutFile SHA256SUMS
+(Get-FileHash $Zip -Algorithm SHA256).Hash
+Expand-Archive $Zip -DestinationPath "$env:LOCALAPPDATA\Programs\Lumen" -Force
+& "$env:LOCALAPPDATA\Programs\Lumen\lumen.exe" --version
+```
+
+Add `%LOCALAPPDATA%\Programs\Lumen` to `PATH` to run `lumen` from a terminal. File associations, the `lumen://` URL protocol, and installer notes for MSI and `winget` are described in [Packaging](#windows).

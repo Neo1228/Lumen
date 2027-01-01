@@ -15,6 +15,11 @@ use crate::view::widgets::{ghost_hover_fill, is_hovered, spacer};
 use lumen_framework::AccessInfo;
 use lumen_i18n::Arg;
 
+/// The microphone button at rest, with the chord that does the same.
+pub(in crate::view) fn idle_label(state: &State) -> String {
+    crate::view::overlays::with_shortcut(state, tr("chat.composer.dictate"), "chat.dictation")
+}
+
 /// Microphone button: starts dictation when idle, finishes recording while recording and cancels
 /// while transcribing.
 pub(super) fn mic_button(state: &State) -> El {
@@ -42,7 +47,7 @@ pub(super) fn mic_button(state: &State) -> El {
         DictationPhase::Transcribing => muted(),
     };
     let label = match phase {
-        DictationPhase::Idle => tr("chat.composer.dictate"),
+        DictationPhase::Idle => idle_label(state),
         DictationPhase::Recording => tr("chat.composer.dictation_stop"),
         DictationPhase::Transcribing => tr("chat.composer.dictation_cancel"),
     };

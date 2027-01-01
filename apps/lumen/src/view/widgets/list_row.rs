@@ -1,12 +1,11 @@
 //! The list row: leading glyph, title and optional detail line, with one look for hover and
-//! selection. Height follows the display density.
+//! selection.
 
-use crate::theme_tokens::dense;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{
-    ICON_SM, RADIUS_SM, ROW_DETAIL_H, ROW_DETAIL_H_COMPACT, ROW_H, ROW_H_COMPACT, SPACE_2XS,
-    SPACE_MD, SPACE_XS, TextRole, edges, fg_text, muted, state_hover, state_selected,
+    ICON_SM, RADIUS_SM, ROW_DETAIL_H, ROW_H, SPACE_2XS, SPACE_MD, SPACE_XS, TextRole, edges,
+    fg_text, muted, state_hover, state_selected,
 };
 use crate::view::widgets::is_hovered;
 use crate::view::widgets::press::Pressable;
@@ -64,7 +63,7 @@ impl<'a> ListRow<'a> {
         self
     }
 
-    /// A fixed height instead of the density default.
+    /// A fixed height instead of the default.
     pub(in crate::view) fn height(mut self, height: f32) -> Self {
         self.height = Some(height);
         self
@@ -73,9 +72,9 @@ impl<'a> ListRow<'a> {
     pub(in crate::view) fn build(self, state: &State, press: impl Fn(&mut State) + 'static) -> El {
         let height = self.height.unwrap_or_else(|| {
             if self.detail.is_some() {
-                dense(ROW_DETAIL_H, ROW_DETAIL_H_COMPACT)
+                ROW_DETAIL_H
             } else {
-                dense(ROW_H, ROW_H_COMPACT)
+                ROW_H
             }
         });
         let icon_w = self.icon.map_or(0.0, |_| ICON_SM + SPACE_XS);
@@ -167,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn a_detail_line_takes_the_taller_density_height() {
+    fn a_detail_line_takes_the_taller_height() {
         let state = state();
         let plain = ListRow::new("r.p", "Plain", 200.0).build(&state, |_| {});
         let two = ListRow::new("r.d", "Title", 200.0)

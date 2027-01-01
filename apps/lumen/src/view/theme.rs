@@ -296,10 +296,9 @@ pub(super) const ALPHA_HOVER_STRONG: u8 = 20;
 /// Spacing, control, elevation, material and state tokens (`theme_tokens_scale.rs`).
 pub(super) use crate::theme_tokens::{
     CONTROL_LG, CONTROL_MD, CONTROL_SM, CONTROL_XL, CONTROL_XS, Elevation, FOCUS_RING_W, HAIRLINE,
-    Material, ROW_DETAIL_H, ROW_DETAIL_H_COMPACT, ROW_H, ROW_H_COMPACT, SPACE_2XL, SPACE_2XS,
-    SPACE_2XS_PLUS, SPACE_3XL, SPACE_4XL, SPACE_5XL, SPACE_6XL, SPACE_LG, SPACE_LG_PLUS, SPACE_MD,
-    SPACE_SM, SPACE_XL, SPACE_XL_PLUS, SPACE_XS, SPACE_XS_PLUS, disabled, focus_ring, state_hover,
-    state_selected,
+    Material, ROW_DETAIL_H, ROW_H, SPACE_2XL, SPACE_2XS, SPACE_2XS_PLUS, SPACE_3XL, SPACE_4XL,
+    SPACE_5XL, SPACE_6XL, SPACE_LG, SPACE_LG_PLUS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XL_PLUS,
+    SPACE_XS, SPACE_XS_PLUS, disabled, focus_ring, state_hover, state_selected,
 };
 
 /// A step of the type hierarchy: size, line box and weight.

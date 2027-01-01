@@ -79,7 +79,20 @@ impl State {
             KeyInput::Escape => self.close_update_dialog(),
             KeyInput::Enter => {
                 if matches!(self.update_status(), crate::UpdateStatus::Available { .. }) {
-                    self.update_open_release_notes();
+                    // What the main button does.
+                    let verified = self
+                        .update_assurance()
+                        .is_some_and(|a| a != crate::Assurance::None);
+                    if verified
+                        && matches!(
+                            self.update_stage(),
+                            crate::UpdateStage::None | crate::UpdateStage::Failed(_)
+                        )
+                    {
+                        self.download_update();
+                    } else {
+                        self.update_open_release_notes();
+                    }
                 } else {
                     self.check_for_updates();
                 }

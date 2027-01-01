@@ -149,7 +149,6 @@ The store also includes an internal starter-data seed marker. Recovery files may
   "quiet_end": 420,
   "indent_width": 0,
   "terminal_shell": "",
-  "density": "comfortable",
   "editor_font_size": 13.0,
   "terminal_font_size": 13.0,
   "terminal_font_family": "default",
@@ -216,7 +215,6 @@ The store also includes an internal starter-data seed marker. Recovery files may
 | `quiet_end` | integer | 420 |
 | `indent_width` | integer | 0 |
 | `terminal_shell` | string | empty |
-| `density` | string | `comfortable` |
 | `editor_font_size` | number | 13.0 |
 | `terminal_font_size` | number | 13.0 |
 | `terminal_font_family` | string | `default` |

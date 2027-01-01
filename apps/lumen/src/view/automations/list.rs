@@ -145,7 +145,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
                 )
                 .child(spacer())
                 .child(fixed_label(
-                    &tr("settings_a.automations.search_hint"),
+                    &state.shortcut_label("find"),
                     FS_TINY,
                     dim(),
                     15.0,
