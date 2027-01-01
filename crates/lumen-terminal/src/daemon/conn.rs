@@ -182,13 +182,14 @@ pub(super) fn serve(hub: &Hub, mut stream: Stream) {
 }
 
 fn list(hub: &Hub) -> Vec<SessionInfo> {
-    let mut out: Vec<SessionInfo> = lock(&hub.sessions)
-        .iter()
+    let mut out: Vec<SessionInfo> = hub
+        .held_sessions()
+        .into_iter()
         .filter(|(_, session)| !session.stopped.load(Ordering::Acquire))
         .map(|(key, session)| {
             let term = lock(&session.term);
             SessionInfo {
-                key: key.clone(),
+                key,
                 pid: term.process_id(),
                 rows: term.rows(),
                 cols: term.cols(),
@@ -308,7 +309,7 @@ fn stream_session(hub: &Hub, session: &Arc<Session>, rows: u16, cols: u16, strea
     };
     session.attached.store(true, Ordering::Release);
     *lock(&session.detached_since) = None;
-    let _ = out.set_write_timeout(Some(WRITE_TIMEOUT));
+    let _ = out.set_write_timeout(Some(hub.config.write_timeout));
     let ready = proto::write_json(&mut out, &Response::Attached(info)).is_ok()
         && proto::write_bytes(&mut out, false, &replay).is_ok()
         && proto::write_json(&mut out, &Response::Busy { busy }).is_ok();

@@ -62,6 +62,8 @@ struct Log {
     note: Option<String>,
     stderr: String,
     eof: bool,
+    /// The same for its standard error.
+    errors_eof: bool,
     exit: Option<(Option<i32>, Instant)>,
     detached_since: Instant,
     active: Instant,
@@ -79,6 +81,7 @@ impl Log {
             note: None,
             stderr: String::new(),
             eof: false,
+            errors_eof: false,
             exit: None,
             detached_since: Instant::now(),
             active: Instant::now(),
@@ -133,7 +136,7 @@ impl Log {
     /// The exit code, once everything the agent wrote is in the log.
     fn ended(&self) -> Option<Option<i32>> {
         self.exit
-            .filter(|(_, at)| self.eof || at.elapsed() >= EXIT_GRACE)
+            .filter(|(_, at)| (self.eof && self.errors_eof) || at.elapsed() >= EXIT_GRACE)
             .map(|(code, _)| code)
     }
 }
@@ -369,6 +372,8 @@ fn read_errors(shared: &Shared, stderr: impl Read) {
             log.stderr.drain(..cut);
         }
     }
+    lock(&shared.log).errors_eof = true;
+    shared.changed.notify_all();
 }
 
 /// Write the client's lines to the agent, which may be slow to read them.
@@ -649,5 +654,20 @@ fn pump(hub: &Hub, session: &PipeSession, live_from: u64, out: &mut Stream, clos
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_exit_waits_for_what_the_agent_wrote_to_stderr() {
+        let mut log = Log::new();
+        log.eof = true;
+        log.exit = Some((Some(3), Instant::now()));
+        assert_eq!(log.ended(), None, "its errors are still being read");
+        log.errors_eof = true;
+        assert_eq!(log.ended(), Some(Some(3)));
     }
 }
