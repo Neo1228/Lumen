@@ -151,6 +151,12 @@ const SENSIBLE_STORE_BYTES: u64 = 256 * 1024 * 1024;
 /// wrote itself is not set aside for having grown.
 pub(crate) const MAX_STORE_BYTES: u64 = 8 * SENSIBLE_STORE_BYTES;
 
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    /// Set while [`State::unsaved`] builds its state on this thread.
+    pub(crate) static BUILDS_UNSAVED: Cell<bool> = const { Cell::new(false) };
+}
+
 #[cfg(test)]
 thread_local! {
     /// Stands in for [`SENSIBLE_STORE_BYTES`], so size tests stay small.
@@ -589,6 +595,9 @@ fn quarantine(path: &Path) -> Option<PathBuf> {
 
 /// Where and how the session store is written: paths, digests, debounce, log state.
 pub(crate) struct PersistState {
+    /// Test builds only: nothing of this store is ever written (see [`State::unsaved`]).
+    #[cfg(any(test, feature = "test-support"))]
+    unsaved: bool,
     pub(crate) path: PathBuf,
     pub(crate) log_path: PathBuf,
     /// Top-level fields of the store this build does not know, written back as they were.
@@ -646,6 +655,8 @@ impl PersistState {
     pub(crate) fn new(path: PathBuf, log_path: PathBuf) -> Self {
         let data_dir = path.parent().unwrap_or(Path::new("."));
         Self {
+            #[cfg(any(test, feature = "test-support"))]
+            unsaved: BUILDS_UNSAVED.get(),
             extra: Default::default(),
             companion: Arc::new(lumen_companion::snapshot_share::CompanionShare::new(
                 data_dir,
@@ -685,6 +696,15 @@ impl PersistState {
             save_backoff: Duration::ZERO,
             lock_timeout: STORE_LOCK_TIMEOUT,
         }
+    }
+
+    /// Whether the session store, the phone snapshot and the draft stay in memory. Always
+    /// `false` in a shipped build, which has neither the field nor a way to set it.
+    pub(crate) fn unsaved(&self) -> bool {
+        #[cfg(any(test, feature = "test-support"))]
+        return self.unsaved;
+        #[cfg(not(any(test, feature = "test-support")))]
+        false
     }
 }
 

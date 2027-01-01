@@ -83,6 +83,10 @@ impl GitRead {
 /// Read git status for the workspace `cwd`. Failures (not a repository, no git) give an empty
 /// read: the tree simply shows no decorations.
 pub fn read_git_status(cwd: &Path, timeout: Duration) -> GitRead {
+    // A folder outside every repository is asked again whenever one of its files changes.
+    if !under_git(cwd) {
+        return GitRead::default();
+    }
     let top = git_text(cwd, lumen_core::git::REV_PARSE_TOPLEVEL, timeout);
     let Ok(top) = top else {
         return GitRead::default();
@@ -99,6 +103,19 @@ pub fn read_git_status(cwd: &Path, timeout: Duration) -> GitRead {
         return GitRead::default();
     };
     parse_porcelain_v1_z(&status, relative_prefix(cwd, &top).as_deref())
+}
+
+/// Whether a repository can hold `cwd`: a `.git` (a folder, or the file of a worktree or
+/// submodule) in it or above it, as far up as git looks. Without one git finds none either, so
+/// neither a shell nor git has to start to learn that.
+fn under_git(cwd: &Path) -> bool {
+    lumen_common::paths::canonicalize(cwd).is_ok_and(|real| {
+        real.ancestors()
+            .enumerate()
+            // Git always looks in the folder it starts in.
+            .take_while(|(above, folder)| *above == 0 || lumen_common::host::git_looks_in(folder))
+            .any(|(_, folder)| folder.join(".git").exists())
+    })
 }
 
 /// The workspace path under the repository root, with a trailing `/`, or `None` at the root.
@@ -258,6 +275,28 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn only_a_folder_with_a_repository_around_it_is_asked_about() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-git", "under");
+        let make = |path: &str| {
+            let folder = dir.join(path);
+            std::fs::create_dir_all(&folder).expect("writable");
+            folder
+        };
+        assert!(!under_git(&make("plain/deep")));
+        assert!(!under_git(&dir.join("missing")));
+        make("repo/.git");
+        assert!(under_git(&make("repo")));
+        assert!(under_git(&make("repo/src/deep")));
+        // A worktree or a submodule has a file of that name.
+        std::fs::write(make("tree").join(".git"), "gitdir: elsewhere\n").expect("writable");
+        assert!(under_git(&make("tree/src")));
+        assert_eq!(
+            read_git_status(&dir.join("plain"), Duration::from_secs(30)),
+            GitRead::default()
+        );
+    }
 
     #[test]
     fn porcelain_v1_z_parses_marks_renames_and_ignored_folders() {

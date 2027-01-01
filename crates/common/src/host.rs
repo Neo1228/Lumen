@@ -85,6 +85,20 @@ pub fn bound_git(command: &mut Command) {
     let _ = command;
 }
 
+/// Whether git, started in `folder` or below it, looks for a repository in `folder`. In a test
+/// build it does not at the top of a scratch directory or above, which [`bound_git`] closes off;
+/// in a production build it looks everywhere.
+#[must_use]
+pub fn git_looks_in(folder: &Path) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    return scratch::git_looks_in(folder);
+    #[cfg(not(any(test, feature = "test-support")))]
+    {
+        let _ = folder;
+        true
+    }
+}
+
 #[cfg(any(test, feature = "test-support"))]
 mod scratch {
     use std::ffi::OsStr;
@@ -155,6 +169,10 @@ mod scratch {
         (!inherited).then(home)
     }
 
+    pub(super) fn git_looks_in(folder: &Path) -> bool {
+        real_host() || !ROOTS.iter().any(|root| root == folder)
+    }
+
     pub(super) fn bound_git(command: &mut Command) {
         if !real_host()
             && let Ok(ceilings) = std::env::join_paths(ROOTS.iter())
@@ -200,6 +218,15 @@ mod tests {
         assert!(!allows(Path::new("/usr/bin/ssh")));
         assert!(allows(Path::new("/bin/sh")));
         assert!(home_dir().is_some_and(|home| allows(&home)));
+    }
+
+    #[test]
+    fn git_in_a_test_build_does_not_look_above_a_scratch_directory() {
+        let dir = crate::testutil::TestDir::new("ceiling");
+        assert!(git_looks_in(&dir));
+        for root in [std::env::temp_dir(), PathBuf::from("/tmp")] {
+            assert!(!git_looks_in(&root), "{}", root.display());
+        }
     }
 
     #[test]

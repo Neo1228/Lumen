@@ -105,6 +105,7 @@ mod settings_general_prefs;
 mod settings_pages;
 mod settings_select;
 mod settings_workflow;
+mod setup_cost;
 mod sidebar_drop;
 mod skill_draft;
 mod slash_paths;

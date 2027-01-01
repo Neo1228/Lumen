@@ -49,6 +49,7 @@ Core	apps/lumen/src/view/tests/placeholders.rs
 Core	apps/lumen/src/view/tests/robustness.rs
 Core	apps/lumen/src/view/tests/screen_defects.rs
 Core	apps/lumen/src/view/tests/rule_support.rs
+Core	apps/lumen/src/view/tests/setup_cost.rs
 Core	apps/lumen/src/view/tests/sweeps.rs
 Core	crates/lumen-core/*
 Core	crates/lumen-store/*
@@ -112,6 +113,7 @@ Core	crates/lumen-state/src/tests/phone.rs
 Core	crates/lumen-state/src/tests/rail.rs
 Core	crates/lumen-state/src/tests/restore_safety.rs
 Core	crates/lumen-state/src/tests/security.rs
+Core	crates/lumen-state/src/tests/setup_cost.rs
 Core	crates/lumen-state/src/tests/shake.rs
 Core	crates/lumen-state/src/tests/state_ops_off_thread.rs
 Core	crates/lumen-state/src/tests/support.rs

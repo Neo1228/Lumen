@@ -48,7 +48,6 @@ const SHARDS: usize = 24;
 
 fn shard(index: usize) {
     let mut found = Vec::new();
-    skip_disk_flush();
     let root = lumen_common::testutil::short_temp_dir();
     for (name, _) in crate::state::scenes().iter().skip(index).step_by(SHARDS) {
         let ws = root.join("ws");
@@ -59,7 +58,7 @@ fn shard(index: usize) {
         std::fs::write(ws.join("README.md"), "# gate\n").expect("workspace");
         std::fs::write(ws.join("src/main.rs"), "fn main() {}\n").expect("workspace");
         set_current(Language::En);
-        let state = State::desktop_in(data, Some(ws), true);
+        let state = State::unsaved(|| State::desktop_in(data, Some(ws), true));
         let runtime = lumen_framework::render_scene(
             &crate::app_spec(),
             state,

@@ -308,7 +308,7 @@ fn common_builds_work_inside() {
         ),
         (
             "node",
-            // Not npm: a test must not start the one of the person who runs it.
+            // Neither npm nor docker: a test must not start those of the person who runs it.
             "cd node && node b.js".to_owned(),
         ),
         (
@@ -321,7 +321,6 @@ fn common_builds_work_inside() {
             "cd py && python3 -m venv --without-pip v && v/bin/python a.py".to_owned(),
         ),
         ("make", "cd c && make && ./a".to_owned()),
-        ("docker", "docker --version".to_owned()),
         (
             "git",
             "git add -A c && git -c user.name=t -c user.email=t@t commit -qm a && git log -p"

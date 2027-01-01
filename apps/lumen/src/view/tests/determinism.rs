@@ -77,7 +77,6 @@ struct Render {
 /// (agents point `TMPDIR` into one) would show that repository's branch and dirty count, and
 /// start its pull-request lookup, which moves as files are edited and needs the network.
 fn scratch_dir() -> TempDir {
-    skip_disk_flush();
     lumen_common::testutil::short_temp_dir()
 }
 
@@ -127,6 +126,7 @@ fn render_scene(root: &Path, scene_name: &str, disturbance: &Disturbance, settle
     // The language is thread-local and a Korean scene leaves it set: a fresh process starts in
     // English, and `State::desktop_in` reads it for the first status line.
     lumen_i18n::set_current(lumen_i18n::Language::En);
+    // It saves as the app does: a write in flight is one of the things a frame must not show.
     let state = State::desktop_in(data, Some(ws), true);
 
     let mut spec = crate::app_spec().on_tick(jittered_tick);
