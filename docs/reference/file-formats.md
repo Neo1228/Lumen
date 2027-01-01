@@ -23,6 +23,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `plugin-state.json` | JSON | Plugin trust and enable state |
 | `plugin-state.lock` | Lock file | Plugin state lock |
 | `plugin-consent.json`, `plugin-consent.backup.json` | JSON, mode 0600 | What you allowed your format-2 plugins, in two copies |
+| `sandbox-holds/` | Directory, mode 0700 | What Lumen put in the place of missing files while sandboxed commands run (`.json`, with a lock file each); empty when none does |
 | `plugin-copies/` | Directory, mode 0700 | The checked copies that running plugins judge from; closed to agent commands |
 | `plugin-notices.jsonl` | JSON Lines, mode 0600 | Plugins that were passed over in a process without a window, until the app shows them |
 | `automations.json` | JSON | Automation definitions |

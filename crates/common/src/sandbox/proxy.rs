@@ -3,7 +3,9 @@
 //! host a client names, not what travels inside the tunnel.
 
 use std::io::{self, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream, ToSocketAddrs};
+#[cfg(any(test, not(target_os = "linux")))]
+use std::net::Ipv4Addr;
+use std::net::{IpAddr, Shutdown, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
@@ -23,19 +25,40 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// A running proxy. It accepts nothing more once dropped.
 #[derive(Debug)]
 pub struct Proxy {
-    port: u16,
+    door: Door,
     stop: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
 }
 
+/// Where the proxy is reached.
+#[derive(Debug)]
+enum Door {
+    /// This loopback port, which the sandbox lets the command connect to. Any program of this
+    /// computer can, while the command runs.
+    #[cfg(not(target_os = "linux"))]
+    Port(u16),
+    /// A port inside the sandbox, which has a network of its own: nothing else can reach it.
+    #[cfg(target_os = "linux")]
+    Inside(super::handoff::Door),
+}
+
 impl Proxy {
-    /// Listen on a free loopback port for connections to `hosts`, entries as
-    /// [`parse_hosts`](super::parse_hosts) returns them.
+    /// Serve connections to `hosts`, entries as [`parse_hosts`](super::parse_hosts) returns
+    /// them, for one confined command.
     ///
     /// # Errors
     ///
     /// No port or thread can be had.
     pub fn start(hosts: Vec<String>) -> io::Result<Self> {
+        #[cfg(target_os = "linux")]
+        return Self::start_inside(hosts);
+        #[cfg(not(target_os = "linux"))]
+        Self::start_on_port(hosts)
+    }
+
+    /// Listen on a free loopback port.
+    #[cfg(not(target_os = "linux"))]
+    fn start_on_port(hosts: Vec<String>) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let port = listener.local_addr()?.port();
         let stop = Arc::new(AtomicBool::new(false));
@@ -44,42 +67,95 @@ impl Proxy {
             .name("sandbox-proxy".into())
             .spawn(move || serve(&listener, &Arc::from(hosts), &stopped))?;
         Ok(Self {
-            port,
+            door: Door::Port(port),
             stop,
             accept: Some(accept),
         })
     }
 
+    /// Listen where the command will, once it hands over the socket it made there.
+    #[cfg(target_os = "linux")]
+    fn start_inside(hosts: Vec<String>) -> io::Result<Self> {
+        let (door, other) = super::handoff::Door::new()?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let accept = std::thread::Builder::new()
+            .name("sandbox-proxy".into())
+            .spawn(move || {
+                // Nothing comes when the command did not start.
+                if let Some(listener) = other.wait_for_listener(&stopped) {
+                    serve(&listener, &Arc::from(hosts), &stopped);
+                }
+            })?;
+        Ok(Self {
+            door: Door::Inside(door),
+            stop,
+            accept: Some(accept),
+        })
+    }
+
+    /// The input the command must be started with, and the launcher that hands over the socket
+    /// with its arguments, which the command and its own follow.
+    #[cfg(target_os = "linux")]
+    pub(super) fn inside(
+        &self,
+    ) -> Result<
+        (
+            std::process::Stdio,
+            std::path::PathBuf,
+            Vec<std::ffi::OsString>,
+        ),
+        String,
+    > {
+        let Door::Inside(door) = &self.door;
+        door.launch()
+    }
+
+    /// The loopback port, where the proxy has one of this computer.
+    #[cfg(not(target_os = "linux"))]
     #[must_use]
     pub fn port(&self) -> u16 {
-        self.port
+        let Door::Port(port) = self.door;
+        port
     }
 
     /// The variables that send a program's HTTP traffic here, as `NAME=value`.
+    #[cfg(not(target_os = "linux"))]
     #[must_use]
     pub fn variables(&self) -> Vec<String> {
-        let url = format!("http://127.0.0.1:{}", self.port);
-        [
-            "HTTP_PROXY",
-            "HTTPS_PROXY",
-            "ALL_PROXY",
-            "http_proxy",
-            "https_proxy",
-            "all_proxy",
-        ]
-        .iter()
-        .map(|name| format!("{name}={url}"))
-        // An exception list would send a client past the only address it can reach.
-        .chain(["NO_PROXY=".to_owned(), "no_proxy=".to_owned()])
-        .collect()
+        variables(self.port())
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect()
     }
+}
+
+/// The variables that send a program's HTTP traffic to a proxy on the loopback `port`.
+pub(super) fn variables(port: u16) -> impl Iterator<Item = (&'static str, String)> {
+    let url = format!("http://127.0.0.1:{port}");
+    [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ]
+    .into_iter()
+    .map(move |name| (name, url.clone()))
+    // An exception list would send a client past the only address it can reach.
+    .chain(["NO_PROXY", "no_proxy"].map(|name| (name, String::new())))
 }
 
 impl Drop for Proxy {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         // Wakes the blocked accept.
-        let woken = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)).is_ok();
+        let woken = match &self.door {
+            #[cfg(not(target_os = "linux"))]
+            Door::Port(port) => TcpStream::connect((Ipv4Addr::LOCALHOST, *port)).is_ok(),
+            #[cfg(target_os = "linux")]
+            Door::Inside(door) => door.close(),
+        };
         if let Some(thread) = self.accept.take()
             && woken
         {

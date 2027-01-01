@@ -259,20 +259,23 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
         Ok(proxy) => proxy,
         Err(err) => return ToolOutcome::Error(err),
     };
-    let (mut cmd, tmpdir) = if level == Level::Off {
-        (
-            lumen_common::proc::agent_script_command("-c", command),
-            None,
-        )
+    let mut around = Around::default();
+    let mut cmd = if level == Level::Off {
+        lumen_common::proc::agent_script_command("-c", command)
     } else {
         let shared = match (private(Folder::CommandHome), private(Folder::CommandOutput)) {
             (Ok(home), Ok(output)) => [home, output],
             (Err(err), _) | (_, Err(err)) => return ToolOutcome::Error(err),
         };
-        let script = [OsString::from("-c"), OsString::from(command)];
-        let confined = command_sandbox::confined(
-            root,
-            "/bin/sh".as_ref(),
+        let (shell, script) = lumen_common::proc::script_parts("-c", command);
+        let confinement = command_sandbox::confined(
+            command_sandbox::Place {
+                root,
+                cwd: root,
+                shared: &shared,
+                secrets: exposed.folder(),
+            },
+            &shell,
             &script,
             level,
             match &proxy {
@@ -280,11 +283,16 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
                 None if network => command_sandbox::Network::Granted,
                 None => command_sandbox::Network::Closed,
             },
-            &shared,
-            exposed.folder(),
         );
-        match confined {
-            Ok((cmd, tmpdir)) => (cmd, Some(tmpdir)),
+        match confinement {
+            Ok(confinement) => {
+                around = Around {
+                    tmpdir: Some(confinement.tmpdir),
+                    input: confinement.input,
+                    hold: confinement.hold,
+                };
+                confinement.command
+            }
             Err(err) => return ToolOutcome::Error(err),
         }
     };
@@ -294,7 +302,7 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
         timeout,
         SAVED_OUTPUT_LIMIT,
         &exposed,
-        tmpdir.as_deref(),
+        around,
     ) {
         Ok(captured) => {
             let body = bounded_output(&captured.stdout, &captured.stderr);
@@ -332,7 +340,7 @@ pub fn run_shell_bounded(
         timeout,
         COMMAND_OUTPUT_LIMIT + READ_LIMIT_SLACK,
         &Exposed::default(),
-        None,
+        Around::default(),
     )
     .map(|captured| (captured.end.code(), captured.stdout, captured.stderr))
 }
@@ -344,17 +352,26 @@ fn private(folder: Folder) -> Result<PathBuf, String> {
     })
 }
 
+/// What a confined command is started with.
+#[derive(Default)]
+struct Around {
+    tmpdir: Option<PathBuf>,
+    input: Option<Stdio>,
+    /// Kept until the command has ended.
+    hold: lumen_common::sandbox::Hold,
+}
+
 fn run_command_bounded(
     cmd: &mut Command,
     root: &Path,
     timeout: Duration,
     read_limit: usize,
     exposed: &Exposed,
-    tmpdir: Option<&Path>,
+    around: Around,
 ) -> Result<Captured, String> {
     let home = private(Folder::CommandHome)?;
     cmd.current_dir(root)
-        .stdin(Stdio::null())
+        .stdin(around.input.unwrap_or_else(Stdio::null))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env_clear()
@@ -369,7 +386,7 @@ fn run_command_bounded(
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("LANG", "C.UTF-8")
         .env("TERM", "dumb");
-    if let Some(tmpdir) = tmpdir {
+    if let Some(tmpdir) = around.tmpdir {
         cmd.env("TMPDIR", tmpdir);
     }
     lumen_common::proc::turn_env::apply(cmd);
@@ -395,7 +412,7 @@ fn run_command_bounded(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    spawn_and_wait_command(cmd, timeout, read_limit, exposed)
+    spawn_and_wait_command(cmd, timeout, read_limit, exposed, around.hold)
 }
 
 fn spawn_and_wait_command(
@@ -403,11 +420,13 @@ fn spawn_and_wait_command(
     timeout: Duration,
     read_limit: usize,
     exposed: &Exposed,
+    mut hold: lumen_common::sandbox::Hold,
 ) -> Result<Captured, String> {
     // After any `env_clear`: the worktree's port block and project variables.
     lumen_common::proc::apply_cwd_env(cmd);
     // Last, so no project variable replaces what the user just typed.
     cmd.envs(exposed.env.iter().map(|(name, value)| (name, value)));
+    hold.complete(cmd);
     // Masked while it is read: the saved full output must never hold a secret either.
     let patterns = super::user_input::current().patterns();
     // Listed until this returns: by then the command is ended and reaped.

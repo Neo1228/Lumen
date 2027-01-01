@@ -1,38 +1,48 @@
 //! The optional operating-system sandbox for shell commands an agent runs.
 //!
-//! [`Level`] is the user's choice. A command runs confined by macOS Seatbelt (`sandbox-exec`) or
-//! Linux bubblewrap, both helper programs, so no `unsafe` code is needed. When the chosen level
-//! cannot be enforced, [`confine`] fails and the command must not run: there is no unconfined
-//! fallback.
+//! [`Level`] is the user's choice. A command runs confined by macOS Seatbelt (`sandbox-exec`),
+//! Linux bubblewrap or, where it is installed, Microsoft's `wxc-exec.exe`: helper programs, so
+//! no `unsafe` code is needed. When the chosen level cannot be enforced, [`confine`] fails and
+//! the command must not run: there is no unconfined fallback. [`Standing`] says what holds.
 //!
 //! What a confined command may do:
 //!
 //! * write only to the workspace, temporary folders and the folders the caller names;
 //! * not read or write the credential folders and files of [`Policy::hidden`];
 //! * at [`Level::Offline`], use no network unless the caller was granted it for this command,
-//!   or on macOS only the loopback port of a [`Proxy`] that reaches named hosts;
-//! * not change the repository's `.git/config` and `.git/hooks`, which run code later outside
-//!   the sandbox.
+//!   or only a [`Proxy`] that reaches named hosts;
+//! * not change what git takes configuration and programs from in the repository, which run
+//!   later outside the sandbox.
 
+#[cfg(target_os = "linux")]
+pub(crate) mod handoff;
+mod holds;
 mod linux;
 mod macos;
 mod policy;
 mod proxy;
+#[cfg(target_os = "linux")]
+mod seccomp;
 mod settings;
+mod standing;
 #[cfg(test)]
 mod tests;
+mod windows;
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::LazyLock;
 
-pub use linux::{APPARMOR_BLOCKS_BWRAP, bwrap, bwrap_args};
+pub use holds::Hold;
+pub use linux::{bwrap, bwrap_args};
 pub use macos::{profile, sbpl_quote};
 pub use policy::Policy;
 pub use proxy::Proxy;
 pub use settings::{Options, load_level, load_options, parse_hosts, save_level, save_options};
 #[cfg(any(test, feature = "test-support"))]
 pub use settings::{ScopedLevel, scoped_level, scoped_options};
+pub use standing::{APPARMOR_FIX, Missing, Reach, Standing, WINDOWS_HELPER};
 
 /// How far an agent's shell commands are confined.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -74,8 +84,25 @@ pub enum Support {
     Seatbelt,
     /// Linux bubblewrap, at this path.
     Bubblewrap(&'static str),
-    /// Nothing that can enforce a level; the text says why.
-    Unavailable(&'static str),
+    /// Microsoft's `wxc-exec.exe`, which passed Lumen's check.
+    ProcessContainer,
+    /// Nothing that can enforce a level, and why.
+    Unavailable(Missing),
+}
+
+impl Support {
+    /// Whether commands can run unasked here: no network is enforced and the files that would
+    /// run code later can be kept closed.
+    #[must_use]
+    pub fn guards_later_run(self) -> bool {
+        matches!(self, Self::Seatbelt | Self::Bubblewrap(_))
+    }
+
+    /// Whether a command without network can still be let through to named hosts.
+    #[must_use]
+    pub fn lists_hosts(self) -> bool {
+        matches!(self, Self::Seatbelt | Self::Bubblewrap(_))
+    }
 }
 
 /// The mechanism this system offers, probed once.
@@ -85,18 +112,22 @@ pub fn support() -> Support {
     *SUPPORT
 }
 
-/// Whether commands can run unasked here: no network is enforced and the files that would run
-/// code later can be kept closed. Bubblewrap cannot keep a missing file or another spelling
-/// of its name closed, so only Seatbelt does.
-#[must_use]
-pub fn enforces_ask_to_leave() -> bool {
-    support() == Support::Seatbelt
+/// Run the probe of [`support`] ahead of its first use, on a thread of its own: it starts a
+/// program or two.
+pub fn prepare() {
+    std::thread::spawn(support);
 }
 
-/// Whether a command without network can still be let through to named hosts.
+/// [`Support::guards_later_run`] of this system.
+#[must_use]
+pub fn enforces_ask_to_leave() -> bool {
+    support().guards_later_run()
+}
+
+/// [`Support::lists_hosts`] of this system.
 #[must_use]
 pub fn enforces_host_list() -> bool {
-    support() == Support::Seatbelt
+    support().lists_hosts()
 }
 
 fn probe() -> Support {
@@ -105,19 +136,21 @@ fn probe() -> Support {
     } else if cfg!(target_os = "linux") {
         linux::probe()
     } else if cfg!(windows) {
-        Support::Unavailable("Lumen has no command sandbox for Windows")
+        windows::probe()
     } else {
-        Support::Unavailable("Lumen has no command sandbox for this operating system")
+        Support::Unavailable(Missing::NoMechanism)
     }
 }
 
 /// A program and arguments that run another command inside the sandbox.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Confined {
     /// The sandbox helper to start.
     pub program: PathBuf,
     /// Its arguments, ending with the confined program and that program's arguments.
     pub args: Vec<OsString>,
+    /// Keep it until the command has ended.
+    pub hold: Hold,
 }
 
 /// Wrap `program args` so it runs under `policy`.
@@ -126,20 +159,71 @@ pub struct Confined {
 ///
 /// The sandbox cannot be enforced; the command must not run.
 pub fn confine(program: &OsStr, args: &[OsString], policy: &Policy) -> Result<Confined, String> {
-    let (helper, mut wrapped): (&str, Vec<OsString>) = match support() {
-        Support::Seatbelt => (
-            macos::SANDBOX_EXEC,
-            vec!["-p".into(), profile(policy)?.into()],
-        ),
-        Support::Bubblewrap(bwrap) => (bwrap, bwrap_args(policy, |path| path.is_dir())),
-        Support::Unavailable(reason) => return Err(refusal(reason)),
+    let mut confined = match support() {
+        Support::Seatbelt => Confined {
+            program: PathBuf::from(macos::SANDBOX_EXEC),
+            args: vec!["-p".into(), profile(policy)?.into()],
+            hold: Hold::default(),
+        },
+        Support::Bubblewrap(bwrap) => {
+            let (hold, closed) = hold_closed(policy)?;
+            let helper = linux::helper(bwrap, bwrap_args(policy, &closed));
+            Confined {
+                hold,
+                ..helper.map_err(|why| refusal(&why))?
+            }
+        }
+        Support::ProcessContainer => {
+            let (mut hold, closed) = hold_closed(policy)?;
+            let request = windows::request(program, args, policy, &closed);
+            hold.request = Some(request.map_err(|why| refusal(&why))?);
+            return Ok(Confined {
+                program: PathBuf::from(WINDOWS_HELPER),
+                args: Vec::new(),
+                hold,
+            });
+        }
+        Support::Unavailable(missing) => return Err(refusal(&missing.to_string())),
     };
-    wrapped.push(program.to_owned());
-    wrapped.extend_from_slice(args);
-    Ok(Confined {
-        program: PathBuf::from(helper),
-        args: wrapped,
-    })
+    confined.args.push(program.to_owned());
+    confined.args.extend_from_slice(args);
+    Ok(confined)
+}
+
+/// Stand-ins for what `policy` keeps closed and is missing, and the paths to close.
+fn hold_closed(policy: &Policy) -> Result<(Hold, Vec<PathBuf>), String> {
+    holds::hold(&policy.data_dir, &linux::kept_closed(policy)).map_err(|why| refusal(&why))
+}
+
+/// Like [`confine`], for a command without network that reaches the hosts of `proxy`. The
+/// command must be started with the returned input, when there is one.
+///
+/// # Errors
+///
+/// The sandbox cannot be enforced; the command must not run.
+pub fn confine_through(
+    proxy: &Proxy,
+    program: &OsStr,
+    args: &[OsString],
+    policy: &mut Policy,
+) -> Result<(Confined, Option<Stdio>), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let (input, launcher, mut all) = proxy.inside().map_err(|why| refusal(&why))?;
+        all.push(program.to_owned());
+        all.extend_from_slice(args);
+        let confined = confine(launcher.as_os_str(), &all, policy)?;
+        Ok((confined, Some(input)))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        policy.proxy = Some(proxy.port());
+        // Set inside the sandbox, after whatever environment the caller gives the command.
+        let mut all: Vec<OsString> = proxy.variables().into_iter().map(OsString::from).collect();
+        all.push(program.to_owned());
+        all.extend_from_slice(args);
+        Ok((confine("/usr/bin/env".as_ref(), &all, policy)?, None))
+    }
 }
 
 /// Where this process keeps secret files while their command runs. A confined command reads at

@@ -22,6 +22,9 @@ const REFUSAL: &str = "LUMEN_NO_PROMPT_TEXT";
 const FAILED: &str = "lumen: cannot start";
 /// Starts a command inside a sandbox and says why when it cannot.
 const EXEC: &str = "__lumen-exec";
+/// Starts a command inside a sandbox with a network of its own, with Lumen's proxy in it.
+#[cfg(target_os = "linux")]
+pub(super) const PROXIED: &str = "__lumen-proxied";
 /// Asks a copy whether it runs.
 const PROBE: &str = "__lumen-detach-probe";
 
@@ -82,6 +85,8 @@ pub(super) fn run(refusal: fn() -> String) -> Option<i32> {
     match first.as_deref().and_then(OsStr::to_str) {
         Some(FLAG) => return Some(become_command(args, refusal)),
         Some(EXEC) => return Some(report_exec(args)),
+        #[cfg(target_os = "linux")]
+        Some(PROXIED) => return Some(proxied(args)),
         Some(PROBE) => return Some(0),
         _ => {}
     }
@@ -415,6 +420,14 @@ fn report_exec(mut args: impl Iterator<Item = OsString>) -> i32 {
     };
     let err = login_env::system_command(&program).args(args).exec();
     eprintln!("{FAILED} [{token}] {}: {err}", program.to_string_lossy());
+    127
+}
+
+#[cfg(target_os = "linux")]
+#[expect(clippy::print_stderr, reason = "the only way a launcher can say why")]
+fn proxied(args: impl Iterator<Item = OsString>) -> i32 {
+    let err = crate::sandbox::handoff::become_command(args);
+    eprintln!("{FAILED}: {err}");
     127
 }
 

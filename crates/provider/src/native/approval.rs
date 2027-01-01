@@ -259,6 +259,9 @@ pub(crate) fn request_approval(
         required.or_else(|| leaves.then(|| lumen_i18n::tr("chat_agents.sandbox.leave_ask")));
     request.context.secrets = secrets;
     request.context.network = network;
+    // For a command that asks to leave, the reason above says it.
+    request.context.sandbox =
+        (name == "run_command" && !leaves).then(|| super::command_sandbox::standing(args));
     request.context.contained = contained && !explicit;
     match hook(request) {
         ApprovalDecision::Approve | ApprovalDecision::ApproveAlways => Ok(None),

@@ -212,6 +212,7 @@ fn main() {
         std::thread::spawn(lumen_cli::log_trust_override);
         // The copy agents start through; also removes those of builds nothing runs.
         lumen_core::proc::prepare_launcher();
+        lumen_core::sandbox::prepare();
         // Those of earlier processes that crashed or were killed.
         lumen_core::scratch::sweep_in_background();
         // Windows installs leave `lumen://` unregistered; packaged desktop launches claim it.

@@ -31,7 +31,7 @@
 - Fingerprint: manifest SHA-256 plus the rest of the plugin directory, plus the repository path for repository plugins.
 - Trust and enabling are separate. Only active plugins contribute command aliases, hooks, and MCP servers.
 - The consent for a format-2 plugin that declares `on_pre_tool_use` names that ability. While it stands, a plugin that changed or disappeared refuses every call it would judge; a repository plugin of the same id does not hide it.
-- Such a plugin that is not there to answer refuses the call; `onError: pass` covers only an answer that is none. It judges what an agent does through its tool calls. The limit is the user's own account: an unconfined agent in a terminal, a command while the sandbox is off, and any command on Windows run with the same rights as Lumen, and can change its files, end or replace its processes, and so get around the plugin.
+- Such a plugin that is not there to answer refuses the call; `onError: pass` covers only an answer that is none. It judges what an agent does through its tool calls. The limit is the user's own account: an unconfined agent in a terminal, a command while the sandbox is off, and any command on Windows without the sandbox helper run with the same rights as Lumen, and can change its files, end or replace its processes, and so get around the plugin.
 - Manage with `/plugin trust|enable|disable|reload`.
 
 ## Tool approval
@@ -55,16 +55,53 @@ Which code decides each call, and the planned consolidation: [tool-call policy](
 
 `lumen_common::sandbox` confines agent-run shell commands when the user chooses a level; it is off by default. See the [user guide](../guide/agent-chat.md#command-sandbox) for levels and the per-system matrix.
 
-- Mechanisms are helper programs (`/usr/bin/sandbox-exec`; `bwrap` from system folders only, never `PATH`, for plugins too), so no `unsafe` code is involved. A level that cannot be enforced refuses the command.
-- The macOS profile denies by default. Writable: the workspace, temporary folders and Lumen's scratch folders. Denied again afterwards: credential paths, the data folder, `.git/config` and `.git/hooks`.
+### What holds on each system
+
+| | macOS | Linux with `bwrap` | Windows with `wxc-exec.exe` | No mechanism |
+| --- | --- | --- | --- | --- |
+| Enforced by | `/usr/bin/sandbox-exec`, a profile that denies by default | bubblewrap namespaces and a system call filter | Microsoft MXC process container | Nothing |
+| Files it reads | All of yours but the hidden ones | Same; `/tmp` and `/run` of other programs are not there | Same | A chosen level refuses the command; at Off all of yours |
+| Files it writes | Workspace, temporary folders, Lumen's scratch folders, the shared git directory of a linked worktree | Same | Same | As above |
+| Closed in writable folders | `.git` itself, and in it `config`, `config.worktree`, `commondir`, `hooks`, and nested repositories in `modules` and `worktrees` cannot be added, moved or reconfigured | Same names; all of `modules` and `worktrees` is read-only but for the workspace's own entry | Same as Linux | Nothing |
+| The same for a name that is missing | The profile denies the name | An empty stand-in while the command runs | As Linux | |
+| Network at No network | None | None: an empty network namespace | None | |
+| A host list | Yes, through a loopback port | Yes, through a port inside the sandbox | No | |
+| Unix sockets of other programs | Closed, but for name lookup | Closed: no Unix socket can be made | Not applicable | |
+| Processes | Signals only its own | Sees only its own | Ends with the command | Windows: a job object ends what it leaves running, and limits nothing else |
+| Hidden | Credential folders and files, Lumen's data folder, secret files of other commands, launcher locks | Same | Same, and the Windows places for them | Nothing |
+| Asking for the network | `network: true`, a card only a person answers | Same | Same | |
+| Running unasked, asking to leave | Yes, `outside_sandbox: true` | Yes | No | |
+| It cannot be set up | The command is refused, and Settings and the card say why | Same | Same | Same |
+
+Plugins that run a program have a [sandbox of their own](../guide/plugins.md#sandbox-for-command-plugins): only granted folders are readable, and there is no network on macOS and on Linux with `bwrap`; with `unshare` only the network is closed; on Windows there is none, and the consent dialog says so.
+
+What was verified: the macOS and Linux columns by tests that run confined commands (`common/src/sandbox/tests.rs`, `lumen-cli/tests/sandbox_hosts.rs`), which fail rather than skip on the Linux runners when there is no sandbox. The Windows column with the helper follows Microsoft's documentation and **has not run against the real helper**: no runner has it, and Lumen does not fetch it. There it rests on the check below.
+
+### How it is built
+
+- Mechanisms are helper programs, so no `unsafe` code is involved. `bwrap` is taken from system folders only, never `PATH`, and only when this user can change neither the file nor its folder; the same holds for plugins. A level that cannot be enforced refuses the command.
+- `sandbox::support` starts a confined command before Lumen says that it can confine one. `Standing` turns that and the setting into the one sentence that Settings and the approval card show.
 - The scratch folders (`lumen_common::scratch`) have random names, are made with mode `0700` and never reused when they exist. A command without one does not run. A lock file beside each says that its owner runs; the sweep at the start removes only folders of this user whose lock is free.
 - A linked worktree's shared git directory becomes writable only when it links back to the workspace and owns the named `worktrees` entry, so a rewritten `.git` file opens nothing.
+- `commondir` in a git directory names another folder that git then takes `config` and `hooks` from, and a `config` can name a program that `git status` starts. It is closed for that reason, and so is moving a prepared folder into `modules` or `worktrees`. `git worktree add` therefore needs to run outside the sandbox.
+- Stand-ins (`common/src/sandbox/holds.rs`): bubblewrap and Windows protect files, not names. What is missing is made empty for the time of the command (a folder; for `commondir` a file that says `.`, which to git is the same as none) and removed when the last command that relies on it ends. Git shows none of them. Records lie in `sandbox-holds` of the data folder; after a crash the next command cleans up. A file system that ignores case, and a link in such a place, refuse the command on Linux.
+- The system call filter (`seccomp.rs`) refuses every socket family but internet and netlink (`socketpair` works), `io_uring`, key rings, and programs for another processor. It is a sealed memory file that the system's shell opens for `bwrap --seccomp`.
+- The host list (`proxy.rs`, `handoff.rs`) opens one way out of a command without network. On macOS the profile allows one loopback port. On Linux Lumen's verified launcher, the first program inside, opens the port in the sandbox's own network and hands the listening socket to Lumen, so no other program can reach the proxy. The proxy resolves a name only after the list allows it, and follows no listed name to a private or loopback address. It has no control interface.
+- Windows (`windows.rs`): the helper is used only at `C:\Program Files\MXC\wxc-exec.exe`, when a file cannot be made in its folder with this user's rights, when it is signed by Microsoft, held open so that nobody replaces it, and after a command confined by it was refused a write outside, a write to a protected folder, a hidden file and a loopback connection. One of these going through means no sandbox.
+- Variables an ACP agent asks for are set inside the sandbox: on the helper, `LD_PRELOAD` would run the agent's code outside.
 - Workspace gate hooks run under the same policy, rooted in the folder they run in, unless their trusted entry says `"sandbox": false`.
 - Network access for one command is an explicit approval (`ApprovalContext::network`), and so is running outside the sandbox in the "ask to leave" mode. That mode marks other commands `ApprovalContext::contained`; only the desktop `ask` and `accept edits` hooks approve them unasked, so `deny` policies and other hosts keep their answer.
-- The host list (`common/src/sandbox/proxy.rs`, macOS only) opens one loopback port in the profile. Its limits: the proxy trusts the host name a client sends (domain fronting and uploads to a listed host are possible), any local process may use the port while the command runs, and a listed `localhost` reaches every local TCP service.
 - One-click approval (`approval_risk::allows_one_click`) reads a small subset of the shell and refuses the rest. It is a reading aid: a plain command still runs whatever the named program does.
-- Running unasked inside the sandbox (macOS only) protects the machine outside the workspace, not the workspace: commands may delete or rewrite project files. Entries that programs run by themselves (`macos.rs` `RUN_LATER`, and `.git/config` and `.git/hooks`) stay closed; build files, nested repositories and settings below the top folder do not.
-- Limits: reads outside the credential list are allowed; environment variables given to a command are readable by it; Linux at the Workspace level shares the network namespace; a kernel or `sandbox-exec` flaw is outside this model. Landlock is not used: it can only allow paths, so it cannot hide a credential folder inside a readable tree, and it does not control pathname Unix sockets.
+
+### Limits
+
+- Reads outside the credential list are allowed; environment variables given to a command are readable by it. At the Workspace level local TCP services are reachable.
+- Running unasked inside the sandbox protects the machine outside the workspace, not the workspace: commands may delete or rewrite project files. Entries that programs run by themselves (`policy.rs` `RUN_LATER`) stay closed at the top of writable folders; build files, nested repositories and settings below the top folder do not. A nested repository added to the index can name a program in its own configuration, which your next `git status` in the outer one starts.
+- A hard link made before the command is the file itself: if one name lies in the workspace, the command can change it, wherever the other name is. A command cannot make such a link to a file it may not write.
+- The host list trusts the host name a client sends (domain fronting and uploads to a listed host are possible), and a listed `localhost` reaches every local TCP service. On macOS any local process may use the port while the command runs.
+- Linux: a credential file that another program replaces while a command runs is readable to that command until it ends; credential folders are not affected. Deleting an empty stand-in from outside while a command runs opens its name to that command.
+- Linux: two commands at once, one confined to a folder that holds the other's workspace, can race the start of the second by putting a link in place of its workspace.
+- A kernel, `sandbox-exec` or MXC flaw is outside this model. Landlock is not used: it can only allow paths, so it cannot hide a credential folder inside a readable tree or close one name in a writable folder, and there is no safe wrapper for it among Lumen's dependencies.
 
 ## Secrets typed for a command
 
@@ -212,7 +249,7 @@ HTTPS requests and websockets (browser control and the chat connectors) use the 
 
 - Some `lumen-state` APIs still return `Result<_, String>`.
 - Companion built-in HTTPS is tested with a rustls client and an opt-in headless Chrome run; a physical phone and an external TLS reverse proxy are still unverified.
-- Windows and Linux permission, sandbox and terminal-daemon paths are not verified at runtime outside CI.
+- Windows and Linux permission, sandbox and terminal-daemon paths are not verified at runtime outside CI. The Windows command sandbox has not run with Microsoft's helper at all.
 
 ### Outbound fetch DNS pinning
 

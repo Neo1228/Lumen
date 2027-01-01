@@ -15,6 +15,8 @@ mod shell_env;
 mod tree;
 pub mod turn_env;
 
+#[cfg(target_os = "linux")]
+pub(crate) use detach::proxy_launcher;
 #[cfg(any(test, feature = "test-support"))]
 pub use detach::stage_launcher_problem;
 #[cfg(all(unix, any(test, feature = "test-support")))]
@@ -48,7 +50,7 @@ pub use shell_env::{
 pub use tree::kill_groups;
 pub use tree::kill_process_tree;
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
@@ -218,26 +220,34 @@ pub fn engine_git() -> Command {
     command
 }
 
+/// The program and arguments of [`script_command`]. On Windows the arguments are written as
+/// `cmd` must read them.
+#[must_use]
+pub fn script_parts(unix_flag: &str, script: &str) -> (OsString, Vec<OsString>) {
+    if cfg!(windows) {
+        // `/S` strips exactly the outer quote pair and keeps the rest.
+        ("cmd".into(), vec![format!("/D /S /C \"{script}\"").into()])
+    } else {
+        ("/bin/sh".into(), vec![unix_flag.into(), script.into()])
+    }
+}
+
 /// `/bin/sh <unix_flag> script`, or `cmd /D /S /C "script"` on Windows. The
 /// Windows script is passed verbatim: `cmd` does not parse the backslash
 /// escaping `Command::arg` applies to quotes.
 #[must_use]
 pub fn script_command(unix_flag: &str, script: &str) -> Command {
+    let (shell, args) = script_parts(unix_flag, script);
+    let mut command = command(shell);
     #[cfg(windows)]
-    let mut command = {
+    {
         use std::os::windows::process::CommandExt;
-        let _ = unix_flag;
-        let mut command = command("cmd");
-        // `/S` strips exactly the outer quote pair and keeps the rest.
-        command.raw_arg(format!("/D /S /C \"{script}\""));
-        command
-    };
+        for arg in args {
+            command.raw_arg(arg);
+        }
+    }
     #[cfg(not(windows))]
-    let mut command = {
-        let mut command = command("/bin/sh");
-        command.arg(unix_flag).arg(script);
-        command
-    };
+    command.args(args);
     // A login shell reads the startup files in the home folder.
     crate::host::isolate(&mut command);
     command

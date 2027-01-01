@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use lumen_common::sandbox::{Reach, Standing};
 use lumen_provider::{AgentQuestion, ApprovalKind, QuestionOption};
 
 use crate::State;
@@ -145,6 +146,30 @@ impl State {
                     description: Some("Run the unit tests before opening the pull request".into()),
                     reason: Some("The command writes build output outside the workspace".into()),
                     blocked_path: Some("/var/cache/lumen/target/debug/deps".into()),
+                    ..Default::default()
+                },
+            },
+        );
+    }
+
+    /// A command of Lumen Native, with what the command sandbox comes to for it.
+    pub(crate) fn scene_agent_sandbox(&mut self, standing: Standing) {
+        let network = matches!(
+            standing,
+            Standing::Confined {
+                reach: Reach::Everything,
+                ..
+            }
+        );
+        self.scene_agent_request(
+            "run_command",
+            "run_command cargo fetch",
+            ApprovalExtra {
+                kind: ApprovalKind::Tool,
+                always_label: None,
+                context: lumen_provider::ApprovalContext {
+                    network,
+                    sandbox: Some(standing),
                     ..Default::default()
                 },
             },

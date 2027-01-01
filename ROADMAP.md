@@ -24,5 +24,5 @@ Open items that the documentation already names, collected in one place. This is
 
 ## Security
 
-- Sandbox agent commands on Windows ([command sandbox](docs/guide/agent-chat.md#command-sandbox)).
+- Try the Windows [command sandbox](docs/guide/agent-chat.md#command-sandbox) with Microsoft's helper, which no test machine has, and add the host list and Ask to leave there.
 - Enforce remote `authorized_keys` options, verify Windows and Linux permission and sandbox paths at run time, and test the companion with a physical phone and an external TLS proxy ([open risks](docs/architecture/security.md#open-risks-and-unverified-areas)).

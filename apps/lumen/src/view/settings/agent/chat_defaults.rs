@@ -1,6 +1,7 @@
 //! Default model, permission and reasoning of new chats.
 
 use super::*;
+use crate::state::sandbox_sentence;
 use crate::view::pickers::mode_desc_id;
 use crate::view::settings::rows::settings_switch_row_ex;
 
@@ -36,7 +37,7 @@ fn sandbox_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             state,
             cols,
             "chat_agents.sandbox.title",
-            state.command_sandbox_explanation(),
+            &sandbox_sentence(state.command_sandbox_standing()),
             &choice_options(state.command_sandbox_choice(), &sandbox_choices(state)),
             kp,
             State::set_command_sandbox_choice,

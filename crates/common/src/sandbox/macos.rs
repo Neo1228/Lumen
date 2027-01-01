@@ -1,9 +1,10 @@
 //! The Seatbelt profile: everything is denied unless listed.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use super::{Policy, Support, refusal, resolved};
+use super::policy::RUN_LATER;
+use super::{Missing, Policy, Support, refusal, resolved};
 
 pub(super) const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
@@ -64,7 +65,7 @@ pub(super) fn probe() -> Support {
     if works {
         Support::Seatbelt
     } else {
-        Support::Unavailable("sandbox-exec does not work here (is Lumen itself sandboxed?)")
+        Support::Unavailable(Missing::NoSeatbelt)
     }
 }
 
@@ -113,20 +114,6 @@ fn literal_regex(path: &Path) -> Result<String, String> {
     Ok(out)
 }
 
-/// Entries of a project folder whose content an editor, agent or shell runs by itself.
-const RUN_LATER: [&str; 10] = [
-    ".agents",
-    ".claude",
-    ".codex",
-    ".cursor",
-    ".envrc",
-    ".gemini",
-    ".husky",
-    ".lumen",
-    ".mcp.json",
-    ".vscode",
-];
-
 /// `name` in any spelling the file system takes for the same entry.
 fn any_case(name: &str) -> String {
     name.chars()
@@ -169,6 +156,73 @@ fn deny_later_run(text: &mut String, policy: &Policy) -> Result<(), String> {
     Ok(())
 }
 
+/// Deny what git takes configuration or programs from in the repository `dir`, and in those of
+/// its submodules and linked worktrees.
+fn deny_git_trusted(text: &mut String, dir: &Path) -> Result<(), String> {
+    let files = ["commondir", "config", "config.worktree"]
+        .map(any_case)
+        .join("|");
+    let nested = ["modules", "worktrees"].map(any_case).join("|");
+    let hooks = any_case("hooks");
+    // At any depth below the nested ones, also for a repository made while the command runs.
+    text.push_str(&format!(
+        "(deny file-write* (regex #\"^{}/(({nested})/.+/)?({hooks}(/|$)|({files})$)\"))\n",
+        literal_regex(dir)?
+    ));
+    // A folder is moved without a look at what is in it: no nested repository can be moved
+    // away, and none prepared elsewhere moved in.
+    let (mut repositories, mut containers) = (Vec::new(), Vec::new());
+    nested_repositories(dir, &mut repositories, &mut containers)?;
+    for repository in &repositories {
+        text.push_str(&format!(
+            "(deny file-write* (regex #\"^{}/({nested})$\"))\n",
+            literal_regex(repository)?
+        ));
+    }
+    for container in &containers {
+        text.push_str(&format!(
+            "(deny file-write* (regex #\"^{}/[^/]+$\"))\n",
+            literal_regex(container)?
+        ));
+    }
+    Ok(())
+}
+
+/// More nested repositories than this are not looked at.
+const MAX_NESTED: usize = 1024;
+
+/// `dir`, the repositories below its `modules` and `worktrees`, and the folders that directly
+/// hold one: the name of a submodule may have several parts.
+fn nested_repositories(
+    dir: &Path,
+    repositories: &mut Vec<PathBuf>,
+    containers: &mut Vec<PathBuf>,
+) -> Result<(), String> {
+    repositories.push(dir.to_path_buf());
+    let mut open: Vec<PathBuf> = ["modules", "worktrees"].map(|name| dir.join(name)).into();
+    while let Some(container) = open.pop() {
+        let Ok(entries) = std::fs::read_dir(&container) else {
+            continue;
+        };
+        containers.push(container);
+        if repositories.len() + containers.len() > MAX_NESTED {
+            return Err(refusal("the repository has too many submodules to protect"));
+        }
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                continue;
+            }
+            if path.join("HEAD").exists() {
+                nested_repositories(&path, repositories, containers)?;
+            } else {
+                open.push(path);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The profile for `policy`. Later rules win, so the denials come last.
 ///
 /// # Errors
@@ -201,11 +255,7 @@ pub fn profile(policy: &Policy) -> Result<String, String> {
     for dir in &policy.git_dirs {
         // Not the folder itself: a command must not move it aside and put another in its place.
         text.push_str(&format!("(deny file-write* (literal {}))\n", quoted(dir)?));
-        let base = literal_regex(dir)?;
-        text.push_str(&format!(
-            "(deny file-write* (regex #\"^{base}/((modules|worktrees)/.+/)?\
-             ([hH][oO][oO][kK][sS](/|$)|[cC][oO][nN][fF][iI][gG](\\.[wW][oO][rR][kK][tT][rR][eE][eE])?$)\"))\n"
-        ));
+        deny_git_trusted(&mut text, dir)?;
     }
     if policy.guard_later_run {
         deny_later_run(&mut text, policy)?;
