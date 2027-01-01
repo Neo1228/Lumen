@@ -59,6 +59,7 @@ normalise_tree() {
     -e 's#GATE_HOME[^ "]*#GATE_HOME#g' \
     -e "s#/private$ws#GATE_WS#g" \
     -e "s#$ws#GATE_WS#g" \
+    -e 's#(/private)?/tmp/lgate-[A-Za-z0-9]+/lg-[^ "]*#GATE_HOME#g' \
     -e 's#/private/tmp/lg-[^ "]*#GATE_HOME#g' \
     -e 's#/tmp/lg-[^ "]*#GATE_HOME#g' \
     -e 's/(s[0-9]+)-[0-9]{9,}/\1-T/g' \
@@ -112,10 +113,10 @@ if [ "${1:-}" = "__render" ]; then
   BIN="${GATE_BIN:?}"
   WS="${GATE_WS:?}"
   OUT="${GATE_OUT:?}"
-  # One fixed directory per scene, not a random one: several panes print this path, and the
+  # One directory per scene with a fixed name: several panes print this path, and the
   # width of random characters would move the pixels from run to run. Scenes render in
   # parallel, but never the same scene twice at once.
-  home="/tmp/${GATE_HOME_PREFIX:-lg}-$scene"
+  home="${GATE_HOME:?}-$scene"
   rm -rf "$home"
   mkdir -p "$home"
   png="$home/out.png"
@@ -173,25 +174,39 @@ if [ "${#SCENES[@]}" -eq 0 ]; then
   exit 2
 fi
 
-# Fixed working directory: the inspector file tree and status bar show the workspace
-# name. Concurrent gate runs would delete each other's workspace, so serialise them
-# with a mkdir lock.
-LOCK="${GATE_LOCK:-/tmp/lumen-gate.lock}"
-until mkdir "$LOCK" 2>/dev/null; do
-  # Reclaim a lock older than 15 minutes (crashed run).
-  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +15 2>/dev/null)" ]; then rmdir "$LOCK" 2>/dev/null || true; fi
-  sleep 2
+# A structure run works in a folder of its own, so runs cannot meet. A pixel run cannot: paths are
+# on screen, and random characters in them would move the pixels. Those runs share fixed names
+# and wait for each other. GATE_WORKSPACE, GATE_LOCK and GATE_HOME_PREFIX move the names (a stress
+# run beside another gate); pixel hashes then match only a baseline recorded under the same ones.
+#
+# The name is made like one of mktemp, from digits of one width: some scenes wrap this path.
+RUN=""
+until [ -n "$RUN" ]; do
+  digits="$(od -An -N16 -tu8 /dev/urandom | tr -dc 2-9 | cut -c1-6)"
+  [ "${#digits}" -eq 6 ] || continue
+  if mkdir -m 700 "/tmp/lgate-$digits" 2>/dev/null; then RUN="/tmp/lgate-$digits"; fi
 done
-# GATE_WORKSPACE, GATE_LOCK and GATE_HOME_PREFIX move the workspace, the lock and the per-scene
-# home directories (a stress run beside another gate). The workspace name and the home path are
-# on screen, so pixel hashes only match a baseline recorded under the same names.
-WS="${GATE_WORKSPACE:-/tmp/lumen-gate-ws}"
+LOCK=""
+if [ "$STRUCTURE" = 1 ]; then
+  WS="$RUN/lumen-gate-ws"
+  GATE_HOME="$RUN/lg"
+else
+  LOCK="${GATE_LOCK:-/tmp/lumen-gate.lock}"
+  until mkdir "$LOCK" 2>/dev/null; do
+    # Reclaim a lock older than 15 minutes (crashed run).
+    if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +15 2>/dev/null)" ]; then rmdir "$LOCK" 2>/dev/null || true; fi
+    sleep 2
+  done
+  WS="${GATE_WORKSPACE:-/tmp/lumen-gate-ws}"
+  GATE_HOME="/tmp/${GATE_HOME_PREFIX:-lg}"
+fi
+export GATE_HOME
 TMP_OUT="$(mktemp -d "${TMPDIR:-/tmp}/lumen-gate-out-XXXXXX")"
 RETRY_OUT="$TMP_OUT/retry"
 mkdir "$RETRY_OUT"
 cleanup() {
-  rm -rf "$WS" "$WS.bin" "$TMP_OUT"
-  rmdir "$LOCK" 2>/dev/null || true
+  rm -rf "$WS" "$WS.bin" "$TMP_OUT" "$RUN"
+  [ -z "$LOCK" ] || rmdir "$LOCK" 2>/dev/null || true
 }
 trap cleanup EXIT
 
