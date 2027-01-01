@@ -118,6 +118,14 @@ fn relaunch_without_console(args: &[String]) {
     }
 }
 
+/// A window that an agent opened starts again without what the agent was started with, and
+/// on macOS once more for the allocator setting.
+fn restart_for_window() {
+    lumen_core::proc::restore_prompts();
+    #[cfg(target_os = "macos")]
+    tune_malloc();
+}
+
 /// macOS malloc keeps freed blocks of 128 KiB and more resident in its large-block cache and
 /// rarely reuses them for a growing session store: a 2,000-message history measured 75 MB with
 /// the cache off and 176–672 MB with it on, nearly all of it "Malloc Large (empty)" in `vmmap`.
@@ -151,7 +159,7 @@ fn main() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Started as an agent's launcher, or by `ssh` to ask for a passphrase or a confirmation.
-    let helper = lumen_core::proc::launcher_main();
+    let helper = lumen_core::proc::launcher_main(state::i18n::agent_prompt_refusal);
     if let Some(code) = helper.or_else(|| state::askpass_helper(&args)) {
         std::process::exit(code);
     }
@@ -190,10 +198,9 @@ fn main() {
     // desktop lock and consumes forwarded launches; `--new-window [path]` skips the lock and
     // joins the shared window registry instead.
     let new_window = lumen_cli::open::wants_new_window(&args);
-    // Before any thread exists: the restart replaces this process.
-    #[cfg(target_os = "macos")]
+    // Before any thread exists: a restart replaces this process.
     if !headless {
-        tune_malloc();
+        restart_for_window();
     }
     // A Dock, Finder or launcher start gets a stub `PATH` and none of the shell's exports, so
     // agent CLIs, `gh` and provider keys would look missing. The login shell is asked on a
@@ -203,8 +210,8 @@ fn main() {
         lumen_core::proc::login_env::begin();
         // Off the main thread: it waits for the login shell's answer.
         std::thread::spawn(lumen_cli::log_trust_override);
-    }
-    if !headless {
+        // The copy agents start through; also removes those of builds nothing runs.
+        lumen_core::proc::prepare_launcher();
         // Those of earlier processes that crashed or were killed.
         lumen_core::scratch::sweep_in_background();
         // Windows installs leave `lumen://` unregistered; packaged desktop launches claim it.

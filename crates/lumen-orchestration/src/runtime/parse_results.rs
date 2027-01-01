@@ -203,6 +203,10 @@ pub(super) fn worker_report(
     if output.timed_out {
         return Ok((false, "worker timed out".to_owned()));
     }
+    // Never ran: like a process that could not be started, not the work's doing.
+    if let Some(why) = lumen_common::proc::launch_failure(output.code, &output.stderr) {
+        return Err(format!("cannot start agent {why}"));
+    }
     if let Some(report) = stated_report(output) {
         return Ok(report);
     }

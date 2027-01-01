@@ -95,7 +95,7 @@ impl Upstream {
             return Ok(Self::Http(Arc::new(Http::new(config, events, secrets))));
         }
         let program = lumen_common::proc::resolve_program(&config.command);
-        let mut command = lumen_common::proc::command(lumen_common::host::program(program));
+        let mut command = lumen_common::proc::agent_command(lumen_common::host::program(program));
         command.args(&config.args).env_clear();
         for (key, value) in server_env(&config.env) {
             command.env(key, value);

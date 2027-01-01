@@ -206,11 +206,8 @@ impl Orchestrator {
                 ..report
             }));
         };
-        if request.depth > self.config.max_worker_depth {
-            let why = format!(
-                "worker nesting depth {} exceeds the limit {}",
-                request.depth, self.config.max_worker_depth
-            );
+        let max = self.config.max_worker_depth;
+        if let Err(why) = may_spawn(request.depth, max, self.store.data_dir()) {
             fail(report, why);
             return Ok(());
         }
@@ -289,6 +286,19 @@ impl Orchestrator {
         self.step(DispatchStep::HandedOver);
         Ok(())
     }
+}
+
+/// A worker nests only so deep, and with the sandbox on no agent starts without the launcher.
+fn may_spawn(depth: u32, max: u32, data_dir: &Path) -> Result<(), String> {
+    if depth > max {
+        return Err(format!(
+            "worker nesting depth {depth} exceeds the limit {max}"
+        ));
+    }
+    if lumen_common::sandbox::load_level(data_dir) == lumen_common::sandbox::Level::Off {
+        return Ok(());
+    }
+    lumen_common::proc::require_launcher()
 }
 
 /// Say on the task that its cancelled agent has not returned.

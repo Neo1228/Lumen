@@ -220,7 +220,7 @@ pub(super) fn server_env(
 impl McpClient {
     pub(super) fn spawn(cwd: &Path, config: &McpServerConfig) -> Result<Self, McpError> {
         let program = lumen_common::proc::resolve_program(&config.command);
-        let mut cmd = lumen_common::proc::command(lumen_common::host::program(program));
+        let mut cmd = lumen_common::proc::agent_command(lumen_common::host::program(program));
         cmd.args(&config.args).env_clear();
         for (key, value) in server_env(&config.env) {
             cmd.env(key, value);
@@ -744,6 +744,35 @@ mod tests {
         assert_eq!(seen, total);
         assert!(reader.join().is_ok());
     }
+    #[cfg(unix)]
+    #[test]
+    fn a_server_starts_through_the_launcher() {
+        let dir = lumen_common::testutil::TestDir::new("mcp-launcher");
+        let (log, stand_in) = (dir.join("launched"), dir.join("launcher"));
+        lumen_common::testutil::write_script(
+            &stand_in,
+            &format!(
+                "#!/bin/sh\necho \"$1 $3\" >> '{}'\nshift 2\nexec \"$@\"\n",
+                log.display()
+            ),
+        );
+        let config = McpServerConfig {
+            name: "quick".to_string(),
+            command: "/bin/sh".to_string(),
+            args: vec!["-c".to_string(), "sleep 600".to_string()],
+            env: std::collections::BTreeMap::new(),
+            url: None,
+            headers: std::collections::BTreeMap::new(),
+        };
+        lumen_common::proc::use_launcher_for_tests(Some(&stand_in));
+        let client = McpClient::spawn(Path::new("/tmp"), &config);
+        lumen_common::proc::use_launcher_for_tests(None);
+        lumen_common::testutil::wait_for("the launcher", || {
+            std::fs::read_to_string(&log).is_ok_and(|said| said == "__lumen-detach /bin/sh\n")
+        });
+        drop(client);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_server_that_stops_reading_cannot_block_a_write_forever() {

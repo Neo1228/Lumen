@@ -108,6 +108,30 @@ fn state() -> MutexGuard<'static, State> {
 pub const PLUGIN_COPIES: &str = "plugin-copies";
 const COPY_PREFIX: &str = "lumen-plugin-";
 
+/// Where the copies that Lumen starts agents through are kept. A confined command may read
+/// and run what is there and never write it: [`Policy`](crate::sandbox::Policy) refuses a
+/// writable folder that holds it, a temporary folder included, and denies writes to it.
+#[must_use]
+pub fn launcher_root(home: &Path) -> PathBuf {
+    home.join(".cache").join("lumen-launcher")
+}
+
+/// Make `folder`, or accept the one that is there, only when it is this user's alone.
+pub(crate) fn private_folder(folder: &Path) -> io::Result<()> {
+    match create_folder(folder) {
+        Err(err) if err.kind() != io::ErrorKind::AlreadyExists => return Err(err),
+        _ => {}
+    }
+    let meta = std::fs::symlink_metadata(folder)?;
+    if !is_own_folder(&meta) || !is_private(&meta) {
+        return Err(io::Error::other(format!(
+            "{} is not a private folder",
+            folder.display()
+        )));
+    }
+    Ok(())
+}
+
 /// A private folder in [`PLUGIN_COPIES`], removed when dropped. One that a crash left is removed
 /// when the next one is made.
 #[derive(Debug)]
@@ -118,17 +142,7 @@ impl CopyFolder {
     /// No private folder can be made in `data_dir`.
     pub fn make(data_dir: &Path) -> io::Result<Self> {
         let root = data_dir.join(PLUGIN_COPIES);
-        match create_folder(&root) {
-            Err(err) if err.kind() != io::ErrorKind::AlreadyExists => return Err(err),
-            _ => {}
-        }
-        let meta = std::fs::symlink_metadata(&root)?;
-        if !is_own_folder(&meta) || !is_private(&meta) {
-            return Err(io::Error::other(format!(
-                "{} is not a private folder",
-                root.display()
-            )));
-        }
+        private_folder(&root)?;
         sweep_in(&root);
         Ok(Self(Some(make_named(&root, COPY_PREFIX)?)))
     }
