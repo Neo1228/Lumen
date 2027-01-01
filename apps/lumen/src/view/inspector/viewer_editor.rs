@@ -9,7 +9,7 @@ use crate::state::{
     SemanticSpan,
 };
 use crate::theme_tokens::fg_u8;
-use crate::view::chat::code::highlight_with_carry;
+use crate::view::chat::code::{self, highlight_with_carry};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
 use crate::view::prelude::*;
@@ -20,6 +20,7 @@ use crate::view::theme::{
     code_str, code_text, divider, edges, fg_text, muted,
 };
 use crate::view::widgets::{is_hovered, small_button, spacer};
+use lumen_core::textlines::LineSource;
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 
@@ -55,6 +56,27 @@ pub(super) fn virtual_text_overlay(text: &str, x: f32, height: f32, size: f32) -
     El::mono(text.to_owned(), size, muted())
         .size(Size::Fixed(width), Size::Fixed(height))
         .absolute(x, 0.0)
+}
+
+/// The tree-sitter colours of `chunk` of the read-only viewer, which starts at column `start`.
+fn tree_pieces(
+    state: &State,
+    lang: &str,
+    line_index: usize,
+    chunk: &str,
+    start: usize,
+) -> Option<Vec<(String, Color)>> {
+    let lines = &state.inspector().viewer?.lines;
+    let table = code::file(lang, lines)?;
+    let colours = table.get(line_index)?.as_ref()?;
+    let line = lines.line(line_index);
+    let at = line
+        .char_indices()
+        .nth(start)
+        .map_or(line.len(), |(at, _)| at);
+    // A chunk with hidden characters is drawn spelled out, by the tokenizer.
+    let same = line.get(at..)?.starts_with(chunk) && !lumen_core::visible::has_hidden(chunk);
+    same.then(|| code::segments(lang, chunk, at, colours))
 }
 
 /// The code text of one wrapped row, with semantic tokens when the server sent any (else the
@@ -104,7 +126,11 @@ pub(super) fn editor_line_code(
         .iter()
         .any(|span| span.from < chunk_range.1 && span.to > chunk_range.0);
     if !has_tokens {
-        for (text, color) in highlight_with_carry(chunk, lang, carry) {
+        let pieces = (!editing)
+            .then(|| tree_pieces(state, lang, line_index, chunk, chunk_range.0))
+            .flatten()
+            .unwrap_or_else(|| highlight_with_carry(chunk, lang, carry));
+        for (text, color) in pieces {
             if text.is_empty() {
                 continue;
             }

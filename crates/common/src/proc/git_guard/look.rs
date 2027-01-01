@@ -131,7 +131,7 @@ pub(crate) fn marks_of_git(root: &Path) -> Option<Vec<FileMark>> {
 pub(super) struct Look {
     end: Instant,
     /// How often git was asked.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     asked: std::sync::atomic::AtomicUsize,
 }
 
@@ -140,12 +140,12 @@ impl Look {
         let now = Instant::now();
         Self {
             end: now.checked_add(LOOK_TIME).unwrap_or(now),
-            #[cfg(test)]
+            #[cfg(all(test, unix))]
             asked: Default::default(),
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn asked(&self) -> usize {
         self.asked.load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -192,7 +192,7 @@ impl Look {
         if left.is_zero() {
             return Err(refused(Why::Slow));
         }
-        #[cfg(test)]
+        #[cfg(all(test, unix))]
         self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut command = git_command();
         command

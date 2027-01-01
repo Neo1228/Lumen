@@ -38,6 +38,8 @@ pub(super) struct MarkdownCtx<'a> {
     pub(super) mermaid: bool,
     /// The chat message these blocks are of.
     pub(super) owner: Option<Owner>,
+    /// The message still streams: code in it may be incomplete.
+    pub(super) live: bool,
     /// Where the active find match is in the block being built, when it is in this one.
     pub(super) focus: Cell<Option<usize>>,
 }
@@ -62,6 +64,7 @@ fn markdown_ctx<'a>(
         },
         mermaid,
         owner: None,
+        live: false,
         focus: Cell::new(None),
     }
 }
@@ -76,6 +79,7 @@ pub(in crate::view) struct InChat {
     pub(in crate::view) first_code: usize,
     /// Where the first of these blocks starts in the message's plain text.
     pub(in crate::view) plain_start: usize,
+    pub(in crate::view) live: bool,
 }
 
 /// File preview metrics: 1.7 line height and 0.75em block margins for reading a document, instead
@@ -186,6 +190,7 @@ pub(in crate::view) fn build_markdown_items_in(
 ) -> Items {
     let mut ctx = markdown_ctx(state, chat_w, body_size, body_color, false);
     ctx.owner = chat.owner;
+    ctx.live = chat.live;
     let mut column = Column::new(span);
     let mut block_seq = chat.first_code;
     let mut start = chat.plain_start;
