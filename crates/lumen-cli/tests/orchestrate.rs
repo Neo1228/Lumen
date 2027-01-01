@@ -879,6 +879,61 @@ fn a_signal_ends_what_the_command_drives_and_leaves_the_run_for_a_resume() {
     }
 }
 
+/// What asks for a password on a terminal would be stopped there, and wait for ever: the
+/// command's agents and gate commands have no terminal at all, and are told why.
+#[test]
+fn agents_and_gates_of_a_command_at_a_terminal_have_no_terminal() {
+    use lumen_orchestration::model::TaskState;
+    use std::io::Read as _;
+
+    let dir = TestDir::with_prefix("lumen-cli", "orch-no-terminal");
+    let (data, work) = (dir.join("data"), dir.join("work"));
+    let agent = "if (: </dev/tty) 2>/dev/null; then echo has; else echo none; fi > tty; \
+                 printf %s \"$GIT_TERMINAL_PROMPT\" > git; \
+                 \"$SSH_ASKPASS\" \"me@host's password: \" 2> said; echo $? > answered";
+    let gate = "! (: </dev/tty) 2>/dev/null";
+    let (engine, run) = one_task_run(&data, &work, agent, Some(gate));
+
+    let pair = portable_pty::native_pty_system()
+        .openpty(portable_pty::PtySize::default())
+        .expect("pty");
+    let mut command = at_a_terminal(cli_bin());
+    command.args([
+        "orchestrate",
+        "recover",
+        "--drive",
+        "--run",
+        &run,
+        "--data-dir",
+    ]);
+    command.arg(&data);
+    command.cwd(&work);
+    command.env_remove("SSH_ASKPASS");
+    let mut child = pair.slave.spawn_command(command).expect("CLI");
+    drop(pair.slave);
+    let mut reader = pair.master.try_clone_reader().expect("reader");
+    let drain = std::thread::spawn(move || {
+        let mut shown = Vec::new();
+        // Ends with an error on some systems once the other side is closed.
+        let _ = reader.read_to_end(&mut shown);
+    });
+    assert!(child.wait().expect("CLI").success());
+    drop(pair.master);
+    drain.join().expect("drain");
+
+    let noted = |name: &str| std::fs::read_to_string(work.join(name)).expect(name);
+    assert_eq!(noted("tty"), "none\n");
+    assert_eq!(noted("git"), "0");
+    assert_eq!(noted("answered"), "1\n");
+    let said = noted("said");
+    assert!(
+        said.contains("no terminal") && said.contains("password"),
+        "{said}"
+    );
+    let task = engine.run(&run).expect("run").tasks[0].clone();
+    assert_eq!(task.state, TaskState::Passed, "{:?}", task.gate_output);
+}
+
 /// A quit that takes its time is still ended by a second Ctrl+C.
 #[test]
 fn a_second_interrupt_ends_the_command_before_the_quit_is_through() {

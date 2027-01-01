@@ -1,6 +1,7 @@
 //! Bounded child-process helpers: capped pipe reads, process-group spawn,
 //! deadline waits and tree kill.
 
+mod detach;
 mod env_policy;
 mod git;
 #[cfg(all(test, unix))]
@@ -14,6 +15,7 @@ mod shell_env;
 mod tree;
 pub mod turn_env;
 
+pub use detach::{agent_command, launcher_main};
 pub use env_policy::{
     APP_SECRET_VARS, INJECTED_SECRET_VARS, ORCHESTRATION_VARS, helper_environment,
     withhold_lumen_secrets,
@@ -231,6 +233,21 @@ pub fn script_command(unix_flag: &str, script: &str) -> Command {
     // A login shell reads the startup files in the home folder.
     crate::host::isolate(&mut command);
     command
+}
+
+/// [`script_command`] for a command an agent asked for: without a terminal, see
+/// [`agent_command`].
+#[must_use]
+pub fn agent_script_command(unix_flag: &str, script: &str) -> Command {
+    #[cfg(windows)]
+    return script_command(unix_flag, script);
+    #[cfg(not(windows))]
+    {
+        let mut command = agent_command("/bin/sh");
+        command.arg(unix_flag).arg(script);
+        crate::host::isolate(&mut command);
+        command
+    }
 }
 
 /// A command that runs `script` through the platform shell (`/bin/sh -lc`, or
