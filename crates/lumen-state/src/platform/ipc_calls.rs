@@ -242,7 +242,7 @@ impl State {
                     "provider": settings.provider,
                     "model": settings.model,
                     "effort": format!("{:?}", settings.effort),
-                    "mode": format!("{:?}", settings.mode),
+                    "permission": settings.permission.as_str(),
                     "pet_enabled": settings.pet_enabled,
                 }))
             }

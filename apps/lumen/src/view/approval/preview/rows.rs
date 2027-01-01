@@ -2,14 +2,30 @@
 
 use super::*;
 
-/// Glyph, title, layout switch, badge and Stop.
+/// Glyph, title, badge, "Choose parts" and Stop. The layout switch and the answers of each file
+/// and hunk come with the choosing: the card asks one question until then.
 pub(super) fn preview_header(
     state: &State,
-    (id, split, has_layout): (u64, bool, bool),
+    (id, split, has_layout, has_parts): (u64, bool, bool, bool),
     (title_text, inner_w): (&str, f32),
     badge: Option<El>,
     cancel: El,
 ) -> El {
+    let choosing = has_parts && state.approval_chooses_parts(id);
+    // A change with one part has nothing to choose, so its switch stays in reach.
+    let has_layout = has_layout && (choosing || !has_parts);
+    let parts_key = format!("approval.parts.{id}");
+    let parts_label = tr("permission.card.choose_parts");
+    let parts_button = diff_preview::mini_button(
+        state,
+        parts_key.clone(),
+        &parts_label,
+        choosing,
+        false,
+        mini_label_width(&parts_label),
+        is_hovered(state, &parts_key),
+    )
+    .on_press(move |s: &mut State| s.toggle_approval_parts(id));
     let layout_key = format!("approval.layout.{id}");
     let layout_label = if split {
         tr("chat.approval.inline")
@@ -36,8 +52,14 @@ pub(super) fn preview_header(
     } else {
         0.0
     };
-    // What the glyph, the two buttons, the badge and the four gaps leave the title.
-    let title_room = inner_w - 14.0 - 4.0 * SPACE_SM - layout_w - badge_w - stop_run_width();
+    let parts_w = if has_parts {
+        mini_label_width(&parts_label)
+    } else {
+        0.0
+    };
+    // What the glyph, the buttons, the badge and the gaps leave the title.
+    let title_room =
+        inner_w - 14.0 - 5.0 * SPACE_SM - layout_w - parts_w - badge_w - stop_run_width();
     let header_title = fit_text(title_text, FS_BODY, title_room.max(24.0), true);
     row()
         .size(Size::Grow(1.0), Size::Fixed(24.0))
@@ -48,8 +70,9 @@ pub(super) fn preview_header(
             sized_label(header_title, FS_BODY, fg_body(), 20.0, FontWeight::Medium)
                 .size(Size::Grow(1.0), Size::Fixed(20.0)),
         )
-        .child(if has_layout { layout_button } else { row() })
         .child(badge.unwrap_or_else(|| row().size(Size::Fixed(0.0), Size::Fixed(1.0))))
+        .child(if has_layout { layout_button } else { row() })
+        .child(if has_parts { parts_button } else { row() })
         .child(cancel)
 }
 
@@ -84,7 +107,7 @@ pub(super) fn file_row(
     // A long path keeps its tail (the file name); the full path stays in the
     // tooltip and in the text read through before allowing.
     let compact_file = inner_w < 360.0;
-    let has_file_buttons = has_file_buttons(preview, file);
+    let has_file_buttons = has_file_buttons(preview, file, state.approval_chooses_parts(id));
     let path_w = path_width(inner_w, has_file_buttons);
     let mut file_row = row()
         .key(format!("approval.path.{id}.{index}"))

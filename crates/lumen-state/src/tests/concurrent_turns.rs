@@ -11,7 +11,6 @@ use lumen_provider::{ApprovalDecision, ApprovalKind, ApprovalRequest, ChatEvent}
 
 use super::support::*;
 use crate::agents::AgentRole;
-use crate::approvals::ApprovalMode;
 use crate::forge_pages::PrTab;
 use crate::turn_machine::MAX_CONCURRENT_TURNS;
 use crate::workspaces::AgentMarkState;
@@ -168,7 +167,7 @@ fn one_writer_per_folder_and_the_cap_queue_with_a_reason() {
 #[test]
 fn approvals_belong_to_their_turn_and_the_chat_on_screen_answers_its_own() {
     let (mut state, dir) = fresh_state("turns-approvals");
-    state.set_approval_mode(ApprovalMode::Ask);
+    state.select_permission(Permission::Ask);
     let gates = with_model(&mut state);
     let a = chat_in(&mut state, &dir, "a", "ask a");
     let b = chat_in(&mut state, &dir, "b", "ask b");
@@ -193,7 +192,7 @@ fn approvals_belong_to_their_turn_and_the_chat_on_screen_answers_its_own() {
 #[test]
 fn stop_and_send_now_touch_only_their_own_chat() {
     let (mut state, dir) = fresh_state("turns-stop");
-    state.set_approval_mode(ApprovalMode::Ask);
+    state.select_permission(Permission::Ask);
     let gates = with_model(&mut state);
     let a = chat_in(&mut state, &dir, "shared", "ask a");
     wait_for(&mut state, |s| s.pending_approvals().len() == 1);
@@ -227,7 +226,7 @@ fn stop_and_send_now_touch_only_their_own_chat() {
 #[test]
 fn a_typed_answer_goes_to_the_question_on_screen_not_the_oldest_one() {
     let (mut state, dir) = fresh_state("turns-typed-answer");
-    state.set_approval_mode(ApprovalMode::Ask);
+    state.select_permission(Permission::Ask);
     let gates = with_model(&mut state);
     let a = chat_in(&mut state, &dir, "a", "plan a");
     wait_for(&mut state, |s| s.pending_approvals().len() == 1);
@@ -335,7 +334,7 @@ fn a_failed_checks_notice_opens_that_requests_checks_tab_with_a_fix_action() {
 #[test]
 fn a_chat_without_a_request_never_answers_another_chats() {
     let (mut state, dir) = fresh_state("turns-foreign-approval");
-    state.set_approval_mode(ApprovalMode::Ask);
+    state.select_permission(Permission::Ask);
     let gates = with_model(&mut state);
     let a = chat_in(&mut state, &dir, "a", "ask a");
     wait_for(&mut state, |s| s.pending_approvals().len() == 1);

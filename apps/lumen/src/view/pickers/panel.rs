@@ -7,7 +7,7 @@ use crate::theme_tokens::{SPACE_2XS, SPACE_XL};
 pub(in super::super) fn picker_rows_cols(state: &State) -> (usize, usize) {
     match state.picker().kind {
         PickerKind::Models => (state.filtered_models().len().min(9), 1),
-        PickerKind::Modes => (4, 1),
+        PickerKind::Modes => (state.permission_choices().len(), 1),
         PickerKind::Efforts => (
             state
                 .selected_model()

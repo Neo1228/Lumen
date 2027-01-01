@@ -230,7 +230,10 @@ impl State {
             state.ws.cwd = workspace;
         }
         state.host.headless = headless;
+        // No store, readable or not: this data folder was never used.
+        let used = state.store.path.exists() || state.store.log_path.exists();
         if !state.load() {
+            state.host.new_install = !used;
             state.seed_first_run(seed_data);
         }
         lumen_platform::logging::startup_mark("state_loaded");

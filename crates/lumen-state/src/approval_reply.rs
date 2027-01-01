@@ -72,7 +72,8 @@ impl State {
         }
         // A tool call's words steer, so an agent that hears none with a denial gets them next.
         if self.approval_summary(id).is_some() {
-            self.try_another_way(id);
+            let words = words.to_owned();
+            self.decline_with_words(id, words.clone(), Some(words));
             return;
         }
         let decision = ApprovalDecision::DenyWith(words.to_owned());

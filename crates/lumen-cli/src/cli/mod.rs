@@ -25,6 +25,7 @@ pub(crate) mod orchestrate;
 mod plugin;
 #[cfg(test)]
 mod plugin_tests;
+mod run_permission;
 mod serve;
 #[cfg(test)]
 mod serve_tests;

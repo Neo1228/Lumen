@@ -42,8 +42,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
+use lumen_provider::HarnessMode;
 use lumen_remote::RemoteChannel;
-use lumen_state::{ApprovalMode, State};
+use lumen_state::{ApprovalMode, Permission, State};
 use serde_json::{Value, json};
 
 use super::{Route, route};
@@ -138,7 +139,6 @@ fn serve(
     let mut state = State::headless_with_data_dir(data_dir.to_path_buf());
     state.set_external_polling(false);
     state.set_session_only_writer(true);
-    state.set_approval_mode(ApprovalMode::Deny);
     state.set_headless_workspace(workspace);
     // A value would have to cross the link and the turn's control file.
     state.refuse_secrets(
@@ -155,8 +155,12 @@ fn run(
     data_dir: &Path,
     shell: bool,
 ) -> Result<(), String> {
+    let mut state = state;
+    let stored = state.permission();
+    state.set_run_permission(stored, true);
     let mut server = Server {
         state,
+        stored,
         data_dir: data_dir.to_path_buf(),
         turn_dir: turns::turn_dir(data_dir),
         turn: None,
@@ -254,6 +258,8 @@ impl Output<'_> {
 
 struct Server<'a> {
     state: State,
+    /// What this machine's own settings say, before any client named a mode.
+    stored: Permission,
     data_dir: PathBuf,
     turn_dir: PathBuf,
     turn: Option<turns::Turn>,
@@ -487,19 +493,9 @@ impl Server<'_> {
         if let Err(err) = self.choose_model(request) {
             return refuse(err);
         }
-        if let Some(mode) = request
-            .get("mode")
-            .and_then(Value::as_str)
-            .filter(|mode| matches!(*mode, "plan" | "build" | "full"))
-        {
-            self.state.handle_command(&format!("/mode {mode}"));
-        }
-        // Tools are refused unless the client can show the question and send the answer.
-        self.state.set_approval_mode(if flag("approvals") {
-            ApprovalMode::Ask
-        } else {
-            ApprovalMode::Deny
-        });
+        let permission = self.turn_permission(request.get("mode"), flag("approvals"));
+        self.state
+            .set_run_permission(permission, !flag("approvals"));
         if !self.state.send_prompt_text(text) {
             return refuse(format!("prompt was not sent: {}", self.state.status()));
         }
@@ -511,6 +507,22 @@ impl Server<'_> {
             &mut self.out,
         ));
         Handled::Deferred
+    }
+
+    /// The permission of a turn whose client names `mode`. Without `answers` the client cannot
+    /// show a card, and what would ask is refused. A mode the policy of this machine forbids
+    /// falls back to the stored one.
+    fn turn_permission(&self, mode: Option<&Value>, answers: bool) -> Permission {
+        let approval = if answers {
+            ApprovalMode::Ask
+        } else {
+            ApprovalMode::Deny
+        };
+        mode.and_then(Value::as_str)
+            .and_then(HarnessMode::parse)
+            .map(|mode| self.stored.with_mode(mode).with_approval(approval))
+            .filter(|permission| self.state.permission_lock(*permission).is_none())
+            .unwrap_or_else(|| self.stored.with_approval(approval))
     }
 
     /// `approve`, `deny` or `stop` the turn this process runs, or the one it follows.

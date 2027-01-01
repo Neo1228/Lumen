@@ -7,13 +7,13 @@ use std::sync::{Arc, OnceLock};
 
 use lumen_provider::record::{self, Recording};
 use lumen_provider::{
-    ApprovalHook, ChatEvent, ChatMessage, ChatRequest, Effort, HarnessMode, McpServerConfig,
-    ProviderRegistry, Role,
+    ApprovalHook, ChatEvent, ChatMessage, ChatRequest, Effort, McpServerConfig, ProviderRegistry,
+    Role,
 };
 
 use crate::home::{self, MEMORY_FILE, SOUL_FILE};
 use crate::memory::{self, Memory};
-use crate::model::{Bot, BotMode, BotScope};
+use crate::model::{Bot, BotScope};
 use crate::store::BotStore;
 
 /// Turns of history sent with a prompt.
@@ -151,14 +151,6 @@ impl ProviderRunner {
     }
 }
 
-const fn harness_mode(mode: BotMode) -> HarnessMode {
-    match mode {
-        BotMode::Plan => HarnessMode::Plan,
-        BotMode::Build => HarnessMode::Build,
-        BotMode::Full => HarnessMode::Full,
-    }
-}
-
 fn effort_of(name: &str) -> Effort {
     Effort::ALL
         .into_iter()
@@ -201,7 +193,7 @@ impl AgentRunner for ProviderRunner {
             provider,
             model,
             effort: effort_of(&request.bot.agent.effort),
-            mode: harness_mode(request.bot.agent.mode),
+            mode: request.bot.agent.mode.permission().mode(),
             cwd: request.cwd.clone(),
             // A bot works in the one folder it is bound to.
             extra_roots: Vec::new(),

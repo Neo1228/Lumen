@@ -300,10 +300,15 @@ impl State {
         }
         let (provider, model) = self.agent_model(role)?;
         let effort = self.models.effort;
+        let permission = if role.read_only() {
+            self.models.permission.for_reader()
+        } else {
+            self.models.permission
+        };
         let mode = if role.read_only() {
             HarnessMode::Plan
         } else {
-            self.models.mode
+            permission.mode()
         };
         let cwd = self.ws.cwd.clone();
         let chat = self.active_session_id();
@@ -344,7 +349,8 @@ impl State {
         let id = self.fleet.next_run_id();
         let cancel = Arc::new(AtomicBool::new(false));
         let providers = Arc::clone(&self.models.providers);
-        let approval = self.approval_hook(crate::approvals::Owner::Agent(id));
+        let owner = crate::approvals::Owner::Agent(id);
+        let approval = Some(self.approval_hook_as(owner, permission));
         let approval = self.with_saved_rules(approval, &provider, &cwd);
         let request = ChatRequest {
             provider,

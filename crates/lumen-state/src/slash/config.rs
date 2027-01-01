@@ -1,6 +1,6 @@
 //! Slash commands that read or change settings: model, provider, effort, mode, layout, theme.
 
-use lumen_provider::{Effort, HarnessMode};
+use lumen_provider::{Effort, HarnessMode, Permission};
 
 use lumen_core::dock::SplitAxis;
 use lumen_core::tabs::TabKind;
@@ -16,20 +16,9 @@ use crate::util::expand_tilde;
 impl State {
     pub(super) fn slash_approvals(&mut self, rest: &str) {
         if rest.is_empty() {
-            self.push_system(lumen_i18n::tr_with(
-                "korean.msg.approval_mode",
-                &[("a1", &self.chat.approval_mode.label())],
-            ));
-        } else if let Some(mode) = ApprovalMode::parse(rest) {
-            self.chat.approval_mode = mode;
-            self.status = StatusMessage::info(lumen_i18n::tr_args(
-                "state.msg.approvals_arg0",
-                &[(
-                    "arg0",
-                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(mode.label()))),
-                )],
-            ));
-            self.save();
+            self.slash_permission("");
+        } else if let Some(approval) = ApprovalMode::parse(rest) {
+            self.old_permission_command(self.models.permission.with_approval(approval));
         } else if rest.trim() == "rules" {
             let rules = lumen_provider::approval_rules::list(&self.host.data_dir, &self.ws.cwd);
             if rules.is_empty() {
@@ -69,8 +58,33 @@ impl State {
                 StatusMessage::info(lumen_i18n::tr("chat_agents.approval.no_such_rule"))
             };
         } else {
-            self.push_system("Usage: /approvals <auto|ask|deny|rules|forget N>");
+            self.push_system("Usage: /approvals <rules|forget N>");
         }
+    }
+
+    /// `/permission`: say or choose what agents may do without asking.
+    pub(super) fn slash_permission(&mut self, rest: &str) {
+        if rest.trim().is_empty() {
+            let current = self.models.permission;
+            self.push_system(format!(
+                "{}: {}\n/permission <plan|ask|edit|auto|full>",
+                lumen_i18n::tr(current.label_id()),
+                lumen_i18n::tr(current.desc_id()),
+            ));
+        } else if let Some(permission) = Permission::parse(rest) {
+            self.select_permission(permission);
+        } else {
+            self.push_system("Usage: /permission <plan|ask|edit|auto|full>");
+        }
+    }
+
+    /// A command of the two settings this one replaced: still works, and says what it became.
+    fn old_permission_command(&mut self, permission: Permission) {
+        self.select_permission(permission);
+        self.push_system(lumen_i18n::tr_with(
+            "permission.old_command",
+            &[("value", &self.models.permission.as_str())],
+        ));
     }
 
     pub(super) fn slash_settings(&mut self, rest: &str) {
@@ -159,15 +173,12 @@ impl State {
     }
 
     pub(super) fn slash_mode(&mut self, rest: &str) {
-        if rest.is_empty() {
-            self.push_system(format!(
-                "Mode: {} · usage: /mode <plan|build|full>",
-                self.models.mode.label()
-            ));
+        if rest.trim().is_empty() {
+            self.slash_permission("");
         } else if let Some(mode) = HarnessMode::parse(rest) {
-            self.select_mode(mode);
+            self.old_permission_command(self.models.permission.with_mode(mode));
         } else {
-            self.push_system("Usage: /mode <plan|build|full>");
+            self.slash_permission(rest);
         }
     }
 

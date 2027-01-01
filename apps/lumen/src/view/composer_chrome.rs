@@ -24,7 +24,7 @@ use crate::view::widgets::{
     is_hovered, spacer,
 };
 use lumen_i18n::Arg;
-use lumen_provider::HarnessMode;
+use lumen_provider::Permission;
 
 /// Banner row: 33px with its padding, then a 1 px rule.
 pub(super) const BANNER_ROW_H: f32 = 34.0;
@@ -176,63 +176,79 @@ fn muted_toolbar() -> Color {
     dim()
 }
 
-/// The permission glyph for a harness mode: Plan asks first (hand), Build edits (pencil), Full
-/// runs unchecked (alert shield).
-pub(super) fn mode_glyph(mode: HarnessMode) -> &'static str {
-    mode_icon(mode)
-}
-
-fn mode_icon(mode: HarnessMode) -> &'static str {
-    match mode {
-        HarnessMode::Plan => HAND,
-        HarnessMode::Build => icons::svg(AppIcon::Pencil),
-        HarnessMode::AcceptEdits => icons::svg(AppIcon::FilePen),
-        HarnessMode::Full => SHIELD_ALERT,
+/// The glyph of a permission, from a hand (plans only) to an alert shield (full access).
+pub(super) fn permission_glyph(permission: Permission) -> &'static str {
+    match permission {
+        Permission::Refuse | Permission::Plan => HAND,
+        Permission::Ask => icons::svg(AppIcon::Pencil),
+        Permission::Edit => icons::svg(AppIcon::FilePen),
+        Permission::Auto => icons::svg(AppIcon::Play),
+        Permission::Full => SHIELD_ALERT,
     }
 }
 
-/// Width of [`mode_chip`] with its word: a square button unless plan mode is on.
-pub(super) fn mode_chip_width(state: &State) -> f32 {
-    if !state.plan_mode() {
+/// The word on the permission chip: none for the default, which is what a person expects.
+fn permission_word(state: &State) -> Option<String> {
+    let permission = state.permission();
+    (permission != Permission::default()).then(|| tr(permission.label_id()))
+}
+
+/// Width of [`permission_chip`] with its word: a square button under the default.
+pub(super) fn permission_chip_width(state: &State) -> f32 {
+    let Some(word) = permission_word(state) else {
         return TOOL_PX;
-    }
+    };
     // Inset, glyph, the button kit's 6 px gap, the word, inset.
-    let word = text_width_px(&tr("chat.composer.plan"), FS_SMALL, true).ceil() + 1.0;
+    let word = text_width_px(&word, FS_SMALL, true).ceil() + 1.0;
     2.0 * TOOL_INSET_PX + TOOL_ICON_PX + SPACE_SM + word
 }
 
-/// The mode's glyph, and in plan mode the word "Plan" beside it (`labelled`), so that one control
-/// both shows the mode and changes it. Its menu picks the mode.
-pub(super) fn mode_chip(state: &State, labelled: bool) -> El {
-    let mode = state.settings().mode;
-    let name = tr_args("chat.composer.mode", &[("mode", Arg::Str(mode.label()))]);
+/// The permission of the chat's next turn: one control that shows it and opens the menu that
+/// changes it. Every value but the default is named beside its glyph when there is room
+/// (`labelled`).
+pub(super) fn permission_chip(state: &State, labelled: bool) -> El {
+    let permission = state.permission();
+    let value = tr(permission.label_id());
+    let name = tr_args("state.settings.permission", &[("value", Arg::Str(&value))]);
     let pick = |s: &mut State| s.set_picker(PickerKind::Modes);
-    if !labelled {
+    let ink = match permission {
+        Permission::Auto | Permission::Full => yellow(),
+        _ => t().text,
+    };
+    let word = if labelled {
+        permission_word(state)
+    } else {
+        None
+    };
+    let Some(word) = word else {
         return ghost_icon_button(
             state,
             "ctrl.mode",
             name,
-            mode_icon(mode),
+            permission_glyph(permission),
             TOOL_PX,
             TOOL_ICON_PX,
-            muted_toolbar(),
+            if permission == Permission::default() {
+                muted_toolbar()
+            } else {
+                ink
+            },
             pick,
         );
-    }
-    let label = tr("chat.composer.plan");
+    };
     let fill = if is_hovered(state, "ctrl.mode") {
         crate::theme_tokens::mix(t().fill, crate::view::theme::composer_fill(), 80.0)
     } else {
         t().fill
     };
-    let spec = ButtonSpec::new("ctrl.mode", &label)
+    let spec = ButtonSpec::new("ctrl.mode", &word)
         .name(&name)
         .size(ButtonSize::Sm24)
         .height(TOOL_PX)
-        .width(mode_chip_width(state))
-        .svg(mode_icon(mode))
+        .width(permission_chip_width(state))
+        .svg(permission_glyph(permission))
         .icon_size(TOOL_ICON_PX)
-        .ink(t().text)
+        .ink(ink)
         .fill(fill)
         .radius(RADIUS_MD)
         .border(Color::TRANSPARENT);

@@ -19,7 +19,7 @@ use lumen_workspace::skills::SkillScope;
 /// they do.
 const COMMON_COMMANDS: &[(&str, &str)] = &[
     ("/model", "ui_polish.slash.model"),
-    ("/mode", "ui_polish.slash.mode"),
+    ("/permission", "ui_polish.slash.mode"),
     ("/models", "ui_polish.slash.models"),
     ("/mcp", "ui_polish.slash.mcp"),
     ("/new", "ui_polish.slash.new"),

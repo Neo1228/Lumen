@@ -36,6 +36,7 @@ pub(super) const CHAT_COMMANDS: &[&str] = &[
     "/sessions",
     "/export",
     "/mode",
+    "/permission",
     "/model",
     "/models",
     "/effort",

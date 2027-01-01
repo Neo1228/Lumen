@@ -1,4 +1,15 @@
 use super::*;
+use lumen_provider::Permission;
+
+/// The mode asked of a host, which may run another release: the three names every one knows.
+/// The cards come back here, so the ordinary edits of Edit freely are allowed on this side.
+const fn wire_mode(permission: Permission) -> &'static str {
+    match permission {
+        Permission::Plan => "plan",
+        Permission::Full => "full",
+        Permission::Refuse | Permission::Ask | Permission::Edit | Permission::Auto => "build",
+    }
+}
 
 impl State {
     /// The host link of chat `session`, when its turns run remotely.
@@ -150,7 +161,7 @@ impl State {
         }
         let turn_id = self.chat.turn.next_id();
         let approve: ApprovalHook = self
-            .approval_hook_for(Owner::Turn(turn_id), HOST_AGENT)
+            .approval_hook(Owner::Turn(turn_id))
             .unwrap_or_else(|| Arc::new(|_| ApprovalDecision::Deny));
         let job = TurnJob {
             skip,
@@ -161,7 +172,7 @@ impl State {
             answers,
             text,
             images,
-            mode: self.models.mode.as_str(),
+            mode: wire_mode(self.models.permission),
             model: chat.model,
             remote_session: chat.remote_session,
             approve,

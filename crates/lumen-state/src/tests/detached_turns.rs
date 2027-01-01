@@ -11,7 +11,6 @@ use lumen_common::testutil::{TestDir, is_pid_alive, short_temp_dir, wait_for as 
 use lumen_terminal::daemon::{self, agent};
 
 use super::support::wait_for;
-use crate::approvals::ApprovalMode;
 use crate::*;
 
 /// The agent asks for permission in the middle of its answer.
@@ -89,7 +88,7 @@ while read -r line; do :; done
     fn start_turn(&self) -> State {
         let mut state = State::new_with_data_dir(self.data());
         state.set_workspace(&self.dir.join("ws"));
-        state.set_approval_mode(ApprovalMode::Ask);
+        state.select_permission(Permission::Ask);
         state.models.provider = "acp-fake".into();
         state.models.model = "default".into();
         state.composer.draft = "go".into();

@@ -4,9 +4,9 @@ use crate::error::CliError;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use lumen_state::{ApprovalMode, State};
+use lumen_state::{Permission, State};
 
-use super::{invalid_argument, spec, state_with_data_dir};
+use super::{invalid_argument, run_permission, spec, state_with_data_dir};
 
 /// Wall-clock limit for one headless prompt turn, in seconds.
 const ASK_TIMEOUT_SECS: u64 = 300;
@@ -52,14 +52,16 @@ pub(super) fn ask_once(
     prompt: &str,
     workspace: Option<&Path>,
     data_dir: Option<&Path>,
-    approvals: ApprovalMode,
+    permission: impl FnOnce(Permission) -> Permission,
     new_session: bool,
 ) -> Result<AskAnswer, CliError> {
     lumen_core::scratch::sweep_in_background();
     let mut state = state_with_data_dir(data_dir);
     state.set_external_polling(false);
     state.set_session_only_writer(true);
-    state.set_approval_mode(approvals);
+    let permission = permission(state.permission());
+    // A card would wait for nobody, but a paired phone may still answer what Auto leaves over.
+    state.set_run_permission(permission, permission != Permission::Auto);
     if let Some(workspace) = workspace {
         if !workspace.is_dir() {
             return Err(format!("workspace is not a directory: {}", workspace.display()).into());
@@ -131,22 +133,7 @@ pub(super) fn run_ask(args: &[String], data_dir: Option<&Path>) -> Result<i32, C
     let json = parsed.has("--json");
     let new_session = parsed.has("--new");
     let workspace = parsed.value("--workspace").map(str::to_owned);
-    // Nobody is there to answer a prompt: `deny` refuses every tool call that writes or runs something,
-    // `auto` allows them all. The choice is explicit; the desktop's saved mode is never inherited.
-    let approvals = match parsed.value("--approvals").unwrap_or("deny") {
-        "auto" => ApprovalMode::Auto,
-        "deny" => ApprovalMode::Deny,
-        "ask" => {
-            return Err(invalid_argument(
-                "--approvals ask cannot work headlessly (nobody can answer); use deny or auto",
-            ));
-        }
-        other => {
-            return Err(invalid_argument(format!(
-                "--approvals expects auto or deny, got '{other}'"
-            )));
-        }
-    };
+    let permission = run_permission::for_ask(&parsed)?;
     let prompt = parsed.positionals.join(" ");
     if prompt.trim().is_empty() {
         return Err(invalid_argument(format!(
@@ -159,7 +146,7 @@ pub(super) fn run_ask(args: &[String], data_dir: Option<&Path>) -> Result<i32, C
         &prompt,
         workspace_path.as_deref(),
         data_dir,
-        approvals,
+        |stored| permission.apply(stored),
         new_session,
     )?;
     if json {

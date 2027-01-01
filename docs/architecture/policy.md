@@ -16,6 +16,10 @@ A *policy decision point* (PDP) evaluates policy and renders the decision; a *po
 | `AdminPolicy::check_agent_command` (`mod.rs`), `claude_flags` (`mod.rs`) | whether a configured agent CLI may run unattended, and the deny flags Claude Code enforces itself | `lumen-orchestration/src/agent.rs`, `check.rs`; `claude.rs`; `agentproto/claude.rs` |
 | `lumen_agents` `admin::allowed` (`lumen-agents/src/admin.rs`) | launch preset and arguments of a terminal agent | agent launch |
 
+### One permission, two inputs
+
+`Permission` (`provider/src/permission.rs`) is the one value a person chooses: Plan, Ask, Edit, Auto, Full, and Refuse, which is kept for stores that refused everything and is not offered. `mode()` gives the harness mode an agent runs in and `approval()` how the hook answers; nothing else may pair the two. `Permission::from_old` reads a stored mode and approval policy, and the stricter reading wins. `lumen-state/src/tests/permission.rs` runs every value against every kind of agent and call through the real adapters.
+
 ### Mode and "nobody to ask", decided in one place
 
 `decide` (`provider/src/decide.rs`) takes the permission mode, whether a person has to see the call, whether it is already settled and whether there is an approval hook, and answers run, ask or refuse. Without a hook only Full runs anything, and nothing a person has to see. An agent CLI turn with no hook outside Plan and Full is refused before the agent starts (`registry/mod.rs`); the built-in agent refuses the first change.
@@ -32,20 +36,20 @@ Outside `decide`: `codex.rs` `mcp_approval` and the question cards always declin
 
 The CLIs are kept asking when gate hooks screen calls **or** the administrator denies a tool or command (`codex.rs` `run`, `acp.rs` `keeps_asking`). In Plan they are not; a side call or a Plan turn with no hook is not screened by the administrator wrapper either (`registry/mod.rs`), and Codex older than 0.149 still runs its own known-safe commands unasked.
 
-Codex also uses `untrusted` in Build and Accept edits without either (`codex.rs` `policy_for`): its `on-request` policy edits inside the workspace unasked, which would skip the user's approval choice. If Codex refuses that policy or answers with another, the turn does not start.
+Codex also uses `untrusted` under Ask first and Edit freely without either (`codex.rs` `policy_for`): its `on-request` policy edits inside the workspace unasked, which would skip the user's approval choice. If Codex refuses that policy or answers with another, the turn does not start.
 
 ### Answering an "ask"
 
 | Location | Answer |
 | --- | --- |
-| `lumen-state/src/approvals.rs` (`approval_hook_for`) | Ask shows a card; Auto approves tool calls that are not explicit; Deny denies them |
+| `lumen-state/src/approvals/companion.rs` (`approval_hook`) | Ask and Full show a card for what reaches them; Auto approves tool calls that are not explicit; Refuse denies them |
 | `approvals.rs` (`accept_edits_hook`) | approves ordinary, fully visible, low-risk edits |
-| `provider/src/approval_rules.rs` | approves a command the user saved for this project (built-in agent, Ask mode) |
+| `provider/src/approval_rules.rs` | approves a command the user saved for this project (built-in agent, under Ask, Edit, Plan and Full) |
 | `provider/src/approval_risk.rs` | what counts as risky: no "always", no saved rule, no accept-edits |
 | `evidence/services.rs` | verification workers: the coordinator answers |
 | `provider/src/types.rs` | unattended approve (tool calls that are not explicit) or deny |
 | `lumen-bots/src/runner.rs`, `host.rs` | bots: owner approval, or deny |
-| `lumen-cli/src/cli/ask.rs`, `remote/stdio.rs` | headless approval mode |
+| `lumen-cli/src/cli/ask.rs`, `remote/stdio.rs` | the permission of the run, refusing at once what would ask |
 
 ### Guards inside execution
 
@@ -55,7 +59,7 @@ The command sandbox (`common/src/sandbox`, `native/shell.rs`), protected-file re
 
 Codex has `PreToolUse` hooks, but they cannot carry an approval: `permissionDecision: "ask"` is not supported, a hook that errors, times out or answers badly lets the tool run, and a hook the user has not trusted is skipped. So `untrusted` stays the gate. If Codex drops it, turns stop with an explanation rather than run unasked; `scripts/real-tools.sh` checks the installed Codex's app-server schema for it.
 
-A read-only command such as `ls` gets a card from Codex as it does from the built-in agent, which asks about every shell command in Build mode. "Always allow" answers repeats for the session.
+A read-only command such as `ls` gets a card from Codex as it does from the built-in agent, which asks about every shell command under Ask first. "Always allow" answers repeats for the session.
 
 ## Decision
 

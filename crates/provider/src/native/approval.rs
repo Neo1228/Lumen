@@ -260,6 +260,7 @@ pub(crate) fn request_approval(
     request.context.secrets = secrets;
     request.context.network = network;
     request.context.contained = contained && !explicit;
+    request.context.reach = (name == "run_command").then(|| super::command_sandbox::reach_of(args));
     match hook(request) {
         ApprovalDecision::Approve | ApprovalDecision::ApproveAlways => Ok(None),
         ApprovalDecision::Deny => Err(format!("{name} denied by user approval").into()),

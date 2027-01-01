@@ -123,11 +123,10 @@ flowchart TD
   B -->|Allow| F
 ```
 
-- Modes: `Plan` (read and search only), `Build` (workspace tools), `Full` (unrestricted).
-- Approval policy: `/approvals auto|ask|deny`. Default `ask`.
+- Permission: `/permission plan|ask|edit|auto|full`. Default `ask`.
 - `write_file` and `replace_in_file` support an `expected_hash` optimistic concurrency check.
-- Shell commands run with a scrubbed environment, workspace cwd, 120 s default timeout (600 s maximum), and output and read caps. `.git` writes are blocked outside `Full`.
-- `lumen ask` runs non-interactively with `--approvals deny` by default.
+- Shell commands run with a scrubbed environment, workspace cwd, 120 s default timeout (600 s maximum), and output and read caps. `.git` writes are blocked outside **Full access**.
+- `lumen ask` runs non-interactively and refuses what would ask by default.
 
 ## Background jobs
 

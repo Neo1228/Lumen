@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use lumen_common::admin_policy::{AdminPolicy, MODES, Rules};
+use lumen_common::admin_policy::{AdminPolicy, Rules};
 use lumen_platform::updater::Channel;
-use lumen_provider::HarnessMode;
+use lumen_provider::{ApprovalMode, HarnessMode, Permission};
 
 use crate::State;
 use crate::settings::SettingsPane;
@@ -13,13 +13,17 @@ use crate::status::StatusMessage;
 use lumen_i18n::{Arg, tr, tr_args};
 
 impl State {
-    /// Why `mode` cannot be selected.
+    /// Why `permission` cannot be selected. The policy file names modes: a permission is allowed
+    /// where the mode its turns run in is.
     #[must_use]
-    pub fn mode_lock(&self, mode: HarnessMode) -> Option<String> {
+    pub fn permission_lock(&self, permission: Permission) -> Option<String> {
         self.shown_policy()
-            .check_mode(mode.as_str())
+            .check_mode(permission.mode().as_str())
             .is_err()
-            .then(|| tr_args("admin.mode_locked", &[("value", Arg::Str(mode.label()))]))
+            .then(|| {
+                let name = tr(permission.label_id());
+                tr_args("admin.mode_locked", &[("value", Arg::Str(&name))])
+            })
     }
 
     /// True when the administrator pins the update channel.
@@ -67,23 +71,38 @@ impl State {
         self.app.updates.settings.channel = self.update_channel_in_force();
     }
 
-    /// Take the stored mode, as far as the policy allows it.
-    pub(crate) fn restore_mode(&mut self, stored: &str) {
-        if let Some(mode) = HarnessMode::parse(stored) {
-            self.models.mode = mode;
-        }
+    /// Take the stored permission, as far as the policy allows it. An older release writes a mode
+    /// and an approval policy instead: they are read once and the next save leaves them out.
+    /// Beside a permission they are the newer choice, since such a release carries the key it
+    /// does not know along unchanged.
+    pub(crate) fn restore_permission(&mut self, stored: &str, old_mode: &str, old_approval: &str) {
+        self.models.permission = if old_mode.is_empty() && old_approval.is_empty() {
+            Permission::parse(stored).unwrap_or_default()
+        } else {
+            Permission::from_old(
+                HarnessMode::parse(old_mode).unwrap_or(HarnessMode::Build),
+                ApprovalMode::parse(old_approval).unwrap_or(ApprovalMode::Ask),
+            )
+        };
         self.enforce_admin_mode();
     }
 
-    /// Move to an allowed mode if the current one is not.
+    /// Move to an allowed permission if the current one is not.
     pub(crate) fn enforce_admin_mode(&mut self) {
         let policy = lumen_common::admin_policy::current();
-        if policy.check_mode(self.models.mode.as_str()).is_err()
+        let current = self.models.permission;
+        if policy.check_mode(current.mode().as_str()).is_err()
             && let Some(mode) = policy
-                .clamp_mode(self.models.mode.as_str())
+                .clamp_mode(current.mode().as_str())
                 .and_then(HarnessMode::parse)
         {
-            self.models.mode = mode;
+            let moved = current.with_mode(mode);
+            self.models.permission = match (moved.mode() == mode, current) {
+                // Refusing stays: a turn in a mode the policy forbids does not start at all.
+                (true, _) | (false, Permission::Refuse) => moved,
+                // Only `accept-edits` is allowed, and the value would run in `build`.
+                _ => Permission::from_old(mode, ApprovalMode::Ask),
+            };
         }
     }
 
@@ -145,11 +164,10 @@ fn pane_notes(rules: &Rules, pane: SettingsPane, out: &mut Vec<String>) {
                 out.push(tr("admin.web_search_off"));
             }
             if let Some(modes) = &rules.permission_modes {
-                let modes: Vec<String> = MODES
+                let modes: Vec<String> = Permission::OFFERED
                     .iter()
-                    .filter(|mode| modes.iter().any(|allowed| allowed == *mode))
-                    .filter_map(|mode| HarnessMode::parse(mode))
-                    .map(|mode| mode.label().to_owned())
+                    .filter(|value| modes.iter().any(|mode| mode == value.mode().as_str()))
+                    .map(|value| tr(value.label_id()))
                     .collect();
                 out.push(note("admin.modes", &modes));
             }
@@ -224,14 +242,16 @@ mod tests {
         let dir = TestDir::with_prefix("lumen-admin", "modes");
         let mut state = state(&dir);
         // The default, `build`, is not allowed: the stricter `plan` takes its place.
-        assert_eq!(state.models.mode, HarnessMode::Plan);
-        state.select_mode(HarnessMode::Full);
-        assert_eq!(state.models.mode, HarnessMode::Plan);
-        state.cycle_mode();
-        assert_eq!(state.models.mode, HarnessMode::AcceptEdits);
-        state.cycle_mode();
-        assert_eq!(state.models.mode, HarnessMode::Plan);
-        assert!(state.mode_lock(HarnessMode::Build).is_some());
+        assert_eq!(state.permission(), Permission::Plan);
+        state.select_permission(Permission::Full);
+        assert_eq!(state.permission(), Permission::Plan);
+        state.cycle_permission();
+        assert_eq!(state.permission(), Permission::Edit);
+        state.cycle_permission();
+        assert_eq!(state.permission(), Permission::Plan);
+        for locked in [Permission::Ask, Permission::Auto, Permission::Full] {
+            assert!(state.permission_lock(locked).is_some(), "{locked:?}");
+        }
         assert!(state.admin_notes(SettingsPane::Agent).len() >= 2);
         assert!(state.admin_notes(SettingsPane::Appearance).is_empty());
     }
@@ -246,7 +266,7 @@ mod tests {
 
         let _policy = scoped(policy(r#"{"version":1,"permissionModes":["plan"]}"#));
         assert!(!shown.companion_locked());
-        assert!(shown.mode_lock(HarnessMode::Build).is_some());
+        assert!(shown.permission_lock(Permission::Ask).is_some());
     }
 
     #[test]

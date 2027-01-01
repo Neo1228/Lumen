@@ -129,7 +129,7 @@ impl State {
                     ));
                 }
             }
-            KeyInput::Tab => self.cycle_mode(),
+            KeyInput::Tab => self.cycle_permission(),
             KeyInput::Paste => self.paste_clipboard_image(),
             // Hold keys are handled before this layer (see `dictation_hold_key`).
             KeyInput::HoldPressed(_) | KeyInput::HoldReleased => {}

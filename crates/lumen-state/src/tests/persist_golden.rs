@@ -10,7 +10,6 @@ use lumen_core::tabs::{TabKind, TabModel};
 use lumen_integrations::keepawake::KeepAwakeMode;
 
 use super::support::*;
-use crate::approvals::ApprovalMode;
 use crate::types::{FocusArea, InboxEntry, ViewerState, WorkspaceMeta};
 use crate::*;
 
@@ -72,7 +71,7 @@ fn populated() -> (State, TestDir) {
     state.layout.inspector_open = false;
     state.layout.inspector_width = 333.25;
     state.layout.inspector_wide = true;
-    state.chat.approval_mode = ApprovalMode::Deny;
+    state.models.permission = Permission::Refuse;
     state.set_focus(FocusArea::Viewer);
     state.code.vim_mode = true;
     state.code.format_on_save = true;
@@ -177,7 +176,7 @@ fn golden_store_reloads_every_persisted_field() {
     );
     assert_eq!(reloaded.layout.sidebar_width, 301.5);
     assert_eq!(reloaded.layout.inspector_width, 333.25);
-    assert_eq!(reloaded.chat.approval_mode, ApprovalMode::Deny);
+    assert_eq!(reloaded.models.permission, Permission::Refuse);
     assert_eq!(reloaded.focus(), FocusArea::Viewer);
     assert!(reloaded.code.vim_mode && reloaded.code.format_on_save && reloaded.code.diag.completed);
     assert_eq!(reloaded.ws.recent_files, state.ws.recent_files);

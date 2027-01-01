@@ -65,7 +65,7 @@ The file is JSON, at most 256 KiB. Only `version` is required. A key that is abs
 
 | Key | Meaning |
 | --- | --- |
-| `permissionModes` | Modes that may run: `plan`, `build`, `accept-edits`, `full`. Lumen moves a disallowed saved mode to a stricter allowed one and refuses turns in other modes. |
+| `permissionModes` | Permissions that may be chosen: `plan` (Plan only), `build` (Ask first and Run without asking), `accept-edits` (Edit freely), `full` (Full access). Lumen moves a disallowed saved mode to a stricter allowed one and refuses turns in other modes. |
 | `deniedCommands` | Commands the agent may not run. Every word must appear, the first as the program name. |
 | `deniedTools` | Tools the agent may not use. A trailing `*` matches any rest. Naming one of a group covers it: shell (`run_command`, `Bash`), file writing (`write_file`, `edit`, `apply_patch`, `Write`), web fetch and file reading. |
 | `providers` | Provider ids: `opengateway`, `lumen-native`, `anthropic`, `gemini`, `openai`, `ollama`, `claude-cli`, `codex-cli`, `acp-<agent>`. A trailing `*` matches any rest. |
@@ -82,7 +82,7 @@ The limits apply to the chat, the built-in agent and its subagents, bots, `lumen
 
 - **Built-in agent.** Modes, tools, commands, providers, base URLs and MCP servers are enforced by Lumen itself, before anyone is asked to approve.
 - **Claude Code.** Lumen refuses denied calls when Claude Code asks for permission, and also passes `--disallowedTools` so that the rules hold when it does not ask. With `mcpServers` it passes `--strict-mcp-config`.
-- **Codex and ACP agents.** Under `deniedTools` or `deniedCommands`, chats keep them asking in every mode but Plan and Lumen refuses denied calls; in Build mode this means a card for each command. Codex older than 0.149 still runs commands it considers safe without asking. Launched in a terminal tab, they keep their approval prompts.
+- **Codex and ACP agents.** Under `deniedTools` or `deniedCommands`, chats keep them asking under every permission but Plan only and Lumen refuses denied calls; under Ask first this means a card for each command. Codex older than 0.149 still runs commands it considers safe without asking. Launched in a terminal tab, they keep their approval prompts.
 - **Agent launches.** A disallowed provider or base URL stops the launch. When `full` mode is not allowed, or tools are denied, Lumen drops your extra arguments and the full-access preset.
 - **Remote hosts.** Lumen asks `ssh -G` where a name really leads. Every jump host must be allowed, and a `ProxyCommand` is refused.
 

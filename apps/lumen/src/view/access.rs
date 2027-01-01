@@ -11,7 +11,6 @@ use crate::view::theme::{ICON_LG, ICON_SM_PLUS};
 use std::cell::{Cell, RefCell};
 
 use lumen_framework::{Announce, FocusRequest, Rect};
-use lumen_provider::HarnessMode;
 
 use crate::state::attention_list::AttentionOwner;
 use crate::state::{PickerKind, State};
@@ -135,9 +134,10 @@ fn picker_active_key(state: &State) -> Option<String> {
         PickerKind::None | PickerKind::Context => None,
         PickerKind::Quick => Some(format!("quick.{index}")),
         PickerKind::Jump => Some(format!("jump.{index}")),
-        PickerKind::Modes => HarnessMode::ALL
+        PickerKind::Modes => state
+            .permission_choices()
             .get(index)
-            .map(|mode| format!("mode.{mode:?}")),
+            .map(|mode| format!("mode.{}", mode.as_str())),
         PickerKind::Efforts => state
             .selected_model()
             .map_or(lumen_provider::Effort::ALL.as_slice(), |model| {

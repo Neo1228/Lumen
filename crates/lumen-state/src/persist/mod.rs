@@ -47,7 +47,6 @@ use lumen_integrations::keepawake::KeepAwakeMode;
 use crate::INBOX_TAB;
 use crate::SETTINGS_TAB;
 use crate::State;
-use crate::approvals::ApprovalMode;
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
 use crate::util::clamp_boundary;
@@ -431,7 +430,7 @@ impl State {
         if let Some(effort) = Effort::parse(&persisted.effort) {
             self.models.effort = effort;
         }
-        self.restore_mode(&persisted.mode);
+        self.restore_permission(&persisted.permission, &persisted.mode, &persisted.approval);
         self.chats.total_tokens = persisted.total_tokens;
         self.chats.total_cost = persisted.total_cost;
         if !persisted.cwd.is_empty() && Path::new(&*persisted.cwd).is_dir() {
@@ -492,9 +491,6 @@ impl State {
         self.drop_destination_tabs();
         self.restore_split_diff(persisted.split_diff);
         self.sync_browser_pane();
-        if let Some(mode) = ApprovalMode::parse(&persisted.approval) {
-            self.chat.approval_mode = mode;
-        }
         self.ws.recent_files = persisted.recent_files.into_owned();
         let recent = persisted.recent_workspaces.into_owned();
         self.ws.recent_workspaces = recent.into_iter().map(plain_path_text).collect();

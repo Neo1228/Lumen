@@ -1,7 +1,7 @@
 //! First-run onboarding card and the local crash report dialog.
 
 use crate::icons::AppIcon;
-use crate::state::{ApprovalMode, Connection, ConnectionStatus, FieldBox, OnboardingStep};
+use crate::state::{Connection, ConnectionStatus, FieldBox, OnboardingStep, Permission};
 use crate::theme_tokens::fg_u8;
 use crate::view::dialog_scroll::{DIALOG_MARGIN, Fitted, fit_panel};
 use crate::view::field::{FieldLook, single_line_body};
@@ -513,29 +513,15 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
     match step {
         OnboardingStep::Provider => body = body.child(connect_body(state, width)),
         OnboardingStep::Approval => {
-            let current = state.settings().approval_mode;
-            let modes = [
-                (
-                    ApprovalMode::Ask,
-                    "onboarding.approval.ask",
-                    tr("permission.approval.ask"),
-                    tr("picker.mode.build_desc"),
-                ),
-                (
-                    ApprovalMode::Auto,
-                    "onboarding.approval.auto",
-                    tr("permission.approval.auto"),
-                    tr("picker.mode.build_desc_auto"),
-                ),
-                (
-                    ApprovalMode::Deny,
-                    "onboarding.approval.deny",
-                    tr("permission.approval.deny"),
-                    tr("picker.mode.build_desc_deny"),
-                ),
+            // What runs commands unasked is not offered before the first turn; Settings has it.
+            let choices = [
+                (Permission::Ask, "onboarding.approval.ask"),
+                (Permission::Plan, "onboarding.approval.plan"),
+                (Permission::Edit, "onboarding.approval.edit"),
             ];
-            for (mode, key, label, desc) in modes {
-                let selected = current == mode;
+            for (value, key) in choices {
+                let (label, desc) = (tr(value.label_id()), tr(value.desc_id()));
+                let selected = state.permission() == value;
                 let hovered = state.input().hovered == Some(key);
                 let fill = if selected {
                     fg_u8(ALPHA_SOFT)
@@ -598,7 +584,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                             )
                                         }),
                                 ),
-                            move |s: &mut State| s.onboarding_set_approval(mode),
+                            move |s: &mut State| s.select_permission(value),
                         ),
                 );
             }

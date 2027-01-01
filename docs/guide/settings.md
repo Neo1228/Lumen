@@ -17,7 +17,7 @@ Settings that an [administrator policy](administrator-policy.md) limits are labe
 | Privacy & security | App | Telemetry, provider endpoints, API key storage, permissions, data directory, clear history, forget workspace trust |
 | Sharing | App | Shared links, sharing targets and publish gates, skills and commands, artifacts. Lumen has no account service: every destination is a local file, your phone over the companion, your GitHub or your bucket |
 | Usage & history | App | Agent session sources, plan limits, a per-chat spending pause, token usage and cost, session history |
-| Agents | Agents & models | Model, reasoning effort, harness mode, approval policy, default agent, agent permissions, folder trust, hibernation, status hooks, keep computer awake, automations, orchestration |
+| Agents | Agents & models | Model, reasoning effort, permission, command sandbox, default agent, terminal agents, folder trust, hibernation, status hooks, keep computer awake, automations, orchestration |
 | AI Accounts | Agents & models | Claude and Codex logins, provider account profiles, switch on rate limit |
 | Bots | Agents & models | Enable bots, create and configure bots ([Bots](bots.md)) |
 | Voice | Agents & models | Dictation engine and language, silence stop, filler-word removal, transcription endpoint, local Whisper model |
@@ -111,7 +111,7 @@ Notification sounds play through the same worker path that raises the desktop ba
 
 | Store | Settings |
 | --- | --- |
-| `sessions.json` | Built-in theme dark/light flag, approval policy, keep-awake, notifications master flag, Vim mode, format on save, zoom, sidebar/inspector geometry, workspace checkpoint metadata, muted workspaces |
+| `sessions.json` | Built-in theme dark/light flag, permission, keep-awake, notifications master flag, Vim mode, format on save, zoom, sidebar/inspector geometry, workspace checkpoint metadata, muted workspaces |
 | `preferences.json` | Language, notification per-event toggles, sound switch and per-event sound choices, do not disturb, quiet hours, reduce motion, custom theme id, editor and terminal font sizes, terminal palette, indentation, word wrap, terminal shell, terminal scrollback, copy on select, menu bar visibility |
 | `workflow.json` | Tasks defaults, merge method, browser search engine and home page, artifact preview size and list length, Git defaults (fetch interval, base branch, branch prefix, worktree location, commit style), feature flag overrides, saved SSH hosts |
 | `quick-commands.json` | Saved terminal commands |

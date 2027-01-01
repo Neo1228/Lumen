@@ -77,7 +77,11 @@ pub(crate) struct Store<'a, S> {
     pub(crate) model: Cow<'a, str>,
     #[serde(default)]
     pub(crate) effort: Cow<'a, str>,
+    /// What agents may do without asking.
     #[serde(default)]
+    pub(crate) permission: Cow<'a, str>,
+    /// The mode of a release that kept two settings; read once, never written.
+    #[serde(default, skip_serializing)]
     pub(crate) mode: Cow<'a, str>,
     #[serde(default)]
     pub(crate) total_tokens: u64,
@@ -135,7 +139,8 @@ pub(crate) struct Store<'a, S> {
         deserialize_with = "lumen_core::lenient::or_default"
     )]
     pub(crate) split_editor: Option<crate::editor::SplitRecord>,
-    #[serde(default)]
+    /// The approval policy of such a release; read once, never written.
+    #[serde(default, skip_serializing)]
     pub(crate) approval: Cow<'a, str>,
     #[serde(default)]
     pub(crate) focus: Cow<'a, str>,

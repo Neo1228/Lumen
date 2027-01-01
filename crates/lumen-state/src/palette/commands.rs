@@ -76,7 +76,7 @@ pub(in super::super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
     },
     PaletteCommand {
         id: "cycle_mode",
-        label: "Cycle harness mode",
+        label: "Switch permission: plan, ask, edit",
         shortcut: "",
     },
     PaletteCommand {
@@ -466,12 +466,10 @@ impl State {
                 .filtered_models()
                 .iter()
                 .position(|m| m.provider == self.models.provider && m.id == self.models.model),
-            PickerKind::Modes => Some(match self.models.mode {
-                HarnessMode::Plan => 0,
-                HarnessMode::Build => 1,
-                HarnessMode::AcceptEdits => 2,
-                HarnessMode::Full => 3,
-            }),
+            PickerKind::Modes => self
+                .permission_choices()
+                .iter()
+                .position(|value| *value == self.models.permission),
             PickerKind::Efforts => self.selected_model().and_then(|m| {
                 m.efforts
                     .iter()
@@ -640,7 +638,7 @@ impl State {
             "search_sessions" => self.start_search(),
             "models" => self.set_picker(PickerKind::Models),
             "efforts" => self.set_picker(PickerKind::Efforts),
-            "cycle_mode" => self.cycle_mode(),
+            "cycle_mode" => self.cycle_permission(),
             "clear_session" => self.clear_unless_running(),
             "stop" => self.stop(),
             "export" => self.export_current(),

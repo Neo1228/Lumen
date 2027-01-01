@@ -17,7 +17,7 @@ Precedence: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`, macOS `~/.lumen`, Window
 
 | File | Location | Contents and format |
 | --- | --- | --- |
-| `sessions.json` | Data directory | Full snapshot: sessions, active index, provider/model/effort/mode, tabs and dock layout, scroll and sidebar widths, approval policy, inbox and checkpoints. Schema version 4 |
+| `sessions.json` | Data directory | Full snapshot: sessions, active index, provider/model/effort, tabs and dock layout, scroll and sidebar widths, permission, inbox and checkpoints. Schema version 4 |
 | `sessions.log.jsonl` | Data directory | Incremental journal: header naming the snapshot digest, one recovery checkpoint, then per-save delta lines |
 | `sessions.log.jsonl.1` | Data directory | Previous journal kept during compaction for recovery |
 | `sessions.lock` | Data directory | Cooperative advisory lock for the session store |

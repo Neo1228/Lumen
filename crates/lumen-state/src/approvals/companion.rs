@@ -17,9 +17,9 @@ pub(crate) fn surface(by: &str) -> &'static str {
     .unwrap_or("other")
 }
 
-/// Allow ordinary file edits, the calls that carry a diff; ask for everything else, and for
+/// Allow ordinary file edits, the calls that carry a diff; leave to `ask` everything else, and
 /// an edit that deletes a file or touches a secret or a path outside the workspace.
-pub(super) fn accept_edits_hook(gate: Arc<ApprovalGate>, owner: Owner) -> ApprovalHook {
+fn accept_edits_hook(gate: Arc<ApprovalGate>, owner: Owner, ask: ApprovalHook) -> ApprovalHook {
     Arc::new(move |request| {
         // Every file is screened; a cut diff with no rest to read is for a person.
         let whole = request.preview.as_ref().and_then(ApprovalPreview::complete);
@@ -32,7 +32,7 @@ pub(super) fn accept_edits_hook(gate: Arc<ApprovalGate>, owner: Owner) -> Approv
             gate.note_auto(Some(owner), None, &request, "accept_edits");
             ApprovalDecision::Approve
         } else {
-            gate.request_unless_contained(owner, request)
+            ask(request)
         }
     })
 }
@@ -41,6 +41,8 @@ pub(super) fn accept_edits_hook(gate: Arc<ApprovalGate>, owner: Owner) -> Approv
 pub(crate) struct ApprovalUi {
     pub(crate) denied: HashMap<u64, HashSet<String>>,
     pub(crate) layouts: HashMap<u64, bool>,
+    /// Diff cards that show a choice for each file and hunk.
+    pub(crate) choosing: HashSet<u64>,
     /// Question-card progress per pending request.
     pub(crate) questions: HashMap<u64, crate::agent_backend::QuestionUi>,
     /// Words typed on the reply line of an approval or plan card.
@@ -74,40 +76,37 @@ impl ApprovalState {
 }
 
 impl State {
-    /// The hook a provider turn gets. Every mode yields a hook (`Auto` installs an explicit
-    /// approve-all hook), because a missing hook denies mutating tools. The default mode is `Ask`.
+    /// The hook a turn of the chosen permission gets, whatever agent runs it.
     pub(crate) fn approval_hook(&self, owner: Owner) -> Option<ApprovalHook> {
-        self.approval_hook_for(owner, "")
+        Some(self.approval_hook_as(owner, self.models.permission))
     }
 
-    /// [`Self::approval_hook`] for a turn on `provider`. Built-in and external agent backends
-    /// follow the same rules: questions and plan reviews always go to the user, and `Auto`
-    /// only approves the tool calls.
-    pub(crate) fn approval_hook_for(&self, owner: Owner, _provider: &str) -> Option<ApprovalHook> {
+    /// The hook of a turn under `permission`. Every value yields one, because a missing hook
+    /// denies mutating tools. Questions and plan reviews always go to the person.
+    pub(crate) fn approval_hook_as(&self, owner: Owner, permission: Permission) -> ApprovalHook {
         let gate = Arc::clone(&self.chat.approval.gate);
         gate.data_dir.get_or_init(|| self.host.data_dir.clone());
-        if self.models.mode == lumen_provider::HarnessMode::AcceptEdits
-            && self.chat.approval_mode == ApprovalMode::Ask
-        {
-            return Some(accept_edits_hook(gate, owner));
-        }
-        Some(match self.chat.approval_mode {
-            // A gate hook or a change to a protected file is for a person, also in Auto mode.
-            ApprovalMode::Auto => Arc::new(move |request| match request.kind {
+        let asking = Arc::clone(&gate);
+        let ask: ApprovalHook = if permission == Permission::Refuse || self.chat.unattended {
+            Arc::new(move |request| match request.kind {
+                ApprovalKind::Tool => ApprovalDecision::Deny,
+                _ => asking.request(owner, request),
+            })
+        } else {
+            Arc::new(move |request| asking.request_unless_contained(owner, request))
+        };
+        match permission {
+            // A gate hook or a change to a protected file is for a person, whatever is chosen.
+            Permission::Auto => Arc::new(move |request| match request.kind {
                 ApprovalKind::Tool if !request.context.explicit => {
                     gate.note_auto(Some(owner), None, &request, "auto_mode");
                     ApprovalDecision::Approve
                 }
-                _ => gate.request(owner, request),
+                _ => ask(request),
             }),
-            ApprovalMode::Deny => Arc::new(move |request| match request.kind {
-                ApprovalKind::Tool => ApprovalDecision::Deny,
-                _ => gate.request(owner, request),
-            }),
-            ApprovalMode::Ask => {
-                Arc::new(move |request| gate.request_unless_contained(owner, request))
-            }
-        })
+            Permission::Edit => accept_edits_hook(gate, owner, ask),
+            Permission::Refuse | Permission::Plan | Permission::Ask | Permission::Full => ask,
+        }
     }
 
     pub(crate) fn poll_companion_approvals(&mut self) -> bool {

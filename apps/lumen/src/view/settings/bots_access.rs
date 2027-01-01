@@ -119,7 +119,7 @@ pub(super) fn who_can_ask_rows(
             tr("settings_a.bots_ui.warn_none"),
         ));
     } else if !config.allowed_chats.is_empty() {
-        let mode = tr(&super::bots::mode_title(bot.agent.mode));
+        let mode = super::bots::mode_title(bot.agent.mode);
         rows.push(settings_info_row(
             "settings_a.bots_ui.warn_chat_title",
             tr_args("settings_a.bots_ui.warn_chat", &[("mode", Arg::Str(&mode))]),

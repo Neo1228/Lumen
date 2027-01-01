@@ -47,7 +47,7 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `sessions` | ls | --json | List saved sessions |
 | `agent` | — | --json --home DIR hooks <on\|off\|status> \| status | Manage agent status hooks and show last agent status |
 | `sessions show` | — | --limit N --json <id> | Read one session's messages from the running app |
-| `ask` | run, send | --workspace DIR --new --approvals auto\|deny --json <prompt> | Run one prompt headlessly and print the answer |
+| `ask` | run, send | --workspace DIR --new --permission refuse\|plan\|edit\|auto\|full --approvals auto\|deny --json <prompt> | Run one prompt headlessly and print the answer |
 | `session send` | — | --workspace DIR --json <prompt> | Queue a prompt for the running desktop app |
 | `file open` | — | --workspace DIR --line N --column N --worktree REF --focus --json <path> | Open a workspace file as a tab in the desktop app |
 | `worktree list` | — | --repo PATH --json | List git worktrees |
@@ -65,7 +65,7 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `worktree trust` | — | --repo PATH --hooks --untrust --json | Trust or untrust repository setup settings |
 | `remote` | — | --bind ADDR --workspace DIR --show-password | Serve an SSH session REPL for mobile and server use |
 | `companion` | — | --bind ADDR --workspace DIR --insecure-http --tls-proxy | Serve the companion web app over HTTP or HTTPS |
-| `serve` | — | --bind ADDR --workspace DIR --approvals ask\|auto\|deny --insecure-http --tls-proxy --port PORT --no-pairing --tailscale --json | Run the headless daemon: agent runs, queues and the companion web app |
+| `serve` | — | --bind ADDR --workspace DIR --permission ask\|plan\|edit\|auto\|full\|refuse --approvals ask\|auto\|deny --insecure-http --tls-proxy --port PORT --no-pairing --tailscale --json | Run the headless daemon: agent runs, queues and the companion web app |
 | `orchestrate` | — | --json --run ID --goal TEXT --repo PATH --plan FILE --agent ID --to ID --from ID --task ID --status ok\|failed --summary TEXT --subject TEXT --body TEXT --approve --reject --peek --wait --timeout SECONDS <start\|run\|status\|send\|inbox\|done\|...> | Run and coordinate multi-agent task graphs |
 | `plugin new` | — | --profile data\|declarative\|mcp\|command --dir DIR --json <id> | Create a plugin folder from a template |
 | `plugin validate` | — | --json [folder] | Check a plugin's manifest and every file it names |
@@ -276,17 +276,18 @@ Every listed command does its work or exits non-zero.
 ### `ask`
 
 ```text
-lumen ask [--workspace DIR] [--new] [--approvals auto|deny] [--json] <prompt>
+lumen ask [--workspace DIR] [--new] [--permission refuse|plan|edit|auto|full] [--approvals auto|deny] [--json] <prompt>
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
 | `-w`, `--workspace` | `DIR` | Workspace directory. Must exist |
 | `--new` | — | Start a new session for this prompt |
-| `--approvals` | `auto\|deny` | `deny` (default) refuses mutating tools; `auto` allows every tool call. `ask` is rejected headlessly |
+| `--permission` | `refuse\|plan\|edit\|auto\|full` | What the agent may do; nobody is asked, so what would ask is refused (default `refuse`). `ask` is rejected headlessly |
+| `--approvals` | `auto\|deny` | Replaced by `--permission`; works for one more release |
 | `--json` | — | Machine-readable output on stdout |
 
-- `lumen ask` runs a headless state with external polling disabled and session-only persistence. It does not inherit the desktop approval policy.
+- `lumen ask` runs a headless state with external polling disabled and session-only persistence. The permission stored by the desktop app never lets it do more.
 - The prompt is passed to the model as text. `!cmd` and `/cmd` lines are not executed as shell or app commands.
 - Wall-clock limit is 300 seconds. Exit code 1 applies when the answer is an error or empty.
 - The prompt can begin with `-` after `--`.
@@ -362,14 +363,15 @@ A non-loopback bind serves HTTPS with a local CA by default, or with the `tailsc
 ### `serve`
 
 ```text
-lumen serve [--bind ADDR] [--workspace DIR] [--approvals ask|auto|deny] [--insecure-http] [--tls-proxy] [--tailscale] [--any-tailnet-user] [--port PORT] [--no-pairing] [--json]
+lumen serve [--bind ADDR] [--workspace DIR] [--permission ask|plan|edit|auto|full|refuse] [--approvals ask|auto|deny] [--insecure-http] [--tls-proxy] [--tailscale] [--any-tailnet-user] [--port PORT] [--no-pairing] [--json]
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
 | `-b`, `--bind` | `ADDR` | Listen address (default `127.0.0.1:7341`) |
 | `-w`, `--workspace` | `DIR` | Workspace directory |
-| `--approvals` | `ask\|auto\|deny` | Tool approvals (default `ask`: a paired device answers) |
+| `--permission` | `ask\|plan\|edit\|auto\|full\|refuse` | What the agent may do without asking (default `ask`: a paired device answers) |
+| `--approvals` | `ask\|auto\|deny` | Replaced by `--permission`; works for one more release |
 | `--insecure-http` | — | Force plain HTTP on a non-loopback address (unencrypted; prints a warning) |
 | `--tls-proxy` | — | An HTTPS reverse proxy on loopback ends TLS |
 | `--tailscale` | — | Publish the loopback listener on your tailnet with `tailscale serve` |
@@ -456,14 +458,15 @@ lumen sessions show [--limit N] [--json] <id>
 ### `ask`
 
 ```text
-lumen ask [--workspace DIR] [--new] [--approvals auto|deny] [--json] <prompt>
+lumen ask [--workspace DIR] [--new] [--permission refuse|plan|edit|auto|full] [--approvals auto|deny] [--json] <prompt>
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--workspace` | `DIR` | Workspace directory |
 | `--new` | `-` | Start a new session for this prompt |
-| `--approvals` | `auto\|deny` | Tool approvals: deny (default; nothing is asked headlessly) or auto (allow every tool call) |
+| `--permission` | `refuse\|plan\|edit\|auto\|full` | What the agent may do; nobody is asked, so what would ask is refused (default refuse) |
+| `--approvals` | `auto\|deny` | Replaced by --permission; works for one more release |
 | `--json` | `-` | Machine-readable output on stdout |
 
 ### `session send`
@@ -700,14 +703,15 @@ lumen companion [--bind ADDR] [--workspace DIR] [--insecure-http] [--tls-proxy]
 ### `serve`
 
 ```text
-lumen serve [--bind ADDR] [--workspace DIR] [--approvals ask|auto|deny] [--insecure-http] [--tls-proxy] [--port PORT] [--no-pairing] [--tailscale] [--any-tailnet-user] [--json]
+lumen serve [--bind ADDR] [--workspace DIR] [--permission ask|plan|edit|auto|full|refuse] [--approvals ask|auto|deny] [--insecure-http] [--tls-proxy] [--port PORT] [--no-pairing] [--tailscale] [--any-tailnet-user] [--json]
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--bind` | `ADDR` | Listen address (default 127.0.0.1:7341) |
 | `--workspace` | `DIR` | Workspace directory |
-| `--approvals` | `ask\|auto\|deny` | Tool approvals (default ask: a paired device answers) |
+| `--permission` | `ask\|plan\|edit\|auto\|full\|refuse` | What the agent may do without asking (default ask: a paired device answers) |
+| `--approvals` | `ask\|auto\|deny` | Replaced by --permission; works for one more release |
 | `--insecure-http` | `-` | Force plain HTTP on a non-loopback address (unencrypted; prints a warning) |
 | `--tls-proxy` | `-` | An HTTPS reverse proxy on loopback ends TLS; the device cookie is Secure |
 | `--port` | `PORT` | Listen port (shorthand for --bind 127.0.0.1:PORT) |

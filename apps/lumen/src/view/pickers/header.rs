@@ -7,7 +7,7 @@ use crate::view::field::{FieldLook, query_line};
 pub(super) fn picker_title(kind: PickerKind) -> String {
     match kind {
         PickerKind::Models => tr("picker.title.models"),
-        PickerKind::Modes => tr("picker.title.modes"),
+        PickerKind::Modes => tr("permission.title"),
         PickerKind::Efforts => tr("picker.title.efforts"),
         PickerKind::Commands => tr("picker.title.commands"),
         PickerKind::Context => tr("picker.title.context"),

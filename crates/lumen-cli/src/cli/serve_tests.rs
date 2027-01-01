@@ -2,7 +2,8 @@
 
 use lumen_common::testutil::TestDir;
 
-use lumen_state::ApprovalMode;
+use super::run_permission::RunPermission;
+use lumen_state::{ApprovalMode, Permission};
 
 use super::serve::{lock_instance, parse, serve};
 
@@ -20,7 +21,7 @@ fn args(list: &[&str]) -> Vec<String> {
 fn defaults_are_loopback_with_approvals_asked() -> Result<(), String> {
     let options = parse(&[])?;
     assert_eq!(options.bind, "127.0.0.1:7341");
-    assert_eq!(options.approvals, ApprovalMode::Ask);
+    assert_eq!(options.permission, RunPermission::Old(ApprovalMode::Ask));
     assert!(!options.insecure_http && !options.tls_proxy);
     let dir = scratch("parse")?;
     let ws = dir.join("workspace");
@@ -31,7 +32,9 @@ fn defaults_are_loopback_with_approvals_asked() -> Result<(), String> {
         "--bind",
         "localhost:0",
     ]))?;
-    assert_eq!(given.approvals, ApprovalMode::Deny);
+    assert_eq!(given.permission, RunPermission::Old(ApprovalMode::Deny));
+    let named = parse(&args(&["--permission", "plan"]))?;
+    assert_eq!(named.permission, RunPermission::Named(Permission::Plan));
     assert_eq!(
         given.workspace,
         lumen_core::paths::canonicalize(&ws).map_err(|err| err.to_string())?
@@ -63,6 +66,8 @@ fn network_addresses_use_tls_by_default_and_plain_http_is_explicit() -> Result<(
     );
     assert!(usage(&["--bind", "nonsense"]).starts_with("error: invalid_argument:"));
     assert!(usage(&["--approvals", "sometimes"]).contains("expects ask, auto or deny"));
+    assert!(usage(&["--permission", "sometimes"]).contains("expects ask, plan, edit"));
+    assert!(usage(&["--permission", "ask", "--approvals", "auto"]).contains("without"));
     assert!(usage(&["extra"]).contains("takes no arguments"));
     assert!(usage(&["--bogus"]).starts_with("error: invalid_argument:"));
     assert!(usage(&["--workspace", "/definitely/not/here"]).contains("not a directory"));

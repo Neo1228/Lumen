@@ -195,7 +195,7 @@ pub(super) fn agent_rows(
         .enumerate()
         .map(|(i, (label, key))| (label.as_str(), key.as_str(), i == current, i))
         .collect();
-    let mode_labels: Vec<String> = BotMode::ALL.iter().map(|m| tr(&mode_title(*m))).collect();
+    let mode_labels: Vec<String> = BotMode::ALL.iter().map(|m| mode_title(*m)).collect();
     let mode_keys: Vec<String> = BotMode::ALL
         .iter()
         .map(|m| format!("settings.bots.mode.{}", m.label()))

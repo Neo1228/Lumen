@@ -250,7 +250,7 @@ impl State {
         if self.refuse_retired(&provider, &model) {
             return false;
         }
-        let (effort, mode) = (self.models.effort, self.models.mode);
+        let (effort, mode) = (self.models.effort, self.models.mode());
         let bot_binding = self.automation.bots.chat_binding_for(&id);
         let cwd = match &bot_binding {
             Some((bot_cwd, _)) => bot_cwd.clone(),
@@ -295,7 +295,7 @@ impl State {
         self.note_session_home(&session_id, &cwd);
         self.checkpoint_begin_turn(&session_id, placeholder_index, &cwd);
         let (cancel, turn_id) = (Arc::new(AtomicBool::new(false)), self.chat.turn.next_id());
-        let hook = self.approval_hook_for(Owner::Turn(turn_id), &provider);
+        let hook = self.approval_hook(Owner::Turn(turn_id));
         let approval = self.with_saved_rules(hook, &provider, &cwd);
         // Resume the external agent's session when the transcript still matches it.
         let agent_session = self.agent_slot(

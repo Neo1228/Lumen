@@ -11,8 +11,8 @@ use lumen_provider::{
 
 use crate::State;
 use crate::status::StatusMessage;
-pub use lumen_provider::ApprovalMode;
 use lumen_provider::approval_risk::{ApprovalRisk, classify_request};
+pub use lumen_provider::{ApprovalMode, Permission};
 
 mod companion;
 mod decide;
@@ -26,10 +26,10 @@ pub(crate) use gate::{ApprovalGate, MAIN_TURN_OWNER, Owner};
 pub(crate) use ui::ApprovalState;
 
 impl State {
-    /// What happens to a tool call that needs permission.
+    /// What agents may do without asking.
     #[must_use]
-    pub const fn approval_policy(&self) -> ApprovalMode {
-        self.chat.approval_mode
+    pub const fn permission(&self) -> Permission {
+        self.models.permission
     }
 }
 
@@ -196,7 +196,7 @@ mod audit_tests {
     #[test]
     fn approvals_given_without_asking_are_kept_with_their_reason() {
         let (mut state, _data) = state_with_reply("auto");
-        state.chat.approval_mode = ApprovalMode::Auto;
+        state.models.permission = Permission::Auto;
         let hook = state.approval_hook(state.turn_owner()).expect("hook");
         assert_eq!(
             hook(ApprovalRequest::tool("run_command", "cargo test")),
@@ -210,12 +210,12 @@ mod audit_tests {
     #[test]
     fn only_the_ask_hook_answers_a_contained_command_itself() {
         let (mut state, _data) = state_with_reply("contained");
-        for (mode, approved) in [(ApprovalMode::Ask, true), (ApprovalMode::Deny, false)] {
-            state.chat.approval_mode = mode;
+        for (permission, approved) in [(Permission::Ask, true), (Permission::Refuse, false)] {
+            state.models.permission = permission;
             let hook = state.approval_hook(state.turn_owner()).expect("hook");
             let mut request = ApprovalRequest::tool("run_command", "run_command ls");
             request.context.contained = true;
-            assert_eq!(hook(request).is_approved(), approved, "{mode:?}");
+            assert_eq!(hook(request).is_approved(), approved, "{permission:?}");
         }
         assert!(state.pending_approvals().is_empty());
         assert!(state.record_auto_approvals());

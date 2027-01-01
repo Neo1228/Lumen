@@ -64,10 +64,16 @@ pub(crate) const BASE_COMMANDS: &[Command] = &[
             WORKSPACE,
             switch("--new", None, "Start a new session for this prompt"),
             valued(
+                "--permission",
+                None,
+                "refuse|plan|edit|auto|full",
+                "What the agent may do; nobody is asked, so what would ask is refused (default refuse)",
+            ),
+            valued(
                 "--approvals",
                 None,
                 "auto|deny",
-                "Tool approvals: deny (default; nothing is asked headlessly) or auto (allow every tool call)",
+                "Replaced by --permission; works for one more release",
             ),
             JSON,
         ],
@@ -359,10 +365,16 @@ pub(crate) const BASE_COMMANDS: &[Command] = &[
             ),
             WORKSPACE,
             valued(
+                "--permission",
+                None,
+                "ask|plan|edit|auto|full|refuse",
+                "What the agent may do without asking (default ask: a paired device answers)",
+            ),
+            valued(
                 "--approvals",
                 None,
                 "ask|auto|deny",
-                "Tool approvals (default ask: a paired device answers)",
+                "Replaced by --permission; works for one more release",
             ),
             switch(
                 "--insecure-http",

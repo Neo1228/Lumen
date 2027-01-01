@@ -14,7 +14,7 @@ fn queued_text_is_a_prompt_never_a_command() {
     state.models.provider = "missing-provider".into();
     state.models.model = "missing-model".into();
     let theme_before = state.app.theme_dark;
-    assert_eq!(state.chat.approval_mode, ApprovalMode::Ask);
+    assert_eq!(state.models.permission, Permission::Ask);
     // Another process (the CLI, a script, a phone) must not drive the app's own commands:
     // `/approvals auto` would switch off the tool prompts, `/run` would execute a shell line.
     let marker = dir.join("pwned");
@@ -38,8 +38,8 @@ fn queued_text_is_a_prompt_never_a_command() {
     }
     assert_eq!(state.app.theme_dark, theme_before, "/theme ran");
     assert_eq!(
-        state.chat.approval_mode,
-        ApprovalMode::Ask,
+        state.models.permission,
+        Permission::Ask,
         "/approvals auto ran"
     );
     assert!(!marker.exists(), "a shell line ran");

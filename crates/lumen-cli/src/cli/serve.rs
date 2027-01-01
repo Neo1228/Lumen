@@ -6,13 +6,13 @@
 //! sends replies and approvals through the same queue files the desktop consumes, and the agent
 //! runs here.
 //!
-//! Secure by default: loopback only, device pairing with a one-time code, approvals set to `ask`
+//! Secure by default: loopback only, device pairing with a one-time code, permission set to `ask`
 //! (a paired device answers them). A non-loopback bind serves HTTPS with a local CA; plain HTTP
 //! needs the explicit `--insecure-http` opt-in. A loopback TLS proxy (`--tls-proxy`,
 //! docs/architecture/companion-tls.md) or an SSH tunnel also work.
 //!
 //! The daemon is a full writer of the data directory, like the desktop app: it publishes
-//! `companion-state.json` and saves settings, so `--approvals` is stored like `/approvals` is.
+//! `companion-state.json` and saves settings, so `--permission` is stored like `/permission` is.
 //! Run it instead of the desktop app on the same data directory, not next to it.
 //!
 //! Only one daemon per data directory: an advisory lock on `serve.lock` is held for the life of
@@ -31,8 +31,9 @@ use std::time::Duration;
 
 use lumen_companion::companion::{Tailnet, TailnetServe, is_loopback};
 use lumen_companion::pwa::{self, CompanionConfig, DEFAULT_BIND};
-use lumen_state::{ApprovalMode, State};
+use lumen_state::{Permission, State};
 
+use super::run_permission::{self, RunPermission};
 use super::{invalid_argument, spec};
 
 const TICK: Duration = Duration::from_millis(50);
@@ -44,7 +45,7 @@ pub(super) struct ServeOptions {
     pub(super) workspace: PathBuf,
     pub(super) insecure_http: bool,
     pub(super) tls_proxy: bool,
-    pub(super) approvals: ApprovalMode,
+    pub(super) permission: RunPermission,
     pub(super) json_out: bool,
     pub(super) no_pairing: bool,
     pub(super) tailscale: bool,
@@ -96,16 +97,7 @@ pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
              or drop --tls-proxy to let the companion serve HTTPS itself"
         )));
     }
-    let approvals = match parsed.value("--approvals").unwrap_or("ask") {
-        "ask" => ApprovalMode::Ask,
-        "auto" => ApprovalMode::Auto,
-        "deny" => ApprovalMode::Deny,
-        other => {
-            return Err(invalid_argument(format!(
-                "--approvals expects ask, auto or deny, got '{other}'"
-            )));
-        }
-    };
+    let permission = run_permission::for_serve(&parsed)?;
     let workspace = match parsed.value("--workspace") {
         Some(dir) => PathBuf::from(dir),
         None => std::env::current_dir().map_err(|err| format!("no working directory: {err}"))?,
@@ -118,7 +110,7 @@ pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
         workspace: lumen_core::paths::canonicalize(&workspace).unwrap_or(workspace),
         insecure_http,
         tls_proxy,
-        approvals,
+        permission,
         json_out: parsed.has("--json"),
         no_pairing: parsed.has("--no-pairing"),
         tailscale,
@@ -222,7 +214,10 @@ pub(super) fn serve(
     ready: &Sender<(SocketAddr, String)>,
 ) -> Result<(), CliError> {
     state.set_external_polling(true);
-    state.set_approval_mode(options.approvals);
+    let permission = options.permission.apply(state.permission());
+    if permission != state.permission() {
+        state.set_run_permission(permission, false);
+    }
     state.serve_workspace(options.workspace.clone());
     // Asked first: the server starts with the account check, and nothing starts when a step
     // of the tailnet setup is missing.
@@ -263,7 +258,7 @@ pub(super) fn serve(
                 "listen": server.addr().to_string(),
                 "pair_url": if options.no_pairing { serde_json::Value::Null } else { serde_json::json!(pair_url) },
                 "pairing_code": if options.no_pairing { serde_json::Value::Null } else { serde_json::json!(server.pairing_code()) },
-                "approvals": options.approvals_label(),
+                "permission": permission.as_str(),
                 "tls_fingerprint": server.tls_fingerprint(),
             });
             writeln!(out, "{doc}")?;
@@ -298,9 +293,9 @@ pub(super) fn serve(
         writeln!(out, "Pairing code: {}", server.pairing_code())?;
         writeln!(
             out,
-            "The code works for {} minutes and once. Approvals: {}.",
+            "The code works for {} minutes and once. Permission: {}.",
             pwa::PAIRING_TTL_MINUTES,
-            options.approvals_label()
+            permission.as_str()
         )?;
         if options.insecure_http {
             writeln!(
@@ -309,10 +304,10 @@ pub(super) fn serve(
                 server.addr()
             )?;
         }
-        if options.approvals == ApprovalMode::Auto {
+        if matches!(permission, Permission::Auto | Permission::Full) {
             writeln!(
                 out,
-                "WARNING: --approvals auto lets every paired device run commands and edit files without asking."
+                "WARNING: this permission lets every paired device run commands and edit files without asking."
             )?;
         }
         if press_enter {
@@ -360,14 +355,4 @@ fn qr_block(text: &str) -> Option<String> {
         out.push('\n');
     }
     Some(out)
-}
-
-impl ServeOptions {
-    fn approvals_label(&self) -> &'static str {
-        match self.approvals {
-            ApprovalMode::Auto => "auto",
-            ApprovalMode::Ask => "ask",
-            ApprovalMode::Deny => "deny",
-        }
-    }
 }

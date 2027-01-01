@@ -70,6 +70,25 @@ impl State {
             .unwrap_or(false)
     }
 
+    /// Whether the card of `id` shows a choice for each file and hunk: opened, or a part is
+    /// already left out.
+    pub fn approval_chooses_parts(&self, id: u64) -> bool {
+        let ui = &self.chat.approval.ui;
+        ui.choosing.contains(&id) || ui.denied.contains_key(&id)
+    }
+
+    /// Show or hide the choices; hiding them takes every part again.
+    pub fn toggle_approval_parts(&mut self, id: u64) {
+        let open = self.approval_chooses_parts(id);
+        let ui = &mut self.chat.approval.ui;
+        if open {
+            ui.choosing.remove(&id);
+            ui.denied.remove(&id);
+        } else {
+            ui.choosing.insert(id);
+        }
+    }
+
     pub fn toggle_approval_layout(&mut self, id: u64) {
         let entry = self.chat.approval.ui.layouts.entry(id).or_insert(false);
         *entry = !*entry;

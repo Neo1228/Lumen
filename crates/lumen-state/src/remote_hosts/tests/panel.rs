@@ -146,7 +146,7 @@ fn a_remote_chat_picks_a_model_of_its_host() {
 fn a_host_question_shows_a_card_and_the_typed_answer_is_sent() {
     let (fake, mut state) = connected("question");
     // Questions reach the user even when tools run without asking.
-    state.set_approval_mode(crate::ApprovalMode::Auto);
+    state.select_permission(crate::Permission::Auto);
     state.remote_new_chat(0);
     assert!(state.send_prompt_text("ask me"));
     lumen_common::testutil::wait_for("the question", || {

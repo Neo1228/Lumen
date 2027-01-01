@@ -584,6 +584,8 @@ fn permission_modes_read_the_same_in_the_composer_the_picker_and_settings() {
         ("picker.mode.plan", "chat.composer.plan"),
         ("picker.mode.build", "settings.build"),
         ("picker.mode.full", "settings.full"),
+        ("permission.value.full", "picker.mode.full"),
+        ("permission.value.full", "settings.full"),
     ];
     for language in Language::ALL {
         for (mode, other) in names {

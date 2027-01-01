@@ -18,7 +18,7 @@ use lumen_core::session::RoleKind;
 use lumen_remote::{
     RemoteChannel, RemoteConfig, ensure_host_key, ensure_password_file, load_authorized_keys,
 };
-use lumen_state::State;
+use lumen_state::{ApprovalMode, Permission, State};
 use sanitize::{plain, plain_line};
 
 /// Loopback host the SSH REPL listens on unless `--bind` says otherwise.
@@ -273,6 +273,7 @@ const REMOTE_COMMANDS: &[&str] = &[
     "/spawn",
     "/agents",
     "/approvals",
+    "/permission",
     "/keepawake",
 ];
 
@@ -294,11 +295,16 @@ fn route(trimmed: &str) -> Route {
     if lumen_core::text::is_slash_command(trimmed) {
         let mut words = trimmed.split_whitespace();
         let word = words.next().unwrap_or("");
-        if word == "/approvals"
-            && words.next().is_some_and(|mode| {
-                matches!(mode.to_ascii_lowercase().as_str(), "auto" | "on" | "allow")
-            })
-        {
+        // Only what runs nothing unasked may be chosen from here.
+        let widens = match (word, words.next()) {
+            ("/approvals", Some(value)) => ApprovalMode::parse(value) == Some(ApprovalMode::Auto),
+            ("/permission", Some(value)) => matches!(
+                Permission::parse(value),
+                Some(Permission::Edit | Permission::Auto | Permission::Full)
+            ),
+            _ => false,
+        };
+        if widens {
             return Route::Refused(
                 "turning approvals off from a remote session is not allowed; change it on the desktop",
             );
@@ -715,7 +721,7 @@ impl Repl {
             }
             "/help" => {
                 self.send(
-                    "Remote commands:\r\n  /new · /sessions · /open <path> · /diff [staged] · /git status|stage|commit|push|pr\r\n  /spawn <role> <prompt> · /agents · /approvals auto|ask|deny · /keepawake off|busy|always\r\n  /approve · /deny · /stop · /quit\r\n  Anything else is sent to the Lumen agent in the active session.\r\n",
+                    "Remote commands:\r\n  /new · /sessions · /open <path> · /diff [staged] · /git status|stage|commit|push|pr\r\n  /spawn <role> <prompt> · /agents · /permission plan|ask · /keepawake off|busy|always\r\n  /approve · /deny · /stop · /quit\r\n  Anything else is sent to the Lumen agent in the active session.\r\n",
                 );
                 return true;
             }

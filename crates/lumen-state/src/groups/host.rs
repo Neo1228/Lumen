@@ -13,6 +13,8 @@ use crate::tick::ExternalPollState;
 pub(crate) struct Host {
     /// A policy the settings only display, set by the `settings-managed` scene. It can add locks
     /// on screen; it never replaces or loosens the system policy.
+    /// This data folder was never used before this start.
+    pub(crate) new_install: bool,
     pub(crate) scene_policy: Option<Arc<lumen_common::admin_policy::AdminPolicy>>,
     pub(crate) clipboard: Box<dyn Clipboard>,
     /// Set once a named scene was applied: scrolls jump instead of gliding, so a scene renders
@@ -40,6 +42,7 @@ pub(crate) struct Host {
 impl Host {
     pub(crate) fn new(data_dir: &Path) -> Self {
         Self {
+            new_install: false,
             scene_policy: None,
             clipboard: Box::new(SystemClipboard),
             scene_snap_scrolls: false,

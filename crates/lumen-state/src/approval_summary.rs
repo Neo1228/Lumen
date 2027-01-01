@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use lumen_provider::{ApprovalKind, ApprovalPreview, ChangeKind, HarnessMode, PreviewFile};
+use lumen_provider::{ApprovalKind, ApprovalPreview, ChangeKind, HarnessMode, PreviewFile, Reach};
 
 use crate::State;
 use crate::approvals::Owner;
@@ -16,7 +16,7 @@ use lumen_provider::approval_risk::ApprovalRisk;
 pub struct ApprovalSummary {
     /// "Edits 3 files in src/".
     pub headline: String,
-    /// What checkpoints can take back; `None` when the call changes nothing.
+    /// Whether it can be taken back; `None` when it changes nothing or Lumen does not know.
     pub undo: Option<Undo>,
 }
 
@@ -28,7 +28,7 @@ pub enum Undo {
     /// Most files it changes in the folder; not ignored output, very large files or what else
     /// it does.
     Files,
-    /// Nothing is promised.
+    /// Nothing: it deletes, rewrites a remote or writes where no checkpoint reaches.
     No,
 }
 
@@ -189,7 +189,7 @@ const CHANGES: &[&str] = &[
 const READS: &[&str] = &["glob", "grep", "list", "ls", "read", "search", "view"];
 
 /// The headline and undo answer of a call that carries no diff. `snapshots` says whether the
-/// run's commands are checkpointed. A name that is not understood promises nothing.
+/// run's commands are checkpointed. Nothing is said of what is not known.
 fn call_summary(tool: &str, risk: Option<ApprovalRisk>, snapshots: bool) -> (String, Option<Undo>) {
     if let Some((server, name)) = tool
         .strip_prefix("mcp__")
@@ -199,7 +199,7 @@ fn call_summary(tool: &str, risk: Option<ApprovalRisk>, snapshots: bool) -> (Str
             "ui_polish.outcome.uses_from",
             &[("tool", Arg::Str(name)), ("server", Arg::Str(server))],
         );
-        return (text, Some(Undo::No));
+        return (text, None);
     }
     if is_command(tool) {
         let id = match risk {
@@ -207,12 +207,13 @@ fn call_summary(tool: &str, risk: Option<ApprovalRisk>, snapshots: bool) -> (Str
             Some(ApprovalRisk::ForcePush) => "ui_polish.outcome.command_rewrites",
             _ => "ui_polish.outcome.command",
         };
-        // A risky command may delete ignored files or reach past the folder.
+        // A deletion may take ignored files or reach past the folder.
         let undo = match risk {
-            None | Some(ApprovalRisk::SecretFile) if snapshots => Undo::Files,
-            _ => Undo::No,
+            Some(ApprovalRisk::Delete | ApprovalRisk::ForcePush) => Some(Undo::No),
+            None | Some(ApprovalRisk::SecretFile) if snapshots => Some(Undo::Files),
+            _ => None,
         };
-        return (tr(id), Some(undo));
+        return (tr(id), undo);
     }
     let words = name_words(tool);
     let has = |set: &[&str]| words.iter().any(|word| set.contains(&word.as_str()));
@@ -231,7 +232,7 @@ fn call_summary(tool: &str, risk: Option<ApprovalRisk>, snapshots: bool) -> (Str
             "write",
         ])
     {
-        (tr("ui_polish.outcome.change"), Some(Undo::No))
+        (tr("ui_polish.outcome.change"), None)
     } else if !changes && web && has(&["fetch", "search", "read", "get", "webfetch", "websearch"]) {
         (tr("ui_polish.outcome.web"), None)
     } else if !changes && !web && has(READS) {
@@ -239,7 +240,7 @@ fn call_summary(tool: &str, risk: Option<ApprovalRisk>, snapshots: bool) -> (Str
     } else {
         let name = lumen_core::visible::reveal(tool);
         let text = tr_args("ui_polish.outcome.uses", &[("tool", Arg::Str(&name))]);
-        (text, Some(Undo::No))
+        (text, None)
     }
 }
 
@@ -260,8 +261,7 @@ impl State {
         }
         let pending = self.chat.approval.gate.pending();
         let item = pending.iter().find(|item| item.id == id)?;
-        // A turn on another computer keeps no checkpoint here; a subagent's provider is not
-        // known, so its commands are promised nothing.
+        // What another computer keeps of a turn is not known here, nor is a subagent's provider.
         let turn = match item.owner {
             Owner::Turn(turn) => self.chat.turn.turn(turn),
             Owner::Agent(_) => None,
@@ -269,13 +269,15 @@ impl State {
         let remote = turn.is_some_and(|(session, _)| self.remote_chat(session).is_some());
         let (headline, undo) = match item.diff() {
             Some(preview) if !preview.files.is_empty() => {
-                let undo = if remote || extra.context.blocked_path.is_some() {
-                    Undo::No
+                let undo = if extra.context.blocked_path.is_some() {
+                    Some(Undo::No)
+                } else if remote {
+                    None
                 } else {
                     let session = turn.map_or("", |(session, _)| session);
-                    self.undo_of_diff(preview, session, &self.approval_cwd(item))
+                    Some(self.undo_of_diff(preview, session, &self.approval_cwd(item)))
                 };
-                (files_headline(&preview.files), Some(undo))
+                (files_headline(&preview.files), undo)
             }
             _ => {
                 let snapshots =
@@ -317,6 +319,39 @@ impl State {
         }
     }
 
+    /// Where the command of request `id` runs and what it can touch there, as far as Lumen knows;
+    /// `None` for a call that runs no command.
+    #[must_use]
+    pub fn approval_reach(&self, id: u64) -> Option<String> {
+        let pending = self.chat.approval.gate.pending();
+        let item = pending.iter().find(|item| item.id == id)?;
+        let context = self.chat.approval.gate.extra(id).context;
+        // Another computer's folders have no name here.
+        let remote = match item.owner {
+            Owner::Turn(turn) => self
+                .chat
+                .turn
+                .turn(turn)
+                .is_some_and(|(session, _)| self.remote_chat(session).is_some()),
+            Owner::Agent(_) => false,
+        };
+        if remote || !is_command(&item.tool) {
+            return None;
+        }
+        let place = self
+            .approval_location(id)
+            .unwrap_or_else(|| crate::attention::folder_name(&self.approval_cwd(item)));
+        let text = match context.reach {
+            // The reason already says it leaves the sandbox.
+            Some(Reach::Open) if context.reason.is_none() => "permission.reach.open",
+            Some(Reach::Workspace) => "permission.reach.workspace",
+            Some(Reach::Offline) => "permission.reach.offline",
+            Some(Reach::Open) | None => "chat_agents.runs_in",
+        };
+        let place = lumen_core::visible::reveal(&place);
+        Some(tr_args(text, &[("place", Arg::Str(&place))]))
+    }
+
     /// Why Lumen asks about tool call `id`, for a card that shows no risk, reason, network or
     /// secret line of its own. `None` in Build, the default mode, where asking first is what
     /// every card would say.
@@ -329,13 +364,13 @@ impl State {
             || context.network
             || !context.secrets.is_empty()
             || self.approval_risk(id).is_some()
-            || (!context.explicit && self.models.mode == HarnessMode::Build)
+            || (!context.explicit && self.models.mode() == HarnessMode::Build)
         {
             return None;
         }
         Some(tr(if context.explicit {
             "ui_polish.why.rule"
-        } else if self.models.mode == HarnessMode::AcceptEdits {
+        } else if self.models.mode() == HarnessMode::AcceptEdits {
             "ui_polish.why.not_plain_edit"
         } else {
             "ui_polish.why.ask_first"
@@ -414,7 +449,7 @@ mod tests {
             "executeTrade",
             "bashful",
         ] {
-            assert_eq!(undo(tool), Some(Undo::No), "{tool}");
+            assert_eq!(undo(tool), None, "{tool}: not known, so not said");
         }
         assert_eq!(call_summary("delete_url", None, true).0, "Uses delete_url");
         assert_eq!(call_summary("write_file", None, true).0, "Changes files");
@@ -427,7 +462,11 @@ mod tests {
     #[test]
     fn approval_command_undo_needs_a_snapshotting_run() {
         assert_eq!(call_summary("run_command", None, true).1, Some(Undo::Files));
-        assert_eq!(call_summary("Bash", None, false).1, Some(Undo::No));
+        assert_eq!(call_summary("Bash", None, false).1, None);
+        let elevated = Some(ApprovalRisk::Elevated);
+        assert_eq!(call_summary("run_command", elevated, true).1, None);
+        let push = Some(ApprovalRisk::ForcePush);
+        assert_eq!(call_summary("Bash", push, false).1, Some(Undo::No));
         let delete = call_summary("run_command", Some(ApprovalRisk::Delete), true);
         assert_eq!(
             delete,

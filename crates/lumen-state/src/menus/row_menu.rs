@@ -109,9 +109,9 @@ fn choice(label: String, pick: Pick, checked: bool) -> MenuEntry {
 const fn permission_id(mode: Option<AgentPermission>) -> &'static str {
     match mode {
         None => "chat_agents.ux.preset.permission_saved",
-        Some(AgentPermission::Ask) => "chat_agents.ux.preset.permission_ask",
-        Some(AgentPermission::Auto) => "chat_agents.ux.preset.permission_auto",
-        Some(AgentPermission::Full) => "chat_agents.ux.preset.permission_full",
+        Some(AgentPermission::Ask) => "permission.value.ask",
+        Some(AgentPermission::Auto) => "permission.terminal.auto",
+        Some(AgentPermission::Full) => "permission.value.full",
     }
 }
 

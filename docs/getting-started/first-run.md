@@ -8,7 +8,7 @@ On first launch Lumen prepares its data directory and opens a three-step onboard
 | --- | --- |
 | Provider | Claude Code, Codex CLI and providers found on this machine, to pick from |
 | Folder | Project folder selection |
-| Approval | Tool approval policy: `ask`, `auto`, or `deny` |
+| Permission | What agents may do without asking: **Ask first**, **Plan only** or **Edit freely** |
 
 The optional choices (language and theme, chat or terminal, GitHub and Linear, notifications and integrations) are steps of the **Getting started** checklist in the sidebar. These are the only two onboarding surfaces: there is no product tour.
 
@@ -50,23 +50,21 @@ export LUMEN_PROVIDER_CONFIG="$HOME/.config/lumen/provider.json"
 
 With nothing connected, the step says so. You can still finish onboarding and change providers later in Settings or with `/provider` and `/model`. The two built-in fallback models stay available when `models.yml` and the provider configuration define no models. For discovery order and variables, see [Environment variables](../reference/environment.md) and [File formats](../reference/file-formats.md).
 
-## Approval policy
+## Permission
 
-| Policy | Behavior |
+One setting says what agents may do without asking.
+
+| Value | What happens |
 | --- | --- |
-| `ask` (default) | Build-mode mutating tools (`write_file`, `replace_in_file`, `run_command`) wait for a decision in an approval card |
-| `auto` | Mutating tools run without asking |
-| `deny` | Mutating tool calls are refused |
+| **Plan only** (`plan`) | Reads and makes a plan. Nothing changes unless you allow it |
+| **Ask first** (`ask`, default) | Asks before edits and commands |
+| **Edit freely** (`edit`) | Edits project files without asking. Commands, deletions and secret files still ask |
+| **Run without asking** (`auto`) | Edits and commands run without asking. Only what a rule reserves for you still asks |
+| **Full access** (`full`) | Also edits outside the project, and Codex leaves its sandbox. An ACP agent without such a mode still asks |
 
-Harness mode and approval policy are separate settings.
+Change it with the control beside the message box, `/permission <plan|ask|edit|auto|full>`, **Settings → Agents → Permission**, or `Tab`, which steps through the first three values only. 
 
-| Mode | Scope |
-| --- | --- |
-| Plan | Read and search tools only |
-| Build | Workspace tools; mutating tools follow the approval policy |
-| Full | Unrestricted tools |
-
-Switch modes with `Tab` or `/mode <plan|build|full>`. Switch approval policy with `/approvals <auto|ask|deny>`.
+Earlier releases had two settings, a mode and an approval policy. A stored pair becomes the one value that allows no more than the pair did. A chat that refused everything ("Block") keeps doing so as **Refuse without asking** (`/permission refuse`), which is shown only while it is in force. `/mode` and `/approvals <auto|ask|deny>` still work and say what replaces them.
 
 ## Select a workspace
 

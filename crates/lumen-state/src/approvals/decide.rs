@@ -114,6 +114,7 @@ impl State {
         self.chat.approval.last_pending = self.chat.approval.gate.pending_count();
         self.chat.approval.ui.denied.remove(&id);
         self.chat.approval.ui.layouts.remove(&id);
+        self.chat.approval.ui.choosing.remove(&id);
         self.chat.approval.ui.replies.remove(&id);
         self.drop_typed_secret(id);
         self.attention.notify.remove_approval_toasts(id);

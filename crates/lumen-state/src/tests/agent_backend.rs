@@ -31,17 +31,17 @@ fn external_agents_get_a_hook_in_every_mode_and_auto_only_approves_tools() {
     let dir = fresh_dir("agent-hook-modes");
     let _ = fs::remove_dir_all(&dir);
     let mut state = State::new_with_data_dir(dir.to_path_buf());
-    state.chat.approval_mode = ApprovalMode::Auto;
+    state.models.permission = Permission::Auto;
     // Built-in providers get an explicit approve-all hook: a missing hook denies mutating tools.
     let own = state
-        .approval_hook_for(MAIN_TURN_OWNER, "opengateway")
+        .approval_hook(MAIN_TURN_OWNER)
         .expect("auto mode installs a hook");
     assert_eq!(
         own(ApprovalRequest::tool("Bash", "ls")),
         ApprovalDecision::Approve
     );
     let hook = state
-        .approval_hook_for(MAIN_TURN_OWNER, "claude-cli")
+        .approval_hook(MAIN_TURN_OWNER)
         .expect("external agents always get a hook");
     assert_eq!(
         hook(ApprovalRequest::tool("Bash", "ls")),
@@ -61,8 +61,8 @@ fn external_agents_get_a_hook_in_every_mode_and_auto_only_approves_tools() {
     state.decide_approval(id, ApprovalDecision::Approve);
     assert_eq!(asked.join().unwrap(), ApprovalDecision::Approve);
 
-    state.chat.approval_mode = ApprovalMode::Deny;
-    let hook = state.approval_hook_for(MAIN_TURN_OWNER, "acp-omp").unwrap();
+    state.models.permission = Permission::Refuse;
+    let hook = state.approval_hook(MAIN_TURN_OWNER).unwrap();
     assert_eq!(
         hook(ApprovalRequest::tool("Bash", "ls")),
         ApprovalDecision::Deny

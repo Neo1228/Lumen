@@ -12,7 +12,6 @@ use lumen_provider::{ChatEvent, FileChange};
 
 use super::support::*;
 use crate::agents::AgentRole;
-use crate::approvals::ApprovalMode;
 use crate::*;
 
 /// Prompts the model may finish.
@@ -147,7 +146,7 @@ fn agent_edits_then_leave(
 fn a_subagent_edit_belongs_to_its_own_chat_and_folder() {
     let (mut state, dir) = fresh_state("safe-agent");
     let gates = with_model(&mut state);
-    state.set_approval_mode(ApprovalMode::Auto);
+    state.select_permission(Permission::Auto);
     fs::write(folder(&dir, "b").join("notes.txt"), "mine").expect("write");
     let a = chat_in(&mut state, &dir, "a", "hi");
     finish(&mut state, &gates, "hi");

@@ -39,7 +39,7 @@ pub use crate::agents::RunState;
 pub use crate::app_menu::{AppMenuAction, AppMenuId, AppMenuItem, AppMenuState};
 pub use crate::approval_reply::{APPROVAL_REPLY_KEY, QUESTION_TYPED_PREFIX};
 pub use crate::approval_summary::{ApprovalSummary, Undo};
-pub use crate::approvals::ApprovalMode;
+pub use crate::approvals::{ApprovalMode, Permission};
 pub use crate::artifacts::{ARTIFACTS_SHOWN, Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use crate::attachments::COMPOSER_CHIPS_H;
 pub use crate::bots_ui::{AgentChoice, BotChatRow, BotPage, BotPrefs, BotRow, TemplatesUi};

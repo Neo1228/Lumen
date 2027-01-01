@@ -140,7 +140,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     ),
     acts(
         &["/approvals", "/approval"],
-        "/approvals [auto|ask|deny|rules|forget <n>]",
+        "/approvals [rules|forget <n>]",
         State::slash_approvals,
     ),
     acts(
@@ -217,6 +217,11 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     acts(&["/model"], "/model <query>", State::slash_model),
     acts(&["/provider"], "/provider <id>", State::slash_provider),
     acts(&["/effort"], "/effort <level>", State::slash_effort),
+    acts(
+        &["/permission", "/permissions"],
+        "/permission <plan|ask|edit|auto|full>",
+        State::slash_permission,
+    ),
     acts(&["/mode"], "/mode <plan|build|full>", State::slash_mode),
     acts(&["/run"], "/run <shell command>", State::slash_run),
     acts(&["/cwd"], "/cwd <path>", State::slash_cwd),

@@ -30,8 +30,8 @@ import Shot from '../../../components/Shot.astro';
 
 ## 기능 둘러보기
 
-<Feature title="변경 사항을 hunk 단위로 승인" shot="approval-diff" alt="파일과 hunk마다 허용과 거부 버튼이 있는 승인 카드">
-	응답은 스트리밍으로 보이고 도구 실행은 타임라인으로 남습니다. diff를 hunk 단위로 승인하고 체크포인트를 씁니다. Plan, Build, Full 모드를 고를 수 있고 서브에이전트를 병렬로 돌립니다. [에이전트 채팅](docs/guide/agent-chat/) 참고.
+<Feature title="변경 사항을 hunk 단위로 승인" shot="approval-diff" alt="바뀔 내용을 diff로 보여 주고 허용과 거부 버튼이 있는 승인 카드">
+	응답은 스트리밍으로 보이고 도구 실행은 타임라인으로 남습니다. diff를 hunk 단위로 승인하고 체크포인트를 씁니다. 묻지 않고 할 수 있는 일을 권한 하나로 정하고 서브에이전트를 병렬로 돌립니다. [에이전트 채팅](docs/guide/agent-chat/) 참고.
 </Feature>
 
 <Feature title="에이전트가 일하는 자리에서 읽고 고치기" shot="editor-tabs" alt="채팅 탭 옆에 Markdown 파일이 열린 편집기 탭">
@@ -95,11 +95,11 @@ cd Lumen
 cargo run -p lumen
 ```
 
-처음 실행하면 제공자, 프로젝트 폴더, 승인 정책을 묻는 3단계 설정이 나옵니다. Linux는 개발 패키지를 먼저 설치해야 합니다. [설치와 빌드](docs/getting-started/install/)를 보세요.
+처음 실행하면 제공자, 프로젝트 폴더, 권한을 묻는 3단계 설정이 나옵니다. Linux는 개발 패키지를 먼저 설치해야 합니다. [설치와 빌드](docs/getting-started/install/)를 보세요.
 
 ## 기본값은 안전하게
 
-- 새 프로필은 `ask` 승인 정책으로 시작합니다. 파일을 바꾸는 도구는 승인을 기다립니다.
+- 새 프로필은 **먼저 묻기** 권한으로 시작합니다. 파일을 바꾸는 도구는 승인을 기다립니다.
 - 워크스페이스의 훅과 MCP 서버는 내용을 신뢰하기 전에는 실행되지 않습니다.
 - 파일 뷰어, 편집기, 에이전트 도구는 `.env`, `.git`, `.ssh`, 키 파일, 자격 증명 파일을 차단합니다.
 - 원격 서버와 컴패니언 서버는 기본으로 loopback에만 바인딩합니다.

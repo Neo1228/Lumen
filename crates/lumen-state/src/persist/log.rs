@@ -114,6 +114,7 @@ pub(super) fn apply_delta(base: &mut Persisted, delta: Delta) -> bool {
     base.provider = rest.provider;
     base.model = rest.model;
     base.effort = rest.effort;
+    base.permission = rest.permission;
     base.mode = rest.mode;
     base.total_tokens = rest.total_tokens;
     base.total_cost = rest.total_cost;

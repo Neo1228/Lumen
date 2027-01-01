@@ -136,6 +136,38 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::Ko);
         state.scene_approval_delete();
     }),
+    ("approval-routine", |state| state.scene_approval_routine()),
+    ("dark-approval-routine", |state| {
+        state.set_theme(true);
+        state.scene_approval_routine();
+    }),
+    ("ko-approval-routine", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_approval_routine();
+    }),
+    ("approval-outside", |state| state.scene_approval_outside()),
+    ("dark-approval-outside", |state| {
+        state.set_theme(true);
+        state.scene_approval_outside();
+    }),
+    ("ko-approval-outside", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_approval_outside();
+    }),
+    ("dark-approval-diff", |state| {
+        state.set_theme(true);
+        state.scene_approval_diff();
+    }),
+    ("ko-approval-diff", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_approval_diff();
+    }),
+    ("approval-parts", |state| {
+        state.scene_approval_diff();
+        if let Some(card) = state.pending_approvals().first() {
+            state.toggle_approval_parts(card.id);
+        }
+    }),
     ("turn-stalled", |state| state.scene_turn_stalled()),
     ("dark-turn-stalled", |state| {
         state.set_theme(true);

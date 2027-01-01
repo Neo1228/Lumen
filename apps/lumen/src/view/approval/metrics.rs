@@ -1,6 +1,7 @@
 //! Sizing the card: heights, footer layout and the preview budget.
 
 use super::*;
+use crate::theme_tokens::{SPACE_LG, SPACE_XS};
 
 /// Height of everything that waits above the composer of a chat pane `pane_h` tall; `0` when
 /// nothing does.
@@ -8,6 +9,29 @@ pub(in super::super) fn approval_card_height(state: &State, chat_w: f32, pane_h:
     approval_metrics(state, chat_w, card_room(state, chat_w, pane_h)).outer_h
         + foreign_height(state)
         + attention::height(state, chat_w)
+}
+
+/// Space under the card: the composer's own when it stands in the composer's place, else the gap
+/// between the two.
+fn below(state: &State) -> f32 {
+    if super::super::composer::composer_replaced(state) {
+        SPACE_LG
+    } else {
+        SPACE_XS
+    }
+}
+
+/// The request as the card draws it. The title already says that it runs a command, so a short one
+/// shows without the internal name of the tool. A long one is read part by part under the key of
+/// its whole text and stays as it is.
+fn shown_request<'a>(tool: &str, detail: &'a str) -> &'a str {
+    let text = approval_shown_text(detail);
+    if tool != "run_command" || approval_text_is_long(text) {
+        return text;
+    }
+    text.strip_prefix(tool)
+        .and_then(|rest| rest.strip_prefix(' '))
+        .unwrap_or(text)
 }
 
 /// What of a tall pane stays with the transcript above a card. A short window gives it all.
@@ -38,9 +62,9 @@ pub(super) fn foreign_height(state: &State) -> f32 {
     state.foreign_approval_chats().len().min(FOREIGN_ROWS_MAX) as f32 * FOREIGN_ROW_H
 }
 
-/// Geometry of the approval card: a gutter of 8px above and 4px below around a bordered card. Quiet
-/// (a tool call's prompt): 10px sides, 6px gaps, a 24px header, the request indented 20px in
-/// 12px/16px mono clamped to three lines, then a 24px action row. Full (plans, sign-ins, terminal
+/// Geometry of the approval card: a gutter of 8px above and [`below`] under a bordered card. Quiet
+/// (a tool call's prompt): 10px sides, 6px gaps, a 24px header, the request indented 20px on
+/// a code surface in 13px mono, folded when long, then a 24px action row. Full (plans, sign-ins, terminal
 /// prompts): 16px sides, 12px above and below, 8px gaps, 20px title, 13px/20px prose, and 32px
 /// buttons.
 pub(in super::super) struct ApprovalMetrics {
@@ -72,7 +96,7 @@ pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) 
             let m = question_metrics(state, item.id, chat_w);
             return ApprovalMetrics {
                 card_h: m.card_h,
-                outer_h: 8.0 + m.card_h + 4.0,
+                outer_h: 8.0 + m.card_h + below(state),
                 detail: m.announce,
                 request: None,
                 diff: None,
@@ -84,7 +108,7 @@ pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) 
                 user_input_card::metrics(state, item.id, chat_w, pending.len() > 1);
             return ApprovalMetrics {
                 card_h,
-                outer_h: 8.0 + card_h + 4.0,
+                outer_h: 8.0 + card_h + below(state),
                 detail,
                 request: None,
                 diff: None,
@@ -100,7 +124,7 @@ pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) 
             let m = plan_metrics(state, &markdown, chat_w, footer_h);
             return ApprovalMetrics {
                 card_h: m.card_h,
-                outer_h: 8.0 + m.card_h + 4.0,
+                outer_h: 8.0 + m.card_h + below(state),
                 detail: m.announce,
                 request: None,
                 diff: None,
@@ -134,7 +158,7 @@ pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) 
             + if extra { 6.0 + 20.0 } else { 0.0 }
             + 6.0
             + 2.0;
-        let preview_room = room - 8.0 - 4.0 - around - footer_of();
+        let preview_room = room - 8.0 - below(state) - around - footer_of();
         let rows = part_rows(
             state,
             ctx.height() + foreign_height(state) + attention::height(state, chat_w),
@@ -145,19 +169,26 @@ pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) 
         // Before the footer is built: it keeps Allow off while something is not shown.
         let hides_lines = preview.files.iter().any(|file| !file.hunks.is_empty())
             && preview_items_h(&preview_items(preview, split, glance, inner_w)) > preview_room;
-        let cut = hides_lines || preview_is_cut(preview, split, inner_w, glance);
+        let cut = hides_lines
+            || preview_is_cut(
+                preview,
+                split,
+                inner_w,
+                glance,
+                state.approval_chooses_parts(item.id),
+            );
         state.note_approval_cut(state.approval_diff_key(item.id, preview).0, cut);
         let footer_h = footer_of();
         let screen = preview_screen(state, item.id, preview, inner_w, glance, rows);
         let natural = preview_height(preview, split, screen.as_ref(), inner_w);
-        let preview_room = room - 8.0 - 4.0 - around - footer_h;
+        let preview_room = room - 8.0 - below(state) - around - footer_h;
         let preview_view = natural.min(preview_room.max(PREVIEW_MIN_H));
         let card_h = around + preview_view + footer_h;
         let mut detail = preview_announce(preview, split);
         detail.extend(ctx.announce());
         return ApprovalMetrics {
             card_h,
-            outer_h: 8.0 + card_h + 4.0,
+            outer_h: 8.0 + card_h + below(state),
             detail,
             request: None,
             diff: screen,
@@ -195,14 +226,21 @@ pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) 
         (card_h, detail, request)
     } else {
         let width = ctx_width.max(80.0);
-        let request = excerpt(state, approval_shown_text(&item.detail), 12.0, width);
-        // border + pt 6 + header 24 + gap 6 + context + request + [more waiting] + gap 6 + mt 2 + footer.
+        let room = (width - 2.0 * REQUEST_PAD_X).max(64.0);
+        let request = excerpt(
+            state,
+            shown_request(&item.tool, &item.detail),
+            FS_BODY,
+            room,
+        );
+        // border + pt 6 + header 24 + gap 6 + request and its padding + context + [more waiting] + gap 6 + mt 2 + footer.
         let card_h = 2.0
             + 6.0
             + 24.0
             + 6.0
             + ctx.height()
             + request.height()
+            + 2.0 * REQUEST_PAD_Y
             + if extra { 26.0 } else { 0.0 }
             + 6.0
             + 2.0
@@ -213,7 +251,7 @@ pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) 
     };
     ApprovalMetrics {
         card_h,
-        outer_h: 8.0 + card_h + 4.0,
+        outer_h: 8.0 + card_h + below(state),
         detail,
         request,
         diff: None,
@@ -233,7 +271,7 @@ impl FooterSpec {
     }
 }
 
-/// The answers in words: Deny (quiet link), the provider's "always" choice, then the default. With
+/// The answers in words: Deny, the provider's "always" choice, then the default. With
 /// words typed, only the decline stays, relabelled, beside `Cancel Esc`.
 pub(in super::super) fn footer_spec(
     state: &State,
@@ -274,10 +312,7 @@ pub(in super::super) fn footer_spec(
         &[("agent", Arg::Str(&agent))],
     );
     let typed = !state.approval_reply(id).trim().is_empty();
-    // A tool call is declined by steering: another approach, or none for this step.
-    let steers = kind == ApprovalKind::Tool;
-    // Short enough to stay whole beside the answers.
-    let placeholder = if steers {
+    let placeholder = if kind == ApprovalKind::Tool {
         tr("ui_polish.choice.note")
     } else {
         decline_words
@@ -285,6 +320,12 @@ pub(in super::super) fn footer_spec(
     // Off while part is unread, and briefly after this request replaced another in the dock.
     let unread = state.approval_unread(id) || !state.approval_armed(id);
     let allow_look = |look: Look| if unread { Look::Blocked } else { look };
+    // What is known to be risky is not offered as the bright default.
+    let allow_face = if state.approval_risk(id).is_some() {
+        Look::Plain
+    } else {
+        Look::Primary
+    };
     let mut answers = Vec::new();
     if typed {
         answers.push(cancel_note(
@@ -297,24 +338,9 @@ pub(in super::super) fn footer_spec(
         ));
         let label = if plan {
             tr("chat.approval.send_keep_planning")
-        } else if steers {
-            tr("ui_polish.choice.try_other")
         } else {
             tr("chat.approval.deny_and_send")
         };
-        if steers {
-            answers.push(
-                answer(
-                    state,
-                    format!("approval.skip.{id}"),
-                    &tr("ui_polish.choice.skip"),
-                    Look::Plain,
-                    quiet,
-                    false,
-                )
-                .on_press(move |s: &mut State| s.skip_step(id)),
-            );
-        }
         answers.push(
             answer(
                 state,
@@ -335,57 +361,33 @@ pub(in super::super) fn footer_spec(
                 state.shortcut_label(action)
             }
         };
-        if steers {
-            answers.push(
-                answer(
-                    state,
-                    format!("approval.other.{id}"),
-                    &tr("ui_polish.choice.try_other"),
-                    Look::Ghost,
-                    quiet,
-                    false,
-                )
-                .on_press(move |s: &mut State| s.try_another_way(id)),
-            );
-        }
-        let deny_label = if steers {
-            tr("ui_polish.choice.skip")
-        } else {
-            deny_label
-        };
-        // The Deny key sends a plain denial, so the button that says more does not wear it.
-        let deny_chord = if steers {
-            String::new()
-        } else {
-            chord("approval.deny")
-        };
-        let mut deny = answer_keyed(
-            state,
-            format!("approval.deny.{id}"),
-            &deny_label,
-            Look::Ghost,
-            quiet,
-            false,
-            &deny_chord,
+        let tool_call = kind == ApprovalKind::Tool;
+        answers.push(
+            answer_keyed(
+                state,
+                format!("approval.deny.{id}"),
+                &deny_label,
+                if tool_call { Look::Plain } else { Look::Ghost },
+                quiet,
+                false,
+                &chord("approval.deny"),
+            )
+            .on_press(move |s: &mut State| {
+                if tool_call {
+                    // The composer's draft is the person's next message and stays theirs.
+                    s.decide_approval(id, ApprovalDecision::Deny);
+                } else {
+                    s.deny_with_draft(id);
+                }
+            }),
         );
-        if steers {
-            // Assistive technology hears the word it expects.
-            deny.el = deny.el.label(tr("ui_polish.choice.skip_name"));
-        }
-        answers.push(deny.on_press(move |s: &mut State| {
-            if steers {
-                s.skip_step(id);
-            } else {
-                s.deny_with_draft(id);
-            }
-        }));
         let unseen = state.approval_unseen(id);
         if let Some(label) = state
             .approval_extra(id)
             .always_label
             .filter(|_| !has_preview && quiet)
         {
-            let label = fit_text(&always_text(&label), 12.0, 260.0, false);
+            let label = fit_text(&always_text(&label), 12.0, 340.0, false);
             answers.push(
                 answer(
                     state,
@@ -406,7 +408,7 @@ pub(in super::super) fn footer_spec(
                     state,
                     format!("approval.approve.{id}"),
                     &allow_label,
-                    allow_look(Look::Primary),
+                    allow_look(allow_face),
                     quiet,
                     plan,
                     &if unread {

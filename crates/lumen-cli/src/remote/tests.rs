@@ -29,11 +29,19 @@ fn remote_args_report_usage_errors() {
 
 #[test]
 fn remote_cannot_switch_approvals_off_and_other_modes_still_work() {
-    for line in ["/approvals auto", "/approvals ON", "/approvals   allow"] {
+    for line in [
+        "/approvals auto",
+        "/approvals ON",
+        "/approvals   allow",
+        "/permission auto",
+        "/permission  FULL",
+        "/permission edit",
+    ] {
         assert!(matches!(route(line), Route::Refused(_)), "{line}");
     }
     assert_eq!(route("/approvals ask"), Route::Command);
     assert_eq!(route("/approvals deny"), Route::Command);
+    assert_eq!(route("/permission plan"), Route::Command);
 }
 
 #[test]

@@ -5,6 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::types::Reach;
 use lumen_common::sandbox::{self, Level, Options, Policy, Proxy};
 use serde_json::{Value, json};
 
@@ -47,6 +48,15 @@ pub(super) fn level_for(args: &Value) -> Level {
         Level::Off
     } else {
         level()
+    }
+}
+
+/// What the card says a call can touch, as [`confined`] will have it once it is approved.
+pub(super) fn reach_of(args: &Value) -> Reach {
+    match level_for(args) {
+        Level::Off => Reach::Open,
+        Level::Offline if !asks_for_network(args) => Reach::Offline,
+        Level::Workspace | Level::Offline => Reach::Workspace,
     }
 }
 

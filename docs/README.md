@@ -9,7 +9,7 @@ Requirements, first run, and configuration.
 | Page | Contents |
 | --- | --- |
 | [Install and build](getting-started/install.md) | Requirements, source builds, optional tools, release packaging, and build checks |
-| [First run and onboarding](getting-started/first-run.md) | Onboarding steps, provider readiness, approval policy, and first workspace |
+| [First run and onboarding](getting-started/first-run.md) | Onboarding steps, provider readiness, permission, and first workspace |
 | [Tutorial: your first agent task](guide/first-agent-task.md) | From first launch to approving a change and undoing it |
 | [Configuration and data directories](getting-started/configuration.md) | Data directory precedence, per-workspace files, provider config order, and settings persistence |
 

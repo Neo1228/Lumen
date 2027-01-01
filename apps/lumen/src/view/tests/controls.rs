@@ -37,16 +37,10 @@ fn settings_controls_write_their_setting() {
     click(&mut runtime, "settings.theme.dark");
     assert!(runtime.state().settings().theme_dark);
     click(&mut runtime, "settings.nav.agent");
-    click(&mut runtime, "settings.approval.deny");
-    assert_eq!(
-        runtime.state().settings().approval_mode,
-        crate::state::ApprovalMode::Deny
-    );
-    click(&mut runtime, "settings.approval.ask");
-    assert_eq!(
-        runtime.state().settings().approval_mode,
-        crate::state::ApprovalMode::Ask
-    );
+    click(&mut runtime, "settings.permission.edit");
+    assert_eq!(runtime.state().permission(), crate::state::Permission::Edit);
+    click(&mut runtime, "settings.permission.ask");
+    assert_eq!(runtime.state().permission(), crate::state::Permission::Ask);
     click(&mut runtime, "settings.awake.always");
     assert_eq!(
         runtime.state().settings().keepawake_mode,

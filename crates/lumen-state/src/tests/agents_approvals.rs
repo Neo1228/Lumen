@@ -299,7 +299,7 @@ fn a_spawned_agent_follows_the_saved_command_rules() {
     let (mut state, dir) = fresh_state("agent-saved-rules");
     let workspace = TestDir::with_prefix("lumen-agent-rules", "ws");
     state.ws.cwd = lumen_common::paths::canonicalize(&workspace).unwrap();
-    state.chat.approval_mode = ApprovalMode::Ask;
+    state.models.permission = Permission::Ask;
     // The user once chose "always allow" for this command in this project.
     let remember = lumen_provider::approval_rules::wrap(
         Arc::new(|_| ApprovalDecision::ApproveAlways),

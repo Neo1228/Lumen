@@ -137,9 +137,22 @@ pub struct ApprovalContext {
     pub explicit: bool,
     /// The command asks for the network, which the command sandbox closes.
     pub network: bool,
+    /// How far the command reaches once it runs; `None` when Lumen does not know.
+    pub reach: Option<Reach>,
     /// The command runs inside the sandbox and the user chose to be asked only to leave it:
     /// a host that would ask may approve it itself.
     pub contained: bool,
+}
+
+/// What a command Lumen itself starts can touch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// Everything the person can.
+    Open,
+    /// It writes only to the project and temporary folders, and key folders are hidden.
+    Workspace,
+    /// The same, without the network.
+    Offline,
 }
 
 /// Shared mark that the provider no longer waits for an answer.

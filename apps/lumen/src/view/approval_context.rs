@@ -214,11 +214,15 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
         );
         paragraphs.push(plain(text, false));
     }
-    if let Some(place) = state.approval_location(id) {
-        let text = tr_args(
+    let place = || {
+        let place = state.approval_location(id)?;
+        let place = reveal(&place);
+        Some(tr_args(
             "chat_agents.runs_in",
-            &[("place", Arg::Str(&reveal(&place)))],
-        );
+            &[("place", Arg::Str(&place))],
+        ))
+    };
+    if let Some(text) = state.approval_reach(id).or_else(place) {
         paragraphs.push(plain(text, false));
     }
     if let Some(text) = context.description.as_deref() {

@@ -27,8 +27,8 @@ Settings search matches titles and keywords across all panes and shows up to 12 
 | `inspector_width` | number | 350.0 | Inspector drag seam |
 | `inspector_wide` | bool | false | Appearance → Wide inspector |
 | `inspector_tab` | string | `files` | `files`, `source-control`, `search`, `notes`. Omitted while default |
-| `approval` | string | `ask` | Agents → Approval policy; `/approvals` |
-| `mode` | string | `build` | Agents → Mode; `/mode` |
+| `permission` | string | `ask` | Agents → Permission; `/permission`. `plan`, `ask`, `edit`, `auto`, `full` or `refuse` |
+| `approval`, `mode` | strings | – | Read from stores of earlier releases, never written. Beside `permission` they win: an earlier release wrote last |
 | `provider`, `model` | strings | discovered default | Agents → Model; `/provider`, `/model` |
 | `effort` | string | provider default | Agents → Reasoning effort; `/effort` |
 | `keepawake` | string | `busy` | General → Keep computer awake; `/keepawake` |

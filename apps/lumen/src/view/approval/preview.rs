@@ -309,7 +309,7 @@ pub(super) fn preview_screen(
         .max()
         .unwrap_or(0);
     let rows = rows.saturating_sub(said).max(2);
-    let buttons = preview.files.len() > 1;
+    let buttons = preview.files.len() > 1 && state.approval_chooses_parts(id);
     let path_w = path_width(inner_w, buttons);
     let path_cells = (path_w / mono_width("0", FS_SMALL).max(1.0)).floor() as usize;
     let room = DiffRoom {
@@ -353,10 +353,30 @@ pub(super) fn file_button_widths() -> (f32, f32) {
     )
 }
 
-/// With one file the footer already answers for it; a second pair would only repeat those
-/// buttons.
-pub(super) fn has_file_buttons(preview: &ApprovalPreview, file: &PreviewFile) -> bool {
-    !preview.truncated && file.unseen.is_none() && !file.hunks.is_empty() && preview.files.len() > 1
+/// Whether the change has parts to choose between. With one, the footer already answers for it.
+pub(super) fn has_parts(preview: &ApprovalPreview) -> bool {
+    !preview.truncated
+        && preview
+            .files
+            .iter()
+            .filter(|file| file.unseen.is_none())
+            .map(|file| file.hunks.len())
+            .sum::<usize>()
+            > 1
+}
+
+/// Whether the row of `file` carries its own answer, while the card offers its parts
+/// (`choosing`).
+pub(super) fn has_file_buttons(
+    preview: &ApprovalPreview,
+    file: &PreviewFile,
+    choosing: bool,
+) -> bool {
+    choosing
+        && !preview.truncated
+        && file.unseen.is_none()
+        && !file.hunks.is_empty()
+        && preview.files.len() > 1
 }
 
 /// Whether the card draws less than all of the diff: a row or a path shortened at this width,
@@ -366,6 +386,7 @@ pub(super) fn preview_is_cut(
     split: bool,
     inner_w: f32,
     glance: usize,
+    choosing: bool,
 ) -> bool {
     let code_w = mono_width("0", 12.0).max(1.0);
     let micro_w = mono_width("0", FS_MICRO).max(1.0);
@@ -382,7 +403,7 @@ pub(super) fn preview_is_cut(
             .any(|item| match item {
                 PreviewItem::File { file, .. } => {
                     mono_width(&file.path, FS_SMALL)
-                        > path_width(inner_w, has_file_buttons(preview, file))
+                        > path_width(inner_w, has_file_buttons(preview, file, choosing))
                 }
                 PreviewItem::Inline { line, digits, .. } => {
                     line_is_cut(&line.text, inline_budget(inner_w, micro_w, *digits), code_w)
@@ -444,6 +465,7 @@ pub(super) fn approval_card_preview(
         badge,
     } = parts;
     let split = state.approval_layout_split(id);
+    let choosing = state.approval_chooses_parts(id);
     let reading = screen.is_some_and(|screen| screen.part.is_some());
     // Card border 1 + the 9px padding of the preview card, on each side: tinted rows sit at an
     // even 10px inset.
@@ -457,7 +479,7 @@ pub(super) fn approval_card_preview(
     let has_layout = !reading && preview.files.iter().any(|file| !file.hunks.is_empty());
     let header = preview_header(
         state,
-        (id, split, has_layout),
+        (id, split, has_layout, has_parts(preview)),
         (title_text, inner_w),
         badge,
         cancel,
@@ -484,7 +506,7 @@ pub(super) fn approval_card_preview(
                     state,
                     id,
                     hunk,
-                    editable,
+                    editable && choosing,
                     (inner_w, deny_w, allow_w),
                 ));
             }

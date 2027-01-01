@@ -11,7 +11,6 @@ use lumen_core::textfield::{Lines, TextField};
 use lumen_input::KeyInput;
 use serde::{Deserialize, Serialize};
 
-use crate::approvals::ApprovalMode;
 use crate::cli_accounts::CliKind;
 use crate::{SettingsPane, State};
 
@@ -257,6 +256,9 @@ impl State {
         {
             return;
         }
+        if self.host.new_install {
+            self.sandbox_new_install();
+        }
         self.open_onboarding();
     }
 
@@ -367,11 +369,6 @@ impl State {
             detail,
             env_key,
         }
-    }
-
-    /// Pick an approval mode from the approval step.
-    pub fn onboarding_set_approval(&mut self, mode: ApprovalMode) {
-        self.set_approval_mode(mode);
     }
 
     /// Open the folder typed in the folder step as a project and go to the next step.

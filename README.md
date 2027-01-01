@@ -80,7 +80,7 @@ cd Lumen
 cargo run -p lumen
 ```
 
-On first launch a three-step setup asks for a provider, a project folder and an approval policy ([First run](docs/getting-started/first-run.md)). Lumen offers the providers it finds: a signed-in Claude Code or Codex CLI, an API key such as `OPENGATEWAY_API_KEY`, or a running Ollama server.
+On first launch a three-step setup asks for a provider, a project folder and a permission ([First run](docs/getting-started/first-run.md)). Lumen offers the providers it finds: a signed-in Claude Code or Codex CLI, an API key such as `OPENGATEWAY_API_KEY`, or a running Ollama server.
 
 The same binary runs headlessly:
 
@@ -94,7 +94,7 @@ See the [CLI reference](docs/reference/cli.md).
 
 ## Security defaults
 
-- New profiles start with the `ask` approval policy. Build-mode mutating tools wait for a per-call decision in an approval card.
+- New profiles start with the permission **Ask first**: edits and commands wait for a per-call decision in an approval card.
 - Workspace `.lumen/hooks.json` and `.lumen/mcp.json` do not run until content-hash trust is granted with `/hooks trust` or `/mcp trust`.
 - The file viewer, editor, and agent tools block `.env`, `.git`, `.ssh`, key files, and credential files.
 - `lumen remote`, `lumen companion`, and `lumen serve` bind to loopback by default. Plain HTTP on a non-loopback address is refused without an explicit flag.
