@@ -32,7 +32,12 @@ fn a_drawn_scene_runs_no_git_and_writes_a_few_files() {
     let commands = commands_made_for_tests() - before.0;
     let files = files_written_for_tests() - before.1;
     println!("{commands} commands, {files} files");
-    assert!(commands <= 2 * WATCH_PROBE, "{commands} commands");
+    // One watch for each of the two states, and nothing else.
+    assert_eq!(
+        commands.saturating_sub(2 * WATCH_PROBE),
+        0,
+        "{commands} commands"
+    );
     // Agent tools and the window list as each state comes and goes, and the setup guide of the
     // desktop one: none of the store, the phone snapshot or the draft.
     assert!(files <= 7, "{files} files");
