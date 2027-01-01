@@ -1,6 +1,6 @@
 use crate::el::El;
 use crate::geometry::{Motion, Position};
-use crate::runtime::animate_spec::{DURATION_BASE, SCROLLBAR_IDLE};
+use crate::runtime::animate_spec::SCROLLBAR_IDLE;
 use crate::runtime::spring::spring_step;
 use crate::runtime::{MotionTrack, Runtime};
 use std::collections::HashMap;
@@ -22,7 +22,6 @@ impl<S: 'static> Runtime<S> {
             || self.sweeping()
             || self.flashing()
             || self.collapsing()
-            || self.scrollbar_fade_pending()
             || self.motions.values().any(|track| {
                 let dx = track.x - track.tx;
                 let dy = track.y - track.ty;
@@ -31,6 +30,16 @@ impl<S: 'static> Runtime<S> {
                     || track.vx.abs() > REST_VELOCITY_PX_S
                     || track.vy.abs() > REST_VELOCITY_PX_S
             })
+    }
+
+    /// Seconds until something that now holds still changes by itself (an idle scrollbar
+    /// starts to fade, a held flash moves on). A host sleeps until then; `None` when nothing
+    /// waits. Spinners and carets have [`Runtime::next_step_in`] and `next_blink_in`.
+    pub fn next_timed_in(&self) -> Option<f64> {
+        [self.next_fade_in(), self.next_flash_in()]
+            .into_iter()
+            .flatten()
+            .reduce(f64::min)
     }
 
     /// Fade overlay scrollbars out after [`SCROLLBAR_IDLE`] without scroll or pointer activity.
@@ -55,11 +64,18 @@ impl<S: 'static> Runtime<S> {
             || self.scroll_drag.is_some()
     }
 
-    /// A thumb is waiting to fade out or already fading: keep frames coming.
-    fn scrollbar_fade_pending(&self) -> bool {
-        self.scrollbar_autohide
-            && !self.scene.scrolls.is_empty()
-            && (self.time - self.scroll_activity) < f64::from(SCROLLBAR_IDLE + DURATION_BASE) + 0.02
+    /// Seconds until a visible thumb starts to fade. The frame at that time retargets the
+    /// fade, and the running fade then asks for frames itself.
+    fn next_fade_in(&self) -> Option<f64> {
+        let waiting = self.scrollbar_autohide
+            && self.scroll_drag.is_none()
+            && self
+                .scene
+                .scrolls
+                .iter()
+                .any(|region| region.thumb.is_some());
+        let left = f64::from(SCROLLBAR_IDLE) - (self.time - self.scroll_activity);
+        (waiting && left > 0.0).then_some(left)
     }
 
     /// Advance the timed fades; true when the scene needs a repaint for them.

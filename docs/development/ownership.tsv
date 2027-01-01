@@ -404,6 +404,9 @@ Editor	crates/lumen-state/src/dap.rs
 Editor	crates/lumen-state/src/editor/*
 Editor	crates/lumen-state/src/lsp.rs
 Editor	crates/lumen-state/src/viewer_ext/*
+Editor	apps/lumen/src/view/pinch.rs
+Editor	apps/lumen/src/view/tests/pinch.rs
+Editor	crates/lumen-state/src/pinch.rs
 Editor	crates/lumen-state/src/scenes/editor.rs
 Editor	crates/lumen-state/src/scenes/viewers.rs
 Editor	crates/lumen-state/src/tests/editor*

@@ -51,6 +51,16 @@ pub(super) fn next_wake(existing: Option<Instant>, now: Instant, delay: Duration
     }
 }
 
+/// How soon a running animation is stepped again after a redraw that showed nothing new:
+/// half a 120 Hz frame, so a visible change is never held back by a whole one.
+const ANIMATION_PACE: Duration = Duration::from_millis(4);
+/// When the next frame of a running animation is due after a redraw: at once when the redraw
+/// presented (the display paces it), else shortly after. A redraw that presents nothing has no
+/// vsync to wait for, so asking at once would spin the loop until the picture next changes.
+pub(super) fn animation_wait(presented: bool) -> Option<Duration> {
+    (!presented).then_some(ANIMATION_PACE)
+}
+
 /// Delay until the next caret blink phase flip, or `None` when no caret needs
 /// the host to wake: no blinking caret, the window is occluded, or the window is
 /// not focused (a background window's caret does not blink, so waking for it is
@@ -93,9 +103,18 @@ impl<S: 'static> WindowState<S> {
         }
     }
 
-    /// Wake for the next angle of a stepped spinner: twelve wake-ups a second, not a frame loop.
+    /// Seconds until the scene next changes by itself: a stepped spinner or pulse, an idle
+    /// scrollbar starting to fade, a held flash moving on.
+    fn next_change_in(&self) -> Option<f64> {
+        [self.runtime.next_step_in(), self.runtime.next_timed_in()]
+            .into_iter()
+            .flatten()
+            .reduce(f64::min)
+    }
+
+    /// Wake at that change: a few wake-ups a second at most, not a frame loop.
     fn schedule_step(&mut self) {
-        if let Some(wait) = step_wait(self.occluded, self.runtime.next_step_in()) {
+        if let Some(wait) = step_wait(self.occluded, self.next_change_in()) {
             self.schedule_wake(wait);
         }
     }
@@ -109,7 +128,7 @@ impl<S: 'static> WindowState<S> {
         {
             Some(delay) => self.schedule_wake(delay),
             None if self.runtime.next_blink_in().is_none()
-                && (self.occluded || self.runtime.next_step_in().is_none()) =>
+                && (self.occluded || self.next_change_in().is_none()) =>
             {
                 self.wake_at = None;
             }
@@ -130,7 +149,9 @@ impl<S: 'static> WindowState<S> {
         self.schedule_step();
     }
 
-    pub(super) fn request_animation_frame(&mut self) {
+    /// Ask for the next frame of a running animation; `presented` says the last redraw put
+    /// one on screen.
+    pub(super) fn request_animation_frame(&mut self, presented: bool) {
         if self.occluded {
             if self.is_busy() {
                 self.schedule_active_poll();
@@ -139,7 +160,10 @@ impl<S: 'static> WindowState<S> {
             }
         } else {
             self.wake_at = None;
-            self.window.request_redraw();
+            match animation_wait(presented) {
+                Some(wait) => self.schedule_wake(wait),
+                None => self.window.request_redraw(),
+            }
         }
     }
 }
@@ -204,6 +228,17 @@ mod tests {
         assert_eq!(
             wake_hold(Duration::from_millis(3)),
             Some(Duration::from_millis(5))
+        );
+    }
+
+    #[test]
+    fn a_running_effect_that_changed_nothing_is_not_asked_for_at_once() {
+        // A fade nobody can see presents no frame, so nothing paces the next request.
+        assert_eq!(animation_wait(false), Some(ANIMATION_PACE));
+        assert_eq!(
+            animation_wait(true),
+            None,
+            "present already waits for the display"
         );
     }
 

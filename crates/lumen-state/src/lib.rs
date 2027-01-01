@@ -129,6 +129,7 @@ mod persist;
 mod pet;
 #[cfg(test)]
 mod picker_tests;
+mod pinch;
 mod platform;
 mod plugin_actions;
 mod plugin_catalog;

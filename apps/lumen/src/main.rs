@@ -355,6 +355,7 @@ fn app_spec() -> AppSpec<State> {
         .wants_text_input(State::wants_text_input)
         .on_scroll(State::handle_scroll)
         .on_scroll_at(State::handle_scroll_at)
+        .on_pinch(view::pinch::on_pinch)
         .on_hover(State::set_hover)
         // Rebuild on a pointer move only when it changed something visible.
         .on_pointer_move_changed(State::handle_pointer_move)

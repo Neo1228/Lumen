@@ -642,6 +642,22 @@ impl Flash {
         self
     }
 
+    /// The progress up to which the look at `t` stays as it is (a segment between two equal
+    /// stops, or a stepped one); `None` while it changes on every frame.
+    pub(super) fn steady_until(&self, t: f32) -> Option<f32> {
+        let stops = self.spec.stops;
+        let next = stops.iter().position(|stop| stop.at > t);
+        let Some(next) = next else {
+            return Some(1.0);
+        };
+        let b = stops[next];
+        let Some(a) = next.checked_sub(1).map(|index| stops[index]) else {
+            return Some(b.at);
+        };
+        let same = FlashStop { at: b.at, ..a } == b;
+        (same || self.easing == Easing::StepEnd).then_some(b.at)
+    }
+
     /// Interpolated stop at eased progress `t` (0..=1). The easing applies per keyframe segment,
     /// as CSS `animation-timing-function` does.
     #[must_use]

@@ -19,10 +19,11 @@ const ID_CHARS: usize = 32;
 #[cfg(not(test))]
 static ROOT: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
 
-// Tests run side by side in one process: each test thread keeps its own folder.
-#[cfg(test)]
+// Tests run side by side in one process: each test thread keeps its own folder. A thread that
+// set none, a turn's worker in a dependent crate's tests, reads the shared one.
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
-    static ROOT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    static OWN_ROOT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Keep stored texts in `dir` from now on. Does no I/O.
@@ -31,15 +32,30 @@ pub fn set_root(dir: &Path) {
     if let Ok(mut root) = ROOT.write() {
         *root = Some(dir.to_path_buf());
     }
-    #[cfg(test)]
-    ROOT.set(Some(dir.to_path_buf()));
+    #[cfg(any(test, feature = "test-support"))]
+    OWN_ROOT.set(Some(dir.to_path_buf()));
 }
 
 fn root() -> Option<PathBuf> {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(own) = OWN_ROOT.with_borrow(Clone::clone) {
+        return Some(own);
+    }
     #[cfg(not(test))]
     return ROOT.read().ok()?.clone();
     #[cfg(test)]
-    return ROOT.with_borrow(Clone::clone);
+    return None;
+}
+
+/// `work`, to run on another thread with the folder this thread keeps stored texts in.
+pub fn carrying<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
+    let dir = root();
+    move || {
+        if let Some(dir) = dir {
+            set_root(&dir);
+        }
+        work()
+    }
 }
 
 /// The content address of `text`.

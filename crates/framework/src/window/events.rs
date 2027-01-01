@@ -137,8 +137,7 @@ impl<S: 'static> WindowState<S> {
             WindowEvent::PinchGesture { delta, .. } => {
                 if let Some(on_pinch) = self.on_pinch {
                     let (x, y) = self.cursor;
-                    on_pinch(self.runtime.state_mut_clean(), x, y, delta as f32);
-                    self.runtime.mark_dirty();
+                    crate::pinch(&mut self.runtime, x, y, delta as f32, on_pinch);
                     self.window.request_redraw();
                 }
             }
