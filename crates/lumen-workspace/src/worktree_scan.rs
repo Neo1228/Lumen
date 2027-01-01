@@ -816,7 +816,11 @@ fn remove_in(
     }
     args.push(&path_text);
     held::wait_until_free(path);
-    run(root, &args).map_err(|reason| format!("git worktree remove failed: {reason}"))?;
+    if let Err(reason) = run(root, &args)
+        && !held::removed_when_free(path)
+    {
+        return Err(format!("git worktree remove failed: {reason}").into());
+    }
     if delete_branch && let Some(branch) = branch {
         // `-d` refuses an unmerged branch, which is exactly the safety wanted here.
         let _ = run(root, &["branch", "-d", branch]);
