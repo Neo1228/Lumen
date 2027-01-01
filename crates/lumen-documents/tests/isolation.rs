@@ -267,15 +267,12 @@ fn an_endless_decode_ends_at_the_deadline_or_when_it_is_given_up() {
         let cancel = cancel.clone();
         move || fail_for_tests(Fault::Endless, 0, &cancel)
     });
-    lumen_common::testutil::wait_for("the helper to run", || !helpers().is_empty());
-    #[cfg(unix)]
-    assert!(
+    // The sandbox starts first and the decoder inside it a moment later. Windows has no sandbox.
+    lumen_common::testutil::wait_for("the decoder itself to run", || {
         helpers()
             .iter()
-            .any(|line| !line.contains("sandbox-exec") && !line.contains("bwrap")),
-        "the decoder itself is seen: {:?}",
-        helpers()
-    );
+            .any(|line| !line.contains("sandbox-exec") && !line.contains("bwrap"))
+    });
     cancel.cancel();
     assert_eq!(decode.join().expect("joined"), Err(Error::Cancelled));
     assert!(started.elapsed() < Duration::from_secs(5));
