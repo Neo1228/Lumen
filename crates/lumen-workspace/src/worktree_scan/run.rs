@@ -94,6 +94,10 @@ fn run_git(
     input: Stdio,
 ) -> Result<(Option<i32>, String, String), WorkspaceError> {
     command.arg("-C").arg(path).args(args);
+    if matches!(args, ["worktree", "add", ..]) {
+        // Its refusals are told apart by their words.
+        command.env("LC_ALL", "C");
+    }
     let limit = if takes_long(args) {
         WRITE_TIMEOUT
     } else {
@@ -143,18 +147,24 @@ pub(super) fn all_or_nothing(
 ) -> Result<(), WorkspaceError> {
     let reference = format!("refs/heads/{branch}");
     let branch_before = git_ok(root, &["rev-parse", "--verify", "--quiet", &reference]).is_ok();
-    // A folder with something in it, or a registration, is someone's: `add` refuses both.
+    // A folder with something in it, a link that leads nowhere, or a registration, is
+    // someone's: `add` refuses all three.
     let empty_before = fs::read_dir(dest).map(|mut entries| entries.next().is_none());
     // Git names a worktree by its real path, and that is what is removed: a link at `dest`
     // stays.
     let real = real_path(dest);
+    let dangling =
+        fs::symlink_metadata(dest).is_ok_and(|there| there.is_symlink()) && !dest.exists();
     let registered = list(root)?.iter().any(|entry| entry.path == real);
-    let theirs = registered || matches!(empty_before, Ok(false));
+    let theirs = registered || dangling || matches!(empty_before, Ok(false));
     add().map_err(|error| {
         let left = uncancelled(|| {
             let mut left = Vec::new();
             let folder = real.to_string_lossy().into_owned();
-            if !theirs {
+            // Refused because it is there: another process made it since the look above, and
+            // `add` made nothing.
+            let refused = exists_already(&error);
+            if !theirs && !refused {
                 let registered =
                     || list(root).is_ok_and(|all| all.iter().any(|entry| entry.path == real));
                 // Twice: git locks a worktree while it is being made.
@@ -168,14 +178,14 @@ pub(super) fn all_or_nothing(
                 }
                 if empty_before.is_ok() {
                     let _ = fs::create_dir(&real);
-                } else if real.exists() {
+                } else if fs::symlink_metadata(&real).is_ok() {
                     left.push(folder.clone());
                 }
                 if registered() {
                     left.push(format!("git worktree {folder}"));
                 }
             }
-            if !branch_before {
+            if !branch_before && !refused {
                 let _ = run(root, &["branch", "-D", branch]);
                 if git_ok(root, &["rev-parse", "--verify", "--quiet", &reference]).is_ok() {
                     left.push(format!("branch {branch}"));
@@ -204,6 +214,12 @@ fn real_path(path: &Path) -> PathBuf {
             .map_or_else(|_| path.to_path_buf(), |parent| parent.join(name)),
         _ => path.to_path_buf(),
     }
+}
+
+/// Git's refusal of a folder or a branch that is there already.
+fn exists_already(error: &WorkspaceError) -> bool {
+    let said = error.to_string();
+    said.contains("' already exists") || said.contains("already registered worktree")
 }
 
 #[cfg(test)]
@@ -275,6 +291,44 @@ mod tests {
         assert!(!dir.join("real/dest").exists());
         let listed = list(&repo).expect("list");
         assert_eq!(listed.len(), 1, "{listed:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_the_destination_stays_when_git_fails() {
+        let dir = TestDir::with_prefix("lumen-worktree", "link-at-dest");
+        let repo = repo_in(&dir);
+        fs::create_dir_all(dir.join("empty")).expect("folder");
+        for target in ["missing", "empty"] {
+            let dest = dir.join(format!("to-{target}"));
+            std::os::unix::fs::symlink(dir.join(target), &dest).expect("link");
+            let failed = || Err(WorkspaceError::Message("stopped".to_owned()));
+            all_or_nothing(&repo, &dest, "made", quiet_git_ok, failed).expect_err("stopped");
+            assert_eq!(
+                fs::read_link(&dest).ok(),
+                Some(dir.join(target)),
+                "{target}"
+            );
+        }
+        assert!(dir.join("empty").is_dir());
+    }
+
+    #[test]
+    fn a_folder_another_process_made_meanwhile_is_not_deleted() {
+        let dir = TestDir::with_prefix("lumen-worktree", "raced");
+        let repo = repo_in(&dir);
+        let dest = repo.parent().expect("parent").join("dest");
+        let raced = || {
+            fs::create_dir_all(&dest).expect("their folder");
+            fs::write(dest.join("theirs.txt"), "keep").expect("their file");
+            let folder = dest.to_string_lossy().into_owned();
+            quiet_git_ok(&repo, &["worktree", "add", "-b", "made", &folder]).map(drop)
+        };
+        all_or_nothing(&repo, &dest, "made", quiet_git_ok, raced).expect_err("refused");
+        assert_eq!(
+            fs::read_to_string(dest.join("theirs.txt")).ok().as_deref(),
+            Some("keep")
+        );
     }
 
     #[test]
