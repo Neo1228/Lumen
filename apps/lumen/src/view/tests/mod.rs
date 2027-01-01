@@ -66,6 +66,7 @@ mod settings_fit;
 mod settings_inbox;
 mod settings_panes;
 mod settings_window;
+mod setup_cost;
 mod shell;
 mod shell_features;
 mod shortcuts;
@@ -99,13 +100,7 @@ fn pixel_checks_run(report_var: &str) -> bool {
         || var_os("LUMEN_STRICT_FIT").is_some()
         || var_os(report_var).is_some()
 }
-/// No view test reads back what survives a power cut, and every `State` set-up saves several
-/// times: skip the flush to the drive. Temporary file, rename and errors stay as shipped.
-fn skip_disk_flush() {
-    lumen_common::fs_atomic::skip_flush_for_tests();
-}
 fn temp_dir(name: &str) -> TempDir {
-    skip_disk_flush();
     TempDir::with_prefix("lumen-view", name)
 }
 

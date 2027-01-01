@@ -96,7 +96,7 @@ fn dialog_controls_stay_reachable_at_the_minimum_window_size() {
         let data = root.join("data");
         let _ = std::fs::remove_dir_all(&data);
         lumen_i18n::set_current(lumen_i18n::Language::En);
-        let state = State::desktop_in(data, Some(ws.clone()), true);
+        let state = State::unsaved(|| State::desktop_in(data, Some(ws.clone()), true));
         let runtime = lumen_framework::render_scene(&spec, state, Some(name), WINDOW, 1.0)
             .unwrap_or_else(|err| panic!("scene {name}: {err}"));
         for violation in violations(&runtime.scene().hits) {

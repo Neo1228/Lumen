@@ -1417,7 +1417,7 @@ fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
     // Without it layout counts terminal cells, and a fitted label gets a box the app never draws.
     lumen_framework::install_renderer_measure();
     let dir = temp_dir("fit-audit");
-    let mut state = State::new_with_data_dir(dir.join("data"));
+    let mut state = State::unsaved(|| State::new_with_data_dir(dir.join("data")));
     if scene_name == "skills" || scene_name == "artifacts" {
         state.set_workspace(&dir);
     }

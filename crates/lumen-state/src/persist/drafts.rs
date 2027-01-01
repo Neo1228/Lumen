@@ -31,6 +31,9 @@ impl State {
 
     /// Persist the unsent draft in its own tiny file so typing never rewrites the transcript.
     pub(crate) fn save_draft(&self) {
+        if self.store.unsaved() {
+            return;
+        }
         // A write the idle autosave started must land first, or it could replace this newer one.
         self.finish_draft_write_blocking();
         let Some(parent) = self.store.path.parent() else {
@@ -69,6 +72,9 @@ impl State {
     /// [`State::save_draft_in_background`]; `done` closes once the write is on disk (or failed,
     /// or there was nothing to write), which is what a store write queued behind it waits for.
     pub(crate) fn start_draft_write(&mut self, done: Option<std::sync::mpsc::Sender<()>>) -> bool {
+        if self.store.unsaved() {
+            return true;
+        }
         if self.store.draft_write.borrow().is_some() {
             return false;
         }
