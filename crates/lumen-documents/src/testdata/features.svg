@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100">
+  <defs>
+    <rect id="tile" width="30" height="30" fill="#ff0000"/>
+    <linearGradient id="fade" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0" stop-color="#0000ff"/>
+      <stop offset="1" stop-color="#00ff00"/>
+    </linearGradient>
+    <clipPath id="half">
+      <rect x="110" y="5" width="25" height="30"/>
+    </clipPath>
+  </defs>
+  <use href="#tile" x="5" y="5"/>
+  <rect x="60" y="5" width="40" height="30" fill="url(#fade)"/>
+  <rect x="110" y="5" width="40" height="30" fill="#008000" clip-path="url(#half)"/>
+  <image x="155" y="5" width="30" height="30" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=="/>
+  <text x="5" y="70" font-size="18" fill="#1f2937">Text, 한글, reused shapes</text>
+</svg>

@@ -12,6 +12,7 @@ use crate::State;
 use crate::editor::hex_dump;
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
+use crate::viewer_ext::source;
 use lumen_common::secret_paths::{is_secret_component, is_secret_path};
 
 /// The viewer reads at most this many bytes of a file; the footer says so beyond it. The view
@@ -43,10 +44,17 @@ pub(crate) fn read_file_job(
         Ok(found) => found,
         Err(error) => return fail(error),
     };
+    let name = path.to_string_lossy();
+    let (pdf, svg) = (source::is_pdf(&name), source::is_svg(&name));
+    let most = if pdf {
+        source::PDF_HEAD_BYTES
+    } else if svg {
+        source::MAX_SVG_TEXT_FILE
+    } else {
+        MAX_VIEW_BYTES
+    };
     let mut bytes = Vec::new();
-    match fs::File::open(&path)
-        .and_then(|file| file.take(MAX_VIEW_BYTES + 1).read_to_end(&mut bytes))
-    {
+    match fs::File::open(&path).and_then(|file| file.take(most + 1).read_to_end(&mut bytes)) {
         Ok(_) => {}
         Err(err) => {
             return fail(lumen_i18n::tr_args(
@@ -61,9 +69,9 @@ pub(crate) fn read_file_job(
             ));
         }
     }
-    let truncated = bytes.len() as u64 > MAX_VIEW_BYTES;
+    let truncated = bytes.len() as u64 > most;
     if truncated {
-        bytes.truncate(MAX_VIEW_BYTES as usize);
+        bytes.truncate(most as usize);
     }
     let display_path = path
         .strip_prefix(&root)
@@ -89,7 +97,8 @@ pub(crate) fn read_file_job(
             })
         && lumen_editor::image_decode::info::image_metadata(&bytes).is_some();
     let is_image = is_png || is_other_image;
-    let decoded = if is_image {
+    // The viewer draws a PDF; decoded as text it would be a second copy of the whole file.
+    let decoded = if is_image || pdf {
         None
     } else {
         decode_viewer_text(&bytes, truncated)
@@ -97,9 +106,17 @@ pub(crate) fn read_file_job(
     let is_binary = decoded.is_none();
     // A hex preview shows the head of the file only: say so for any file longer than it.
     let truncated = truncated || (is_binary && !is_image && bytes.len() > HEX_PREVIEW_BYTES);
+    let mut cut = false;
     let (lines, encoding, eol) = match decoded {
         Some(decoded) => {
-            let lines = decoded.text.lines().map(str::to_owned).collect();
+            let lines = if svg {
+                bytes = Vec::new();
+                let (lines, more) = source::lines_within(&decoded.text, source::MAX_SVG_TEXT_BYTES);
+                cut = more;
+                lines
+            } else {
+                decoded.text.lines().map(str::to_owned).collect()
+            };
             (
                 lines,
                 Some(decoded.encoding.label()),
@@ -122,7 +139,7 @@ pub(crate) fn read_file_job(
         image_png,
         encoding,
         eol,
-        truncated,
+        truncated: truncated || cut,
         error: None,
     }
 }
@@ -309,6 +326,7 @@ impl State {
     }
 
     pub fn open_file(&mut self, raw_path: &str) {
+        self.code.tools.ext.forget_failures();
         let preview_intent = std::mem::take(&mut self.code.tools.tabs.open_preview)
             && self.app.settings_ui.prefs.preview_tabs;
         let base = raw_path

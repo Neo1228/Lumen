@@ -1,11 +1,8 @@
-//! SVG files rasterized for the viewer.
+//! SVG files shown in the viewer; `lumen_documents` draws them off the interface thread.
 
 use super::*;
+use crate::state::SvgSnapshot;
 use crate::view::theme::{SPACE_LG, SPACE_XS};
-
-/// Rasterized SVG viewer image keyed by path and a size + modification-time stamp, with the
-/// document's own width and height.
-pub(super) type SvgCacheEntry = (String, u64, u32, u32, Arc<Image>);
 
 /// Largest magnification of an SVG document.
 pub(super) const SVG_MAX_SCALE: f32 = 16.0;
@@ -23,40 +20,56 @@ pub(in crate::view) fn svg_raster_size(w: f32, h: f32) -> (u32, u32) {
     (side(w), side(h))
 }
 
-/// Largest SVG document the viewer rasterizes.
-pub(super) const SVG_VIEWER_MAX_BYTES: u64 = 16 * 1024 * 1024;
+const BAR_H: f32 = 34.0;
 
-/// Native SVG viewer body: rasterize the document with the icon pipeline's renderer and show it
-/// with the same zoom controls as images. `None` when the file cannot be read or parsed.
+/// SVG viewer body with the same zoom controls as images. `None` when there is no such file.
 pub(super) fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option<El> {
-    let full = state.cwd().join(path);
-    // The view runs on every rebuild: key the raster by the file's size and modification time so
-    // an unchanged document is never read or hashed again, and refuse a document that large.
-    let meta = std::fs::metadata(&full).ok()?;
-    if meta.len() > SVG_VIEWER_MAX_BYTES {
-        return None;
-    }
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |elapsed| elapsed.as_nanos());
-    let hash = image_fingerprint(format!("{}:{modified}", meta.len()).as_bytes());
-    let cached = VIEWER_SVG.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .filter(|(known, known_hash, ..)| known == path && *known_hash == hash)
-            .map(|entry| (Arc::clone(&entry.4), entry.2, entry.3))
-    });
-    // The cache holds the document's own size (for the caption) next to its raster.
-    let read = || String::from_utf8(std::fs::read(&full).ok()?).ok();
-    let (base_w, base_h) = match &cached {
-        Some((_, base_w, base_h)) => (*base_w, *base_h),
-        None => lumen_render::svg_icon::document_dimensions(&read()?).unwrap_or((512, 512)),
-    };
+    let color = fg_text();
+    let document = state.viewer_svg(path, [color.r, color.g, color.b])?;
+    let image_h = (body_h - BAR_H).max(40.0);
+    let column = col()
+        .key("viewer.svg")
+        .size(Size::Grow(1.0), Size::Fixed(body_h));
+    Some(match (document.size, document.error) {
+        (None, Some(error)) => column.child(note(
+            "viewer.svg.error",
+            document_error_text(error),
+            image_h,
+        )),
+        (None, None) => column.child(note(
+            "viewer.svg.drawing",
+            tr("viewer.document.drawing"),
+            image_h,
+        )),
+        (Some(size), _) => picture(state, path, &document, size, width, image_h, column),
+    })
+}
+
+fn note(key: &'static str, text: String, height: f32) -> El {
+    row()
+        .key(key)
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .align(Align::Center)
+        .padding(Edges::xy(SPACE_LG, 0.0))
+        .child(spacer())
+        .child(El::text(text, FS_TINY, muted()).fit_content())
+        .child(spacer())
+}
+
+fn picture(
+    state: &State,
+    path: &str,
+    document: &SvgSnapshot,
+    (base_w, base_h): (u32, u32),
+    width: f32,
+    image_h: f32,
+    column: El,
+) -> El {
+    let failure = document
+        .error
+        .map(|error| failure_line(&document_error_text(error), width));
+    let image_h = image_h - if failure.is_some() { FAILURE_H } else { 0.0 };
     let view = state.image_view();
-    let bar_h = 34.0;
-    let image_h = (body_h - bar_h).max(40.0);
     let avail_w = width.max(40.0);
     let avail_h = (image_h - 16.0).max(24.0);
     let (iw, ih) = (base_w.max(1) as f32, base_h.max(1) as f32);
@@ -71,23 +84,9 @@ pub(super) fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32
     let (w, h) = ((iw * scale).max(1.0), (ih * scale).max(1.0));
     // Raster at the size on screen, so zooming stays sharp.
     let (render_w, render_h) = svg_raster_size(w, h);
-    let image = match cached {
-        Some((image, ..)) if image.width() == render_w && image.height() == render_h => image,
-        _ => {
-            let rgba = lumen_render::svg_icon::rasterize_colored(
-                &read()?,
-                render_w,
-                render_h,
-                crate::view::brand::BLACK,
-            )?;
-            let image = Image::new(render_w, render_h, unpremultiply(rgba))?;
-            VIEWER_SVG.with(|cell| {
-                *cell.borrow_mut() =
-                    Some((path.to_owned(), hash, base_w, base_h, Arc::clone(&image)));
-            });
-            image
-        }
-    };
+    let image = state
+        .svg_bitmap(&document.key, render_w, render_h)
+        .and_then(|bitmap| document_image(&bitmap));
     let x = ((avail_w - w) * 0.5).max(0.0);
     let y = ((avail_h - h) * 0.5).max(0.0);
     let mut canvas = row()
@@ -107,20 +106,22 @@ pub(super) fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32
                 .radius(RADIUS_XS),
         );
     }
-    canvas = canvas.child(
-        El::image(image)
-            .key("viewer.svg.bitmap")
-            .enter(crate::view::widgets::enter::media_stage(&format!(
-                "viewer.svg.bitmap.{path}"
-            )))
-            .absolute(x, y)
-            .size(Size::Fixed(w), Size::Fixed(h)),
-    );
+    if let Some(image) = image {
+        canvas = canvas.child(
+            El::image(image)
+                .key("viewer.svg.bitmap")
+                .enter(crate::view::widgets::enter::media_stage(&format!(
+                    "viewer.svg.bitmap.{path}"
+                )))
+                .absolute(x, y)
+                .size(Size::Fixed(w), Size::Fixed(h)),
+        );
+    }
     let percent = (scale * 100.0).round() as usize;
     let zoom = view.zoom;
     let tools = row()
         .key("viewer.svg.tools")
-        .size(Size::Grow(1.0), Size::Fixed(bar_h - 1.0))
+        .size(Size::Grow(1.0), Size::Fixed(BAR_H - 1.0))
         .padding(Edges::xy(SPACE_LG, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)
@@ -197,16 +198,5 @@ pub(super) fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32
                 s.image_toggle_checker();
             }),
         );
-    Some(
-        col()
-            .key("viewer.svg")
-            .size(Size::Grow(1.0), Size::Fixed(body_h))
-            .child(canvas)
-            .child(tools),
-    )
-}
-
-thread_local! {
-    /// The last rasterized SVG shown in the viewer, so a repaint skips XML parsing and raster work.
-    static VIEWER_SVG: RefCell<Option<SvgCacheEntry>> = const { RefCell::new(None) };
+    column.child(canvas).children(failure).child(tools)
 }

@@ -172,6 +172,7 @@ struct WindowState<S: 'static> {
     on_scroll_at: Option<fn(&mut S, f32, f32, f32)>,
     on_tick: Option<fn(&mut S) -> bool>,
     busy: Option<fn(&S) -> bool>,
+    on_presented: Option<fn(&mut S)>,
     idle_poll: Option<fn(&S) -> Option<Duration>>,
     theme_dark: Option<fn(&S) -> bool>,
     reduce_motion: Option<fn(&S) -> bool>,
