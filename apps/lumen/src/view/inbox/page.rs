@@ -325,7 +325,7 @@ fn detail_card(state: &State, (right_w, detail_h): (f32, f32), key_prefix: &str)
         .padding(Edges::all(SPACE_XL_PLUS))
         .gap(SPACE_LG)
         .radius(RADIUS_LG)
-        .fill(t().card)
+        .fill(t().surface_raised)
         .border(t().border, 1.0)
         .clip();
     if let Some(entry) = state.inbox_selected_entry() {
@@ -487,19 +487,14 @@ fn reply_rows(state: &State, right_w: f32, key_prefix: &str) -> Vec<El> {
                     format!("{key_prefix}inbox.reply.send"),
                     tr("settings_a.inbox.send"),
                 )
-                .rest(t().primary)
+                .rest(t().accent)
                 .build(
                     row()
                         .size(Size::Fixed(68.0), Size::Fixed(30.0))
                         .radius(RADIUS_SM)
                         .center()
                         .child(
-                            El::text(
-                                tr("settings_a.inbox.send"),
-                                FS_SMALL,
-                                t().primary_foreground,
-                            )
-                            .medium(),
+                            El::text(tr("settings_a.inbox.send"), FS_SMALL, t().on_accent).medium(),
                         ),
                     |s: &mut State| s.inbox_send_reply(),
                 ),

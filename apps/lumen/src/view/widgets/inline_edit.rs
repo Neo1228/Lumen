@@ -40,13 +40,13 @@ impl InlineEdit<'_> {
             )
             .size(Size::Fixed(self.width), Size::Fixed(CONTROL_SM))
             .padding(Edges::xy(SPACE_SM, 0.0))
-            .border(t().primary, 1.0)
+            .border(t().accent, 1.0)
             .radius(RADIUS_SM)
             .align(Align::Center);
         let (content, color) = if self.text.is_empty() {
             (self.label.to_owned(), muted())
         } else {
-            (shown.clone(), t().foreground)
+            (shown.clone(), t().text)
         };
         field = field
             .child(El::text(content, FS_SMALL, color).size(Size::Fixed(text_w), Size::Fixed(line)));
@@ -58,7 +58,7 @@ impl InlineEdit<'_> {
                 row()
                     .size(Size::Fixed(1.0), Size::Fixed(line))
                     .absolute(SPACE_SM + x, (CONTROL_SM - line) / 2.0)
-                    .fill(t().foreground),
+                    .fill(t().text),
             );
         }
         field

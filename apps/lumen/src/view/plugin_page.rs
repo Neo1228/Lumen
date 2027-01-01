@@ -351,11 +351,7 @@ pub(in crate::view) fn button_colors(
         ButtonVariant::Primary => (accent(), accent_ink(), Color::TRANSPARENT),
         ButtonVariant::Danger => (
             if hovered { red() } else { Color::TRANSPARENT },
-            if hovered {
-                t().destructive_foreground
-            } else {
-                red()
-            },
+            if hovered { t().on_danger } else { red() },
             red(),
         ),
         ButtonVariant::Ghost => (

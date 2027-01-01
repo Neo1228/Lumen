@@ -60,8 +60,8 @@ pub(in crate::view) fn floating_terminal_overlay(
         .size(Size::Fixed(bounds.width), Size::Fixed(bounds.height))
         .absolute(bounds.left, bounds.top)
         // Header and border sit on the card surface, the body on the background.
-        .fill(t().background)
-        .border(over(t().floating_border, t().card), 1.0)
+        .fill(t().surface)
+        .border(over(t().border_raised, t().surface_raised), 1.0)
         .radius(PANEL_RADIUS)
         .shadow(Elevation::Floating.shadow())
         .enter(crate::view::widgets::enter::dialog("floating.panel"))
@@ -82,7 +82,7 @@ pub(in crate::view) fn floating_terminal_overlay(
             row()
                 .size(Size::Fixed(bounds.width), Size::Fixed(bounds.height))
                 .absolute(0.0, 0.0)
-                .border(over(t().floating_border, t().card), 1.0)
+                .border(over(t().border_raised, t().surface_raised), 1.0)
                 .radius(PANEL_RADIUS),
         );
     if !maximized {
@@ -219,7 +219,7 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
         let shown = fit_text(&label, 14.0, label_w, false);
         let hovered = is_hovered(state, key);
         let fill = if hovered {
-            over(wash(t().secondary, 102), t().background)
+            over(wash(t().fill, 102), t().surface)
         } else {
             Color::TRANSPARENT
         };
@@ -262,11 +262,9 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
                 .child(El::icon(
                     crate::icons::svg(icon),
                     ICON_MD,
-                    over(wash(t().foreground, 230), t().background),
+                    over(wash(t().text, 230), t().surface),
                 ))
-                .child(
-                    El::text(shown, FS_MD, t().foreground).size(Size::Grow(1.0), Size::Fixed(20.0)),
-                )
+                .child(El::text(shown, FS_MD, t().text).size(Size::Grow(1.0), Size::Fixed(20.0)))
                 .child(chips),
         );
     }
@@ -297,7 +295,7 @@ fn shortcut_cap_width(text: &str) -> f32 {
 /// A small keycap: at least 24px wide, 12px medium text on the secondary fill at 70% with a faint
 /// border.
 fn shortcut_keycap(text: &str) -> El {
-    let fill = over(wash(t().secondary, 178), t().background);
+    let fill = over(wash(t().fill, 178), t().surface);
     let alpha = (f32::from(t().border.a) * 0.8).round() as u8;
     key_cap(
         text,
@@ -309,7 +307,7 @@ fn shortcut_keycap(text: &str) -> El {
             min_width: shortcut_cap_width(text),
             fill,
             border: over(wash(t().border, alpha), fill),
-            ink: t().muted_foreground,
+            ink: t().text_muted,
         },
     )
 }
@@ -350,7 +348,7 @@ fn floating_header(state: &State, width: f32) -> El {
         .label(tr("terminal.floating_drag_aria"))
         .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
-        .fill(t().card)
+        .fill(t().surface_raised)
         .padding(edges(SPACE_MD, 0.0, SPACE_XL + HAIRLINE, 0.0))
         .gap(gap)
         .align(Align::Center)
@@ -391,7 +389,7 @@ fn floating_header(state: &State, width: f32) -> El {
         cell = cell.child(El::text(
             label,
             FS_SMALL,
-            if tab.active { t().foreground } else { muted() },
+            if tab.active { t().text } else { muted() },
         ));
         strip = strip.child(cell);
     }
@@ -448,16 +446,12 @@ fn window_control(
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key);
-    let fill = if hovered { t().accent } else { t().secondary };
+    let fill = if hovered { t().selected } else { t().fill };
     crate::view::widgets::controls::icon_button(
         state,
         IconButtonSpec::new(key, label, svg)
             .icon_size(ICON_MD)
-            .ink(if hovered {
-                t().accent_foreground
-            } else {
-                t().secondary_foreground
-            })
+            .ink(t().text)
             .fill(fill)
             .radius(RADIUS_MD),
         press,

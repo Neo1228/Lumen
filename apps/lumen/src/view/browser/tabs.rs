@@ -12,7 +12,7 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
         .role("group")
         .label(tr("browser.open_pages"))
         .size(Size::Fixed(TABS_W), Size::Fixed(body_h))
-        .fill(t().sidebar)
+        .fill(t().surface_side)
         .clip()
         .gap(0.0);
     let header = row()

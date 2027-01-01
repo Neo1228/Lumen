@@ -536,7 +536,7 @@ fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
                 JumpStatus::Working => yellow(),
                 JumpStatus::Unread => t().ring,
                 JumpStatus::Sleeping => dim(),
-                JumpStatus::Idle => wash(t().muted_foreground, 150),
+                JumpStatus::Idle => wash(t().text_muted, 150),
             };
             slot.child(
                 row()
@@ -597,7 +597,7 @@ fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
     let chip = row()
         .size(Size::Fixed(width), Size::Fixed(24.0))
         .radius(RADIUS_MD)
-        .border(over(t().border, t().dialog_surface), 1.0)
+        .border(over(t().border, t().surface_raised), 1.0)
         .fill(fg_u8(ALPHA_FAINT))
         .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_SM)
@@ -636,11 +636,7 @@ fn jump_option_row(
     // Name first (up to 62% of the line), then age and the second text in what is left.
     let name = fit_text(&entry.label, FS_BODY + 1.0, text_budget * 0.62, true);
     let mut used = text_width_px(&name, FS_BODY + 1.0, true) + 2.0;
-    let name_color = if selected {
-        t().accent_foreground
-    } else {
-        fg_text()
-    };
+    let name_color = if selected { t().text } else { fg_text() };
     let mut line = row()
         .size(Size::Grow(1.0), Size::Fixed(20.0))
         .gap(SPACE_MD)
@@ -659,7 +655,7 @@ fn jump_option_row(
             row()
                 .size(Size::Fixed(w), Size::Fixed(16.0))
                 .radius(RADIUS_SM)
-                .border(over(t().border, t().dialog_surface), 1.0)
+                .border(over(t().border, t().surface_raised), 1.0)
                 .center()
                 .child(fixed_label(&word, FS_TINY, muted(), 16.0)),
         );
@@ -692,13 +688,13 @@ fn jump_option_row(
         .border(
             if selected {
                 // The selected row's border reads 15% white on the accent fill.
-                over(fg_u8(ALPHA_PRESSED), t().accent)
+                over(fg_u8(ALPHA_PRESSED), t().selected)
             } else {
                 Color::TRANSPARENT
             },
             1.0,
         )
-        .then_if(selected, |el| el.fill(t().accent))
+        .then_if(selected, |el| el.fill(t().selected))
         .on_press(move |s: &mut State| s.picker_pick(index))
         .child(jump_leading(entry, selected))
         .child(line.size(Size::Grow(1.0), Size::Fixed(20.0)));
@@ -710,7 +706,7 @@ fn jump_option_row(
             row()
                 .size(Size::Fixed(26.0), Size::Fixed(20.0))
                 .radius(RADIUS_SM)
-                .border(over(t().border, t().dialog_surface), 1.0)
+                .border(over(t().border, t().surface_raised), 1.0)
                 .center()
                 .child(fixed_label(
                     &crate::state::localize_keys(&chord, crate::state::DesktopOs::current()),
@@ -752,27 +748,19 @@ fn picker_option_row(
         .padding(Edges::xy(SPACE_XL, SPACE_XS))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .then_if(selected, |el| el.fill(t().accent))
+        .then_if(selected, |el| el.fill(t().selected))
         .on_press(move |s: &mut State| {
             s.picker_pick(index);
         })
         .child(El::icon(
             icons::svg(icon),
             ICON_MD,
-            if selected {
-                t().accent_foreground
-            } else {
-                muted()
-            },
+            if selected { t().text } else { muted() },
         ))
         .child(fixed_label_medium(
             label,
             FS_BODY,
-            if selected {
-                t().accent_foreground
-            } else {
-                fg_text()
-            },
+            if selected { t().text } else { fg_text() },
             18.0,
         ));
     if !inline_detail {
@@ -847,11 +835,7 @@ pub(in crate::view) fn model_row(
         .align(Align::Center)
         .child(if selected {
             // Dimmed for a model that cannot answer: chosen, not usable.
-            let ink = if model.available {
-                t().accent_foreground
-            } else {
-                dim()
-            };
+            let ink = if model.available { t().text } else { dim() };
             El::icon(icons::svg(AppIcon::Check), ICON_MD, ink)
         } else {
             row().size(Size::Fixed(13.0), Size::Fixed(13.0))
@@ -869,14 +853,14 @@ pub(in crate::view) fn model_row(
             if !model.available {
                 yellow()
             } else if selected {
-                t().accent_foreground
+                t().text
             } else {
                 dim()
             },
             17.0,
         ));
     if selected {
-        item = item.fill(t().accent);
+        item = item.fill(t().selected);
     } else if hovered {
         item = item.fill(fg_u8(ALPHA_TINT));
     }

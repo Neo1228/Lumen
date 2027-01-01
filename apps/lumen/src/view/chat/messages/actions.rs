@@ -97,12 +97,12 @@ pub(super) fn copy_action_button(
         } else if !visible {
             Color::TRANSPARENT
         } else if hovered {
-            t().accent_foreground
+            t().text
         } else {
             idle
         })
         .fill(if hovered {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })
@@ -229,7 +229,7 @@ pub(in crate::view) fn assistant_actions_item(
             &tr("chat.copy_message"),
             msg.text.clone(),
             shown,
-            t().chat_hint,
+            t().text_subtle,
         ))
         .child(action_button(
             state,
@@ -237,7 +237,7 @@ pub(in crate::view) fn assistant_actions_item(
             &tr("chat.reply"),
             AppIcon::Reply,
             shown,
-            t().chat_hint,
+            t().text_subtle,
             true,
             move |s: &mut State| {
                 if s.reply_to_message(index) {
@@ -251,7 +251,7 @@ pub(in crate::view) fn assistant_actions_item(
         &tr("chat.fork"),
         AppIcon::GitFork,
         shown,
-        t().chat_hint,
+        t().text_subtle,
         true,
         move |s: &mut State| {
             if s.fork_session_at(index) {
@@ -267,7 +267,7 @@ pub(in crate::view) fn assistant_actions_item(
         &tr("chat.scroll_to_top"),
         AppIcon::ArrowUp,
         shown,
-        t().chat_hint,
+        t().text_subtle,
         true,
         move |s: &mut State| {
             s.scroll_message_to_top(index);

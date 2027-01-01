@@ -71,7 +71,7 @@ pub(super) fn notifications_overlay(
             Size::Fixed(20.0 + 2.0 + detail_h + 16.0),
         )
         .radius(RADIUS_MD)
-        .border(over(t().input, t().dialog_surface), 1.0)
+        .border(over(t().border_raised, t().surface_raised), 1.0)
         .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
         .align(Align::Start)
         .gap(SPACE_MD)

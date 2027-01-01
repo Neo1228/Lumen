@@ -220,11 +220,7 @@ fn step_mark(done: bool, number: usize) -> El {
             .radius(RADIUS_LG)
             .fill(fg_text())
             .center()
-            .child(El::icon(
-                icons::svg(AppIcon::Check),
-                ICON_SM,
-                t().background,
-            ))
+            .child(El::icon(icons::svg(AppIcon::Check), ICON_SM, t().surface))
     } else {
         row()
             .size(Size::Fixed(20.0), Size::Fixed(20.0))
@@ -267,7 +263,7 @@ fn nav_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> 
         column = column.child(
             crate::view::widgets::press::Pressable::new(key, title.clone())
                 .rest(if step.selected {
-                    t().accent
+                    t().selected
                 } else if hovered {
                     fg_u8(ALPHA_HOVER)
                 } else {
@@ -287,7 +283,7 @@ fn nav_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> 
                             &fit_text(&title, FS_BODY + 1.0, width - 52.0, false),
                             FS_BODY + 1.0,
                             if step.selected {
-                                t().accent_foreground
+                                t().text
                             } else if step.done {
                                 fg_body()
                             } else {
@@ -315,7 +311,7 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
     let mut status = row()
         .size(Size::Grow(1.0), Size::Fixed(44.0))
         .radius(RADIUS_LG)
-        .border(over(t().border, t().dialog_surface), 1.0)
+        .border(over(t().border, t().surface_raised), 1.0)
         .padding(Edges::xy(SPACE_2XL, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)

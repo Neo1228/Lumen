@@ -493,26 +493,26 @@ fn mix(from: Color, to: Color, percent: u16) -> Color {
     )
 }
 
-/// Surfaces the opaque focus ring can sit on: window, card, sidebar and worktree chrome,
-/// selected rows and accent fills. The ring keeps [`RING_MIN_CONTRAST`] against all of them.
+/// Surfaces the opaque focus ring can sit on: window, card, side panels, the frame, quiet fills and
+/// selected rows. The ring keeps [`RING_MIN_CONTRAST`] against all of them.
 fn ring_surfaces(theme: &Theme) -> [Color; 6] {
     if theme.dark {
         [
             theme.bg,
             theme.surface,
-            Color::rgb(42, 42, 42),
-            Color::rgb(53, 53, 53),
-            Color::rgb(64, 64, 64),
-            Color::rgb(31, 31, 35),
+            Color::rgb(0x1f, 0x1f, 0x22),
+            Color::rgb(0x24, 0x24, 0x27),
+            Color::rgb(0x30, 0x30, 0x33),
+            Color::rgb(0x17, 0x17, 0x1a),
         ]
     } else {
         [
             theme.bg,
-            Color::rgb(250, 250, 250),
-            Color::rgb(245, 245, 245),
-            Color::rgb(226, 226, 226),
-            Color::rgb(229, 229, 229),
-            Color::rgb(255, 255, 255),
+            theme.surface,
+            Color::rgb(0xfa, 0xfa, 0xfe),
+            Color::rgb(0xf5, 0xf5, 0xf9),
+            Color::rgb(0xe6, 0xe6, 0xea),
+            Color::rgb(0xff, 0xff, 0xff),
         ]
     }
 }

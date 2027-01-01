@@ -89,10 +89,10 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
         .child(
             row()
                 .size(Size::Fixed(chip_w), Size::Fixed(CHIP_H_PX))
-                .border(t().destructive, 1.0)
+                .border(t().danger, 1.0)
                 .radius(RADIUS_SM)
                 .center()
-                .child(El::text(chip.clone(), FS_MICRO, t().destructive).size(
+                .child(El::text(chip.clone(), FS_MICRO, t().danger).size(
                     Size::Fixed(text_width(&chip, FS_MICRO, false) + 1.0),
                     Size::Fixed(LINE_H_MICRO),
                 )),
@@ -220,9 +220,9 @@ fn header_action(state: &State, key: &str, label: &str) -> El {
     crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
         .frame(row())
         .size(Size::Fixed(w), Size::Fixed(24.0))
-        .border(over(t().input, inspector_surface()), 1.0)
+        .border(over(t().border_raised, inspector_surface()), 1.0)
         .fill(if hovered {
-            mix_alpha(t().input, 50.0, t().input.a)
+            mix_alpha(t().wash, 50.0, t().wash.a)
         } else {
             Color::TRANSPARENT
         })
@@ -386,7 +386,7 @@ impl Ctx<'_> {
         let content_w = (card_w - 16.0).max(40.0);
         let mut card = col()
             .size(Size::Fixed(card_w), Size::Fixed(height - 4.0))
-            .fill(mix_alpha(t().muted_foreground, 8.0, 255))
+            .fill(mix_alpha(t().text_muted, 8.0, 255))
             .border(over(t().border, inspector_surface()), 1.0)
             .radius(RADIUS_MD)
             .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
@@ -407,7 +407,7 @@ impl Ctx<'_> {
                 .child(El::icon(
                     icons::svg(AppIcon::ShieldQuestion),
                     ICON_SM,
-                    t().destructive,
+                    t().danger,
                 ))
                 .child(
                     El::text(
@@ -470,14 +470,14 @@ impl Ctx<'_> {
             let w = text_width(label, FS_TINY, true) + 18.0;
             let el = crate::view::widgets::press::Pressable::new(key, label)
                 .rest(if hovered {
-                    mix_alpha(t().input, 50.0, t().input.a)
+                    mix_alpha(t().wash, 50.0, t().wash.a)
                 } else {
                     Color::TRANSPARENT
                 })
                 .build(
                     row()
                         .size(Size::Fixed(w), Size::Fixed(24.0))
-                        .border(over(t().input, inspector_surface()), 1.0)
+                        .border(over(t().border_raised, inspector_surface()), 1.0)
                         .radius(RADIUS_SM)
                         .center()
                         .child(

@@ -140,7 +140,7 @@ pub(in crate::view) fn thread_card(
     let chev_key = format!("pr.thread.chev.{id}");
     let mut toggle = crate::view::widgets::press::Pressable::new(key.clone(), label)
         .rest(if hovered {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })

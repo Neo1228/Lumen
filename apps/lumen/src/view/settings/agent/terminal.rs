@@ -128,15 +128,15 @@ pub(super) fn scroll_mini_card(
             row()
                 .size(Size::Fixed(fill_w), Size::Fixed(track_h))
                 .radius(track_h / 2.0)
-                .fill(t().primary)
+                .fill(t().accent)
                 .absolute(0.0, (16.0 - track_h) / 2.0),
         )
         .child(
             row()
                 .size(Size::Fixed(thumb), Size::Fixed(thumb))
                 .radius(thumb / 2.0)
-                .fill(t().background)
-                .border(t().primary, 1.5)
+                .fill(t().surface)
+                .border(t().accent, 1.5)
                 .shadow(Elevation::Raised.shadow())
                 .absolute(thumb_x, 0.0),
         );
@@ -159,8 +159,8 @@ pub(super) fn scroll_mini_card(
         .gap(0.0)
         .radius(RADIUS_SM)
         .fill(crate::view::theme::over(
-            wash(t().background, 128),
-            t().card,
+            wash(t().surface, 128),
+            t().surface_raised,
         ))
         .border(t().border, 1.0)
         .child(header)

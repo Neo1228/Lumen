@@ -23,8 +23,8 @@ pub(in crate::view) fn group_card(
         .role("group")
         .label(title.to_owned())
         .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(t().card)
-        .border(over(t().border, t().card), 1.0)
+        .fill(t().surface_raised)
+        .border(over(t().border, t().surface_raised), 1.0)
         .radius(crate::view::settings::metrics::CARD_RADIUS_PX)
         .gap(0.0)
         .clip_rounded()
@@ -181,7 +181,7 @@ impl<'a> Banner<'a> {
     }
 
     fn surface(&self) -> El {
-        let color = t().destructive;
+        let color = t().danger;
         let mut banner = row()
             .role("alert")
             .label(self.message.replace('\n', " "))
@@ -189,8 +189,8 @@ impl<'a> Banner<'a> {
                 lumen_framework::AccessInfo::default().with_live(lumen_framework::Live::Assertive),
             )
             .radius(crate::view::theme::RADIUS_MD)
-            .fill(over(wash(color, 26), t().panel_surface))
-            .border(over(wash(color, 77), t().panel_surface), 1.0)
+            .fill(over(wash(color, 26), t().surface_raised))
+            .border(over(wash(color, 77), t().surface_raised), 1.0)
             .align(Align::Center)
             .gap(SPACE_MD);
         if let Some(key) = self.key {
@@ -201,7 +201,7 @@ impl<'a> Banner<'a> {
 
     /// One line, cut to the width.
     pub(in crate::view) fn build(self) -> El {
-        let color = t().destructive;
+        let color = t().danger;
         let text = crate::view::text::fit_text(self.message, FS_SMALL, self.width - 24.0, false);
         self.surface()
             .size(Size::Fixed(self.width), Size::Fixed(self.height))
@@ -256,7 +256,7 @@ impl<'a> Banner<'a> {
         let mut block = col().size(Size::Fixed(inner), Size::Fixed(rows * BANNER_LINE_H));
         for text in wrapped {
             block = block.child(
-                El::text(text, FS_SMALL, t().destructive)
+                El::text(text, FS_SMALL, t().danger)
                     .fit_content()
                     .height(Size::Fixed(BANNER_LINE_H)),
             );

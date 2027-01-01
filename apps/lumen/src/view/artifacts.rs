@@ -269,8 +269,8 @@ fn selection_bar(state: &State, width: f32, count: usize) -> El {
         .label(label.clone())
         .access(lumen_framework::AccessInfo::default().with_live(lumen_framework::Live::Polite))
         .size(Size::Fixed(width), Size::Fixed(32.0))
-        .fill(t().panel_surface)
-        .border(t().panel_border, 1.0)
+        .fill(t().surface_raised)
+        .border(t().border_raised, 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
@@ -367,7 +367,7 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
     .frame(row().key(format!("artifacts.item.{index}")))
     .size(Size::Fixed(width), Size::Fixed(ITEM_H))
     .fill(if selected {
-        t().accent
+        t().selected
     } else if is_hovered(state, &format!("artifacts.item.{index}")) {
         fg_u8(ALPHA_HOVER)
     } else {
@@ -549,8 +549,8 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
     let panel = col()
         .key("artifacts.preview")
         .size(Size::Fixed(width), Size::Fixed(total))
-        .fill(t().panel_surface)
-        .border(t().panel_border, 1.0)
+        .fill(t().surface_raised)
+        .border(t().border_raised, 1.0)
         .radius(RADIUS_LG)
         .padding(Edges::xy(SPACE_LG, SPACE_LG))
         .gap(SPACE_SM)

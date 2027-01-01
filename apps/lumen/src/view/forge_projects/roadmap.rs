@@ -165,7 +165,7 @@ pub(super) fn roadmap_view(
         let title = fit_text(&item.title, FS_SMALL, title_w, true);
         let mut bar = row()
             .size(Size::Fixed(track_w), Size::Fixed(12.0))
-            .fill(mix(muted(), t().background, 10.0))
+            .fill(mix(muted(), t().surface, 10.0))
             .radius(RADIUS_SM);
         if let Some((start, end)) = span {
             let x = ((*start - min_day) as f32 / span_days * track_w).clamp(0.0, track_w);
@@ -175,7 +175,7 @@ pub(super) fn roadmap_view(
             bar = bar.child(
                 row()
                     .size(Size::Fixed(w), Size::Fixed(12.0))
-                    .fill(mix(color, t().background, 60.0))
+                    .fill(mix(color, t().surface, 60.0))
                     .radius(RADIUS_SM)
                     .absolute(x, 0.0),
             );

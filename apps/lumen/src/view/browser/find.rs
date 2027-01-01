@@ -7,7 +7,7 @@ use crate::view::theme::{SPACE_MD, SPACE_XL, SPACE_XS};
 
 pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
     let ui = state.browser();
-    let find_fill = over(t().input, canvas());
+    let find_fill = over(t().wash, canvas());
     let find = El::text_input("browser.find", ui.find_query.clone(), FS_SMALL, fg_text())
         .placeholder(tr("browser.find_in_page"))
         .fill(find_fill)

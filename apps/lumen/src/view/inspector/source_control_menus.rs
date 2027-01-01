@@ -44,7 +44,7 @@ fn scrim(width: f32, height: f32) -> El {
 fn card(width: f32, height: f32) -> El {
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(t().popover)
+        .fill(t().surface_raised)
         .border(t().border, 1.0)
         .radius(RADIUS_CARD)
         .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
@@ -105,7 +105,7 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
             .role("menuitem")
             .size(Size::Fixed(w - 16.0), Size::Fixed(item_h()))
             .fill(if hovered {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             })
@@ -113,16 +113,8 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
             .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
             .align(Align::Center)
             .child(
-                El::text(
-                    label,
-                    FS_BODY,
-                    if hovered {
-                        t().accent_foreground
-                    } else {
-                        color
-                    },
-                )
-                .size(Size::Fixed(label_w), Size::Fixed(18.0)),
+                El::text(label, FS_BODY, if hovered { t().text } else { color })
+                    .size(Size::Fixed(label_w), Size::Fixed(18.0)),
             )
             .child(spacer());
         if let Some(status) = item.status.as_ref().filter(|_| {
@@ -195,7 +187,7 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
         let label_w = text_width(&label, FS_BODY, false) + 1.0;
         let line = crate::view::widgets::press::Pressable::new(key, label.clone())
             .rest(if hovered {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             })
@@ -261,7 +253,7 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
                 tr("scm.use_default_branch"),
             )
             .rest(if hovered {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             })
@@ -300,7 +292,7 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
         menu = menu.child(
             crate::view::widgets::press::Pressable::new(key, (*name).to_owned())
                 .rest(if hovered {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })

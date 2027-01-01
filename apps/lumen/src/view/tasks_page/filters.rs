@@ -168,15 +168,15 @@ pub(super) fn query_box(state: &State, key: &str, width: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(CONTROL_H))
         .border(
             if editing {
-                t().chat_focus_ring
+                t().ring
             } else if hovered {
-                over(t().input, t().background)
+                over(t().border_strong, t().surface)
             } else {
-                over(divider(), t().background)
+                over(divider(), t().surface)
             },
             1.0,
         )
-        .fill(mix(fg_text(), t().background, 2.0))
+        .fill(mix(fg_text(), t().surface, 2.0))
         .radius(RADIUS_MD)
         .padding(edges(SPACE_LG, 0.0, SPACE_SM, 0.0))
         .gap(SPACE_MD)
@@ -259,7 +259,7 @@ pub(super) fn filter_chip(
                 .radius(RADIUS_SM)
                 .border(
                     if active {
-                        over(divider(), t().popover)
+                        over(divider(), t().surface_raised)
                     } else {
                         composer_border()
                     },
@@ -270,7 +270,7 @@ pub(super) fn filter_chip(
                     El::text(
                         shown,
                         FS_SMALL,
-                        if active { t().background } else { fg_text() },
+                        if active { t().surface } else { fg_text() },
                     )
                     .medium()
                     .size(Size::Fixed(w - 20.0), Size::Fixed(16.0)),

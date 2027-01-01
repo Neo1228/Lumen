@@ -211,7 +211,7 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
     if active {
         tab = tab.fill(tab_active_for(base));
     } else if hovered || dragging || close_hovered {
-        tab = tab.fill(t().tab_hover);
+        tab = tab.fill(t().hover);
     }
     if drop_target {
         let bar_x = if drag.drag_group == group_id {
@@ -296,7 +296,7 @@ pub(super) fn tab_drop_bar(bar_x: f32) -> El {
     row()
         .size(Size::Fixed(2.0), Size::Fixed(18.0))
         .absolute(bar_x, 4.0)
-        .fill(t().primary)
+        .fill(t().accent)
         .radius(RADIUS_XXS)
 }
 
@@ -337,11 +337,7 @@ pub(super) fn tab_label_row_styled(
     active: bool,
     italic: bool,
 ) -> El {
-    let foreground = if active {
-        t().tab_active_foreground
-    } else {
-        t().tab_inactive_foreground
-    };
+    let foreground = if active { t().text } else { t().text_muted };
     row()
         .size(Size::Grow(1.0), Size::Fixed(crate::theme_tokens::PILL_H))
         .padding(Edges::xy(0.0, 0.0))
@@ -447,7 +443,7 @@ fn group_tab_overflow(
             )
             .radius(RADIUS_MD)
             .center()
-            .then_if(hovered, |el| el.fill(t().tab_hover))
+            .then_if(hovered, |el| el.fill(t().hover))
             .child(fixed_label(label, FS_TINY, muted(), 15.0)),
         move |s: &mut State| s.cycle_group_tab(group_id, 1),
     )
@@ -527,7 +523,7 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .absolute(((width - panel_w) / 2.0).max(4.0), (height * 0.12).max(8.0))
         .layer(3)
-        .fill(t().popover)
+        .fill(t().surface_raised)
         .border(fg_u8(ALPHA_SUBDUED), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_XS, SPACE_XS))
@@ -596,7 +592,7 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
                 row()
                     .size(Size::Fixed(6.0), Size::Fixed(6.0))
                     .radius(RADIUS_CHIP)
-                    .fill(t().primary),
+                    .fill(t().accent),
             );
         }
         panel = panel.child(tab_row);

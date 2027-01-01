@@ -94,7 +94,7 @@ impl Stack {
 pub(in crate::view) fn wash() -> Color {
     // A faint wash of the input colour marks the field in dark themes.
     if t().dark {
-        let input = t().input;
+        let input = t().wash;
         crate::view::theme::wash(input, (f32::from(input.a) * 0.3).round() as u8)
     } else {
         Color::TRANSPARENT
@@ -184,7 +184,7 @@ fn base_chip(state: &State, view: &NewWorkspaceView) -> El {
             row()
                 .size(Size::Fixed(width), Size::Fixed(24.0))
                 .radius(RADIUS_MD)
-                .border(over(control_border(), t().dialog_surface), 1.0)
+                .border(over(control_border(), t().surface_raised), 1.0)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_XS)
                 .align(Align::Center)

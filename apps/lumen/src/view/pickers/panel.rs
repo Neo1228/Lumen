@@ -105,9 +105,9 @@ pub(super) fn picker_panel_shell(state: &State, chat_w: f32, panel_h: f32) -> El
         .size(Size::Fixed(chat_w), Size::Fixed(panel_h))
         .fill(if picker_is_dialog(state) {
             // The palette takes the dialog surface.
-            t().dialog_surface
+            t().surface_raised
         } else {
-            t().panel_surface
+            t().surface_raised
         })
         .border(
             if picker_is_dialog(state) {
@@ -120,10 +120,10 @@ pub(super) fn picker_panel_shell(state: &State, chat_w: f32, panel_h: f32) -> El
                 };
                 over(
                     wash(floating, (f32::from(floating.a) * keep) as u8),
-                    t().dialog_surface,
+                    t().surface_raised,
                 )
             } else {
-                over(t().panel_border, t().panel_surface)
+                over(t().border_raised, t().surface_raised)
             },
             1.0,
         )

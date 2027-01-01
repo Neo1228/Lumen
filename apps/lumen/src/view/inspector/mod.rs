@@ -124,7 +124,7 @@ fn inspector_tabs(state: &State, width: f32, height: f32) -> El {
     panel.child(
         col()
             .size(Size::Fixed(1.0), Size::Fixed(height))
-            .fill(over(t().worktree_sidebar_section_divider, t().shell_frame))
+            .fill(over(t().border_raised, t().surface_frame))
             .absolute(0.0, 0.0),
     )
 }

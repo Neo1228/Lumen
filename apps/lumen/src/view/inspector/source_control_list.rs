@@ -231,7 +231,7 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
     let head = row()
         .size(Size::Fixed(inner_w), Size::Fixed(24.0))
         .fill(if hovered {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })
@@ -338,7 +338,7 @@ fn dir_row(
         tr_args("scm.directory_aria", &[("path", Arg::Str(path))]),
     )
     .rest(if hovered {
-        mix_alpha(t().accent, 40.0, 255)
+        mix_alpha(t().selected, 40.0, 255)
     } else {
         Color::TRANSPARENT
     })
@@ -505,7 +505,7 @@ fn entry_row(
             let label = label.as_str();
             let w = medium_width(label, FS_3XS) + 2.0;
             right_parts.push((
-                El::text(label, FS_3XS, t().destructive)
+                El::text(label, FS_3XS, t().danger)
                     .medium()
                     .size(Size::Fixed(w), Size::Fixed(14.0)),
                 w,
@@ -611,11 +611,11 @@ fn entry_row(
         move |s: &mut State| s.scm_entry_press(&entry_for_open),
     );
     if active {
-        row_el = row_el.fill(t().accent);
+        row_el = row_el.fill(t().selected);
     } else if selected {
-        row_el = row_el.fill(mix_alpha(t().accent, 70.0, 255));
+        row_el = row_el.fill(mix_alpha(t().selected, 70.0, 255));
     } else if hovered {
-        row_el = row_el.fill(mix_alpha(t().accent, 40.0, 255));
+        row_el = row_el.fill(mix_alpha(t().selected, 40.0, 255));
     }
     row_el
         .child(right)
@@ -663,7 +663,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
         .child(
             crate::view::widgets::press::Pressable::new("scm.notes.toggle", tr("scm.review_notes"))
                 .rest(if toggle_hover {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })
@@ -731,7 +731,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
         .child(
             crate::view::widgets::press::Pressable::new("scm.notes.send", tr("scm.send_notes"))
                 .rest(if send_hover {
-                    mix_alpha(t().input, 50.0, t().input.a)
+                    mix_alpha(t().wash, 50.0, t().wash.a)
                 } else {
                     Color::TRANSPARENT
                 })
@@ -739,7 +739,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                     row()
                         .size(Size::Fixed(send_w), Size::Fixed(24.0))
                         .border(
-                            crate::view::theme::over(t().input, inspector_surface()),
+                            crate::view::theme::over(t().border_raised, inspector_surface()),
                             1.0,
                         )
                         .radius(RADIUS_MD)
@@ -826,7 +826,7 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
             .child(
                 row()
                     .size(Size::Fixed(chip_w), Size::Fixed(16.0))
-                    .fill(mix_alpha(t().muted_foreground, 18.0, 255))
+                    .fill(mix_alpha(t().text_muted, 18.0, 255))
                     .radius(RADIUS_SM)
                     .center()
                     .child(
@@ -841,7 +841,7 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
         move |s: &mut State| s.note_jump(id),
     );
     if hovered {
-        el = el.fill(mix_alpha(t().accent, 40.0, 255)).child(
+        el = el.fill(mix_alpha(t().selected, 40.0, 255)).child(
             glyph_button(
                 state,
                 &format!("{key}|note-delete"),

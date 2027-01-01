@@ -109,7 +109,7 @@ pub(super) fn reset_bar(state: &State, outer_w: f32, kp: &str) -> El {
                 .padding(edges4(12.0, 12.0, 12.0, 12.0))
                 .gap(SPACE_2XL)
                 .align(Align::Center)
-                .fill(t().card)
+                .fill(t().surface_raised)
                 .border(red(), 1.0)
                 .radius(RADIUS_MD)
                 .child(label)
@@ -342,7 +342,7 @@ pub(in crate::view) fn shortcut_row(
                     .icon_size(ICON_SM)
                     .ink(muted())
                     .fill(if is_hovered(state, &slug("add")) {
-                        t().accent
+                        t().selected
                     } else {
                         Color::TRANSPARENT
                     })
@@ -416,7 +416,7 @@ pub(in crate::view) fn shortcut_row(
         .size(Size::Fixed(inner_w), Size::Fixed(height))
         .radius(RADIUS_MD)
         .fill(if row_hovered || row_focus {
-            let m = t().muted_foreground;
+            let m = t().text_muted;
             wash(m, 22)
         } else {
             Color::TRANSPARENT

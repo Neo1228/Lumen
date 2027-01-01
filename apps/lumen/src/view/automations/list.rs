@@ -304,7 +304,7 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
     let card = |index: usize, cat: &str, title: &str| {
         let key = format!("automations.template.{index}");
         crate::view::widgets::press::Pressable::new(key, tr(title))
-            .rest(t().card)
+            .rest(t().surface_raised)
             .build(
                 row()
                     .size(Size::Fixed(card_w), Size::Fixed(card_h))
@@ -498,7 +498,7 @@ pub(super) fn automation_row(state: &State, width: f32, item: &crate::state::Aut
         .size(Size::Fixed(width), Size::Fixed(ROW_H))
         .radius(RADIUS_MD)
         .fill(if selected {
-            t().accent
+            t().selected
         } else if hovered {
             crate::theme_tokens::fg_u8(ALPHA_SOFT)
         } else {
@@ -510,7 +510,7 @@ pub(super) fn automation_row(state: &State, width: f32, item: &crate::state::Aut
         .child(
             row()
                 .size(Size::Fixed(28.0), Size::Fixed(28.0))
-                .fill(t().panel_surface)
+                .fill(t().surface_raised)
                 .border(t().border, 1.0)
                 .radius(RADIUS_MD)
                 .center()
@@ -777,7 +777,7 @@ pub(super) fn run_row(
         .key(format!("automation.run.row.{index}"))
         .size(Size::Fixed(width), Size::Fixed(RUN_ROW_H))
         .radius(RADIUS_MD)
-        .fill(t().panel_surface)
+        .fill(t().surface_raised)
         .border(t().border, 1.0)
         .padding(edges(SPACE_LG, 0.0, SPACE_SM, 0.0))
         .align(Align::Center)

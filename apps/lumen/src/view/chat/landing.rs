@@ -200,11 +200,11 @@ fn git_banner(width: f32) -> (f32, El) {
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.open_git_download_page())
                 .child(
-                    El::text(link, FS_CAPTION, t().primary)
+                    El::text(link, FS_CAPTION, t().accent)
                         .medium()
                         .size(Size::Fixed(link_w + 1.0), Size::Fixed(16.0)),
                 )
-                .child(El::icon(EXTERNAL_LINK, ICON_SM, t().primary)),
+                .child(El::icon(EXTERNAL_LINK, ICON_SM, t().accent)),
         );
     (
         height,

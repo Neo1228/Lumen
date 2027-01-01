@@ -30,7 +30,7 @@ pub(super) fn draft_box(state: &State, width: f32, key: &str, hint: &str) -> El 
         .child(
             row()
                 .size(Size::Fixed(width - 140.0), Size::Fixed(36.0))
-                .border(t().input, 1.0)
+                .border(t().border_strong, 1.0)
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)

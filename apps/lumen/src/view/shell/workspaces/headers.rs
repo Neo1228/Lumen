@@ -374,7 +374,7 @@ pub(super) fn group_header(
                 2.0,
             )
             .position(0.0, if after { GROUP_ROW_H - 2.0 } else { 0.0 })
-            .color(t().primary)
+            .color(t().accent)
             .build()
         }))
         .then_if(hovered, |el| {

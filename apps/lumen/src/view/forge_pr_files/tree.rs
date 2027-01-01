@@ -165,7 +165,7 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
             row()
                 .size(Size::Fixed(20.0), Size::Fixed(20.0))
                 .fill(if head_hover {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })
@@ -220,7 +220,7 @@ fn tree_row(state: &State, item: &PrTreeRow, width: f32, key_prefix: &str) -> El
 
             crate::view::widgets::press::Pressable::new(key, path.clone())
                 .rest(if hovered {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })
@@ -288,7 +288,7 @@ fn tree_row(state: &State, item: &PrTreeRow, width: f32, key_prefix: &str) -> El
             let idx = *index;
             let mut row_el = crate::view::widgets::press::Pressable::new(key, fle.path.clone())
                 .rest(if hovered {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })
@@ -349,9 +349,9 @@ fn tree_filter_row(state: &State, (width, filter_h): (f32, f32), key_prefix: &st
         .focusable(true)
         .size(Size::Fixed(field_w), Size::Fixed(28.0))
         .fill(if t().dark {
-            over(t().input, canvas())
+            over(t().wash, canvas())
         } else {
-            t().background
+            t().surface
         })
         .border(if focus { t().ring } else { divider() }, 1.0)
         .radius(RADIUS_MD)
@@ -388,7 +388,7 @@ fn tree_filter_row(state: &State, (width, filter_h): (f32, f32), key_prefix: &st
             .size(28.0)
             .icon_size(ICON_MD)
             .ink(fg_text())
-            .fill(if filter_hover { t().accent } else { canvas() })
+            .fill(if filter_hover { t().selected } else { canvas() })
             .radius(RADIUS_MD),
             |s: &mut State| s.pr_clear_file_filter(),
         )

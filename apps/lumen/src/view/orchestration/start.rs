@@ -339,8 +339,8 @@ fn multiline(
     let edge = if focused { t().ring } else { t().border };
     // The press gives it the keyboard.
     let field = field
-        .fill(t().background)
-        .border(over(edge, t().background), 1.0)
+        .fill(t().surface)
+        .border(over(edge, t().surface), 1.0)
         .on_press(|_: &mut State| {});
     let Some(shown) = shown else {
         return (field, h);
@@ -477,8 +477,8 @@ pub(super) fn start_card(state: &State, width: f32) -> Option<(El, f32)> {
         .size(Size::Fixed(width), Size::Fixed(blocks.height))
         .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_LG))
         .gap(SPACE_MD)
-        .fill(t().card)
-        .border(over(t().border, t().card), 1.0)
+        .fill(t().surface_raised)
+        .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_LG)
         .children(blocks.rows);
     Some((card, blocks.height))

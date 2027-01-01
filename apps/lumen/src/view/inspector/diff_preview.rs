@@ -37,14 +37,8 @@ fn removed_color() -> Color {
 pub(in crate::view) fn tint(kind: ChangeKindLine) -> (Color, Color) {
     let pct = if t().dark { 26.0 } else { 30.0 };
     match kind {
-        ChangeKindLine::Added => (
-            t().diff_added_background,
-            mix_alpha(added_color(), pct, 255),
-        ),
-        ChangeKindLine::Removed => (
-            t().diff_removed_background,
-            mix_alpha(removed_color(), pct, 255),
-        ),
+        ChangeKindLine::Added => (t().diff_added, mix_alpha(added_color(), pct, 255)),
+        ChangeKindLine::Removed => (t().diff_removed, mix_alpha(removed_color(), pct, 255)),
         ChangeKindLine::Context => (Color::TRANSPARENT, Color::TRANSPARENT),
     }
 }
@@ -82,11 +76,7 @@ fn number_cell(n: Option<u32>, digits: usize, bg: Color, width: f32) -> El {
 /// Line numbers are faint on the plain surface; on a tinted gutter only the code ink reaches
 /// 4.5:1.
 pub(in crate::view) fn number_ink(gutter: Color) -> Color {
-    if gutter.a == 0 {
-        dim()
-    } else {
-        t().chat_code_foreground
-    }
+    if gutter.a == 0 { dim() } else { t().text_body }
 }
 
 fn clip_line(text: &str, budget: f32, char_w: f32) -> String {
@@ -231,7 +221,7 @@ fn half_row(
 }
 
 fn fg_bg() -> Color {
-    let fg = t().foreground;
+    let fg = t().text;
     wash(fg, 14)
 }
 
@@ -285,7 +275,7 @@ pub(in crate::view) fn hunk_header(
     // (`fit_mono_head` shows hidden characters.)
     row()
         .size(Size::Fixed(width), Size::Fixed(PREVIEW_HUNK_H))
-        .fill(mix_alpha(t().callout_note, 12.0, 255))
+        .fill(mix_alpha(t().info, 12.0, 255))
         .padding(edges(PAD_LEFT, 0.0, PAD_RIGHT, 0.0))
         .gap(GAP)
         .align(Align::Center)
@@ -311,24 +301,24 @@ pub(in crate::view) fn mini_button(
     let label_w = super::fit_path::text_width(label, FS_MICRO, true);
     let w = width.max(label_w + 12.0);
     let fill = if toast_hovered {
-        mix_alpha(t().input, 60.0, t().input.a)
+        mix_alpha(t().wash, 60.0, t().wash.a)
     } else if active {
         // A light tint: a solid grey under dark ink reads as a disabled button.
-        mix_alpha(t().primary, 8.0, 255)
+        mix_alpha(t().accent, 8.0, 255)
     } else {
         Color::TRANSPARENT
     };
     let ink = if danger {
-        t().destructive
+        t().danger
     } else if active {
         fg_text()
     } else {
         muted()
     };
     let edge = if active {
-        mix_alpha(t().primary, 60.0, 255)
+        mix_alpha(t().accent, 60.0, 255)
     } else {
-        over(t().input, inspector_bg())
+        over(t().border_raised, inspector_bg())
     };
     let spec = ButtonSpec::new(&key, label)
         .fill(fill)
@@ -342,7 +332,7 @@ pub(in crate::view) fn mini_button(
 }
 
 fn inspector_bg() -> Color {
-    t().card
+    t().surface_raised
 }
 
 /// Digits used by a hunk's gutter, exposed so callers can measure rows.

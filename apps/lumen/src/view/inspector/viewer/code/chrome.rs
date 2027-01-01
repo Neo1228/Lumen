@@ -139,7 +139,7 @@ pub(super) fn scroll_marks(
             .filter_map(|index| matches.get(index).map(|line| (index, line)))
         {
             let color = if current_match == Some(*line) {
-                t().warning_text
+                t().warning
             } else {
                 yellow()
             };
@@ -150,7 +150,7 @@ pub(super) fn scroll_marks(
         let line = (diag.line as usize).saturating_sub(1);
         let color = match diag.severity.as_str() {
             "error" => red(),
-            "warning" => t().warning_text,
+            "warning" => t().warning,
             _ => accent(),
         };
         marks.push((

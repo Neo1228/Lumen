@@ -39,8 +39,8 @@ fn find_marks_leave_the_text_readable_in_both_themes() {
             let fill = crate::view::chat::select::find_fill(active);
             assert!(fill.a <= 0x40, "the highlighter paints over the glyphs");
             // The highlighter covers the glyphs and their background alike.
-            let ink = composite(fill, tokens().foreground);
-            let paper = composite(fill, tokens().background);
+            let ink = composite(fill, tokens().text);
+            let paper = composite(fill, tokens().surface);
             let ratio = contrast_ratio(ink, paper);
             assert!(ratio >= 4.5, "dark={dark} active={active}: {ratio}");
         }
@@ -53,13 +53,10 @@ fn an_unchecked_box_and_the_sidebar_labels_meet_their_contrast() {
     for dark in [true, false] {
         set_dark(dark);
         let t = tokens();
-        let edge = composite(
-            crate::view::theme::wash(t.muted_foreground, 194),
-            t.background,
-        );
-        let ratio = contrast_ratio(edge, t.background);
+        let edge = composite(crate::view::theme::wash(t.text_muted, 194), t.surface);
+        let ratio = contrast_ratio(edge, t.surface);
         assert!(ratio >= 3.0, "checkbox edge, dark={dark}: {ratio}");
-        let label = contrast_ratio(t.muted_foreground, sidebar_surface());
+        let label = contrast_ratio(t.text_muted, sidebar_surface());
         assert!(label >= 4.5, "sidebar label, dark={dark}: {label}");
     }
     set_dark(true);
@@ -83,7 +80,7 @@ fn lightbox_controls_read_on_the_scrim_in_both_themes() {
 fn deleting_a_quick_command_is_drawn_as_destructive() {
     let root = lumen_common::testutil::short_temp_dir();
     let runtime = render_in(fresh_state(&root, Language::En), "quick-delete");
-    let destructive = t().destructive;
+    let destructive = t().danger;
     let scene = runtime.scene();
     let button = scene
         .hits
@@ -111,7 +108,7 @@ fn filled_plugin_buttons_keep_a_readable_label() {
             (PluginVariant::Secondary, true),
         ] {
             let (fill, ink, _) = crate::view::plugin_page::button_colors(variant, hovered);
-            let surface = over(fill, t().background);
+            let surface = over(fill, t().surface);
             let ratio = contrast_ratio(ink, surface);
             assert!(
                 ratio >= 4.5,

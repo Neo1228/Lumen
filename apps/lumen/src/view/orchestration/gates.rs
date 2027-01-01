@@ -60,8 +60,8 @@ pub(super) fn review_card(state: &State, task: &str, line: &str, width: f32) -> 
     let (yes, no) = (task.to_owned(), task.to_owned());
     row()
         .size(Size::Fixed(width), Size::Fixed(REVIEW_H))
-        .fill(t().card)
-        .border(over(t().border, t().card), 1.0)
+        .fill(t().surface_raised)
+        .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_LG)
         .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
         .gap(SPACE_MD)

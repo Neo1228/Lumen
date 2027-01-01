@@ -511,7 +511,7 @@ fn start_action(
                         .radius(RADIUS_MD)
                         .center()
                         .fill(if selected {
-                            over(t().background, t().accent)
+                            over(t().surface, t().selected)
                         } else {
                             Color::TRANSPARENT
                         })
@@ -536,7 +536,7 @@ fn start_action(
         item = item.radius(RADIUS_MD).border(
             over(
                 if selected { t().ring } else { t().border },
-                t().dialog_surface,
+                t().surface_raised,
             ),
             1.0,
         );
@@ -577,7 +577,7 @@ fn host_row(state: &State, view: &AddRepoView) -> El {
                     row()
                         .size(Size::Fixed(select_w), Size::Fixed(HOST_H))
                         .radius(RADIUS_MD)
-                        .border(over(t().border, t().dialog_surface), 1.0)
+                        .border(over(t().border, t().surface_raised), 1.0)
                         .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
                         .gap(SPACE_XS)
                         .align(Align::Center)
@@ -721,10 +721,10 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
         .label(tr("addrepo.other"))
         .size(Size::Grow(1.0), Size::Fixed(group_h))
         .radius(RADIUS_MD)
-        .border(over(t().input, t().dialog_surface), 1.0)
+        .border(over(t().border_raised, t().surface_raised), 1.0)
         .clip()
         .child(clone_row)
-        .child(hairline(over(t().border, t().dialog_surface), 1.0))
+        .child(hairline(over(t().border, t().surface_raised), 1.0))
         .child(create_row);
     // The label sits 6px above the grouped list.
     let block_h = 16.0 + 6.0 + group_h;

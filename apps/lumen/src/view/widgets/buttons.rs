@@ -46,17 +46,13 @@ pub(in crate::view) fn icon_button(
         .child(El::icon(
             icons::svg(icon),
             size,
-            if hovered {
-                t().accent_foreground
-            } else {
-                color
-            },
+            if hovered { t().text } else { color },
         ))
 }
 
 /// Ghost button hover: the accent fill, at half strength in dark themes.
 pub(in crate::view) fn ghost_hover_fill() -> Color {
-    let accent = t().accent;
+    let accent = t().selected;
     if t().dark { wash(accent, 128) } else { accent }
 }
 
@@ -168,7 +164,7 @@ pub(in crate::view) fn msg_action_button_toned(
         .button(key, label)
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .fill(if hovered {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })
@@ -178,7 +174,7 @@ pub(in crate::view) fn msg_action_button_toned(
         .child(El::icon(
             icons::svg(icon),
             ICON_MD,
-            if hovered { t().accent_foreground } else { idle },
+            if hovered { t().text } else { idle },
         ))
         .on_press(press)
 }
@@ -209,7 +205,7 @@ pub(in crate::view) fn icon_pill_button(
         .fill(if !visible {
             Color::TRANSPARENT
         } else if filled || hovered {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })
@@ -222,7 +218,7 @@ pub(in crate::view) fn icon_pill_button(
             if !visible {
                 Color::TRANSPARENT
             } else if filled || hovered {
-                t().accent_foreground
+                t().text
             } else {
                 fg_text()
             },
@@ -382,16 +378,16 @@ pub(in crate::view) fn text_button_icon(
     let (fill, border, fg) = match tone {
         TextButtonTone::Primary => (
             if hovered {
-                crate::theme_tokens::mix(t().primary, t().background, 90.0)
+                crate::theme_tokens::mix(t().accent, t().surface, 90.0)
             } else {
-                t().primary
+                t().accent
             },
-            t().primary,
-            t().primary_foreground,
+            t().accent,
+            t().on_accent,
         ),
         TextButtonTone::Outline => (
             if hovered {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             },
@@ -400,7 +396,7 @@ pub(in crate::view) fn text_button_icon(
         ),
         TextButtonTone::Ghost => (
             if hovered {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             },

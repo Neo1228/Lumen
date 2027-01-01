@@ -80,7 +80,7 @@ fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
     col()
         .key("sidebar.drop_overlay")
         .size(Size::Fixed(inner_w), Size::Fixed(inner_h))
-        .fill(t().worktree_sidebar_accent)
+        .fill(t().selected)
         .radius(RADIUS_MD)
         .center()
         .gap(SPACE_SM)
@@ -90,12 +90,7 @@ fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
             ICON_MD,
             muted(),
         ))
-        .child(fixed_label_medium(
-            &title,
-            FS_BODY,
-            t().worktree_sidebar_accent_foreground,
-            18.0,
-        ))
+        .child(fixed_label_medium(&title, FS_BODY, t().text, 18.0))
         .child(fixed_label(
             &fit_text(&hint, FS_SMALL, (inner_w - 16.0).max(0.0), false),
             FS_SMALL,
@@ -107,7 +102,7 @@ fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
             inner_h,
             RADIUS_MD,
             2.0,
-            t().worktree_sidebar_ring,
+            t().ring,
         ))
 }
 
@@ -145,7 +140,7 @@ fn checklist_row(state: &State, width: f32) -> El {
     let hide_hovered = is_hovered(state, "sidebar.checklist.hide");
     let hide = tr("shell.sidebar.checklist_hide");
     let label = tr("setup.title");
-    let fg = t().worktree_sidebar_foreground;
+    let fg = t().text;
     let tone = wash(fg, 153);
     // A narrow sidebar folds the Hide label to its icon and ellipsises the checklist label so no
     // run escapes the column.
@@ -393,7 +388,7 @@ fn task_section(state: &State, width: f32) -> Vec<El> {
         let name_w = (width - 2.0 * SIDEBAR_INSET - 16.0 - 8.0 - detail_w).max(20.0);
         let name = task.name.clone();
         let fill = if task.current {
-            t().worktree_sidebar_accent
+            t().selected
         } else if is_hovered(state, &key) {
             fg_u8(ALPHA_HOVER)
         } else {
@@ -413,7 +408,7 @@ fn task_section(state: &State, width: f32) -> Vec<El> {
                         .child(fixed_label(
                             &fit_text(&task.name, FS_SMALL, name_w, false),
                             FS_SMALL,
-                            t().worktree_sidebar_foreground,
+                            t().text,
                             16.0,
                         ))
                         .child(spacer())

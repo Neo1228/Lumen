@@ -360,7 +360,7 @@ fn settings_say_why_a_stored_sign_in_is_not_used() {
 /// Fill of a tinted diff row, and of its line-number gutter, over the card.
 fn diff_fills(kind: lumen_provider::ChangeKindLine) -> (Color, Color) {
     let (row, gutter) = crate::view::inspector::diff_preview::tint(kind);
-    let row = over(row, t().card);
+    let row = over(row, t().surface_raised);
     (row, over(gutter, row))
 }
 
@@ -384,17 +384,17 @@ fn text_and_controls_keep_their_contrast_on_every_surface_they_sit_on() {
             );
         }
         let surfaces = [
-            t().background,
-            t().card,
-            t().sidebar,
-            t().sidebar_accent,
-            t().worktree_sidebar_accent,
+            t().surface,
+            t().surface_raised,
+            t().surface_side,
+            t().fill,
+            t().selected,
         ];
         for surface in surfaces {
-            at_least("off switch track", t().control_off, surface, 3.0);
+            at_least("off switch track", t().border_strong, surface, 3.0);
         }
-        at_least("off switch thumb", t().background, t().control_off, 3.0);
-        for surface in [t().background, t().card] {
+        at_least("off switch thumb", t().surface, t().border_strong, 3.0);
+        for surface in [t().surface, t().surface_raised] {
             at_least("focused field border", t().ring, surface, 3.0);
         }
         if dark {
@@ -403,16 +403,18 @@ fn text_and_controls_keep_their_contrast_on_every_surface_they_sit_on() {
         at_least(
             "focused border beside a plain one",
             t().ring,
-            t().input,
+            t().border_strong,
             3.0,
         );
-        for surface in surfaces.into_iter().chain([t().input]) {
+        // A field is filled with the wash over what it sits on.
+        let field = over(t().wash, t().surface);
+        for surface in surfaces.into_iter().chain([field]) {
             at_least("muted text", theme::muted(), surface, 4.5);
         }
         let code = theme::code_bg();
         let washes = [
             code,
-            t().background,
+            t().surface,
             over(crate::view::chat::select::selection_wash(), code),
             crate::view::chat::select::selection_fill(),
             diff_fills(Added).0,

@@ -41,8 +41,8 @@ pub(super) fn browser_prompt_layer(
     let ui = state.browser();
     let card_w = (width - 24.0).clamp(120.0, 380.0).floor();
     let inner_w = card_w - 28.0;
-    let card_fill = t().sidebar;
-    let field_fill = over(t().input, card_fill);
+    let card_fill = t().surface_side;
+    let field_fill = over(t().wash, card_fill);
     let field = |key: &'static str, value: String, placeholder: String| {
         El::text_input(key, value, FS_SMALL, fg_text())
             .placeholder(placeholder)

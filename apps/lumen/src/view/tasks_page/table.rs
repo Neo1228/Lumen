@@ -28,7 +28,7 @@ pub(super) struct Tone {
 }
 
 pub(super) fn tone(color: Color) -> Tone {
-    let bg = t().background;
+    let bg = t().surface;
     Tone {
         fg: color,
         fill: mix(color, bg, 10.0),
@@ -37,7 +37,7 @@ pub(super) fn tone(color: Color) -> Tone {
 }
 
 pub(super) fn tone_neutral() -> Tone {
-    let bg = t().background;
+    let bg = t().surface;
     Tone {
         fg: muted(),
         fill: mix(muted(), bg, 10.0),
@@ -46,7 +46,7 @@ pub(super) fn tone_neutral() -> Tone {
 }
 
 pub(super) fn tone_merged() -> Tone {
-    tone(t().callout_important)
+    tone(t().important)
 }
 
 /// Small bordered pill for task labels, optionally with a leading glyph.
@@ -85,12 +85,12 @@ pub(super) fn avatar(login: &str) -> El {
     let w = text_width_px(&initials, 10.0, true).ceil() + 1.0;
     row()
         .size(Size::Fixed(20.0), Size::Fixed(20.0))
-        .fill(mix(color, t().background, 22.0))
-        .border(t().background, 2.0)
+        .fill(mix(color, t().surface, 22.0))
+        .border(t().surface, 2.0)
         .radius(RADIUS_LG)
         .center()
         .child(
-            El::text(initials, FS_3XS, mix(t().foreground, color, 45.0))
+            El::text(initials, FS_3XS, mix(t().text, color, 45.0))
                 .semibold()
                 .size(Size::Fixed(w), Size::Fixed(14.0)),
         )
@@ -358,7 +358,7 @@ pub(super) fn task_row(
             Size::Fixed((id_shown_w + 12.0 + 20.0 + 1.0).ceil().min(ID_W)),
             Size::Fixed(22.0),
         )
-        .border(over(divider(), t().background), 1.0)
+        .border(over(divider(), t().surface), 1.0)
         .radius(RADIUS_SM)
         .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
         .gap(SPACE_XS)
@@ -390,8 +390,8 @@ pub(super) fn task_row(
             meta = meta.child(
                 row()
                     .size(Size::Fixed(w), Size::Fixed(16.0))
-                    .fill(mix(t().accent, t().background, 18.0))
-                    .border(mix(t().accent, t().background, 30.0), 1.0)
+                    .fill(mix(t().selected, t().surface, 18.0))
+                    .border(mix(t().selected, t().surface, 30.0), 1.0)
                     .radius(RADIUS_MD)
                     .center()
                     .child(
@@ -420,8 +420,8 @@ pub(super) fn task_row(
         meta = meta.child(
             row()
                 .size(Size::Fixed(w), Size::Fixed(16.0))
-                .fill(mix(muted(), t().background, 12.0))
-                .border(over(divider(), t().background), 1.0)
+                .fill(mix(muted(), t().surface, 12.0))
+                .border(over(divider(), t().surface), 1.0)
                 .radius(RADIUS_MD)
                 .center()
                 .child(
@@ -503,5 +503,5 @@ pub(super) fn task_row(
     }
     row_el
         .child(start_buttons(state, index, task, key_prefix))
-        .child(hairline(over(divider(), t().background), 1.0).absolute(0.0, ROW_H - 1.0))
+        .child(hairline(over(divider(), t().surface), 1.0).absolute(0.0, ROW_H - 1.0))
 }

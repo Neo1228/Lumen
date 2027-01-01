@@ -553,10 +553,7 @@ pub(super) fn approval_card_preview(
         .gap(0.0)
         .child(viewport);
     if let Some(screen) = screen {
-        for el in screen
-            .nav
-            .elements(state, FS_SMALL, t().chat_code_foreground, 6.0)
-        {
+        for el in screen.nav.elements(state, FS_SMALL, t().text_body, 6.0) {
             body = body.child(el);
         }
     }

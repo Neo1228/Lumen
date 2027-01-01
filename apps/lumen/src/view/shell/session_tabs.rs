@@ -190,7 +190,7 @@ fn primary_tab_overflow(state: &State, hidden: usize) -> El {
         row()
             .size(Size::Fixed(TAB_ACTION_W_PX), Size::Fixed(20.0))
             .radius(RADIUS_SM)
-            .then_if(hovered, |el| el.fill(t().tab_hover))
+            .then_if(hovered, |el| el.fill(t().hover))
             .center()
             .child(El::text(format!("+{hidden}"), FS_TINY, muted()).size(
                 Size::Fixed(text_width(&format!("+{hidden}"), FS_TINY, false) + 1.0),
@@ -270,7 +270,7 @@ fn primary_tab_pill(
     if active {
         tab = tab.fill(tab_active_for(base));
     } else if hovered || dragging || close_hovered {
-        tab = tab.fill(t().tab_hover);
+        tab = tab.fill(t().hover);
     }
     if let Some(bar_x) = drop_bar_x {
         tab = tab.child(tab_drop_bar(bar_x));
@@ -321,7 +321,7 @@ fn new_tab_button(state: &State, plus_x: f32) -> El {
         .key("tab.new")
         .size(Size::Fixed(TAB_ACTION_W_PX), Size::Fixed(TAB_ACTION_W_PX))
         .radius(RADIUS_MD)
-        .then_if(is_hovered(state, "tab.new"), |el| el.fill(t().tab_hover))
+        .then_if(is_hovered(state, "tab.new"), |el| el.fill(t().hover))
         .center()
         .role("button")
         .label(tr("shell.tabs.new_tab"))

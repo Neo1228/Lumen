@@ -46,9 +46,9 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
     // The sheet has 14px top corners and the composer's border at its top; its fill is the
     // foreground at 3% over the chat canvas in dark, the canvas itself in light.
     let sheet_fill = if t().dark {
-        crate::theme_tokens::mix(t().foreground, t().chat_canvas, 3.0)
+        crate::theme_tokens::mix(t().text, t().surface, 3.0)
     } else {
-        t().chat_canvas
+        t().surface
     };
     let sheet = col()
         .key("worker.sheet.panel")
@@ -63,7 +63,7 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
         .size(Size::Fixed(card_w), Size::Fixed(sheet_h))
         .absolute(0.0, top)
         .fill(sheet_fill)
-        .border(over(t().chat_composer_border, sheet_fill), 1.0)
+        .border(over(t().border_strong, sheet_fill), 1.0)
         .radius_top(14.0)
         .clip_rounded()
         .padding(Edges::all(HAIRLINE))
@@ -138,12 +138,7 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
                         .center()
                         .child(dot(status_color)),
                 )
-                .child(fixed_label_semibold(
-                    &title,
-                    FS_BODY,
-                    t().chat_foreground_strong,
-                    20.0,
-                ))
+                .child(fixed_label_semibold(&title, FS_BODY, t().text, 20.0))
                 .child(spacer())
                 .then_if(active, |row_el| {
                     row_el.child(
@@ -169,12 +164,12 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
                     )
                     .icon_size(ICON_LG)
                     .ink(if is_hovered(state, "worker.sheet.close") {
-                        t().accent_foreground
+                        t().text
                     } else {
                         muted()
                     })
                     .fill(if is_hovered(state, "worker.sheet.close") {
-                        t().accent
+                        t().selected
                     } else {
                         Color::TRANSPARENT
                     })

@@ -34,7 +34,7 @@ impl Ctx<'_> {
                 .fill(if cursor {
                     t().ring
                 } else {
-                    mix_alpha(t().primary, 70.0, 255)
+                    mix_alpha(t().accent, 70.0, 255)
                 });
             // The cursor tints its whole row; a bar alone reads as a stray mark.
             let mut mark = row().size(Size::Fixed(self.width), Size::Fixed(height));
@@ -100,7 +100,7 @@ impl Ctx<'_> {
                 .child(
                     row()
                         .size(Size::Fixed(2.0), Size::Fixed(height))
-                        .fill(mix_alpha(t().muted_foreground, 60.0, 255)),
+                        .fill(mix_alpha(t().text_muted, 60.0, 255)),
                 )
                 .child(block),
         )
@@ -109,7 +109,7 @@ impl Ctx<'_> {
     pub(super) fn card_shell(&self, height: f32) -> El {
         col()
             .size(Size::Fixed(self.width - 16.0), Size::Fixed(height))
-            .fill(mix_alpha(t().muted_foreground, 10.0, 255))
+            .fill(mix_alpha(t().text_muted, 10.0, 255))
             .border(over(t().border, inspector_surface()), 1.0)
             .radius(RADIUS_MD)
             .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
@@ -242,7 +242,7 @@ impl Ctx<'_> {
                             tr("inspector.diff.cancel"),
                         )
                         .rest(if cancel_hover {
-                            t().accent
+                            t().selected
                         } else {
                             Color::TRANSPARENT
                         })
@@ -265,11 +265,11 @@ impl Ctx<'_> {
                             add_label.clone(),
                         )
                         .rest(if empty {
-                            mix_alpha(t().primary, 40.0, 255)
+                            mix_alpha(t().accent, 40.0, 255)
                         } else if add_hover {
-                            mix_alpha(t().primary, 90.0, 255)
+                            mix_alpha(t().accent, 90.0, 255)
                         } else {
-                            t().primary
+                            t().accent
                         })
                         .build(
                             row()
@@ -277,7 +277,7 @@ impl Ctx<'_> {
                                 .radius(RADIUS_MD)
                                 .center()
                                 .child(
-                                    El::text(add_label, FS_TINY, t().primary_foreground)
+                                    El::text(add_label, FS_TINY, t().on_accent)
                                         .medium()
                                         .fit_content(),
                                 ),

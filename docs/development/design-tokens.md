@@ -17,18 +17,17 @@ Custom themes (`themes/*.json`) override colours by token name. See [Themes](../
 
 ## Core colours
 
-| Token | Dark | Light | Use |
-| --- | --- | --- | --- |
-| `background` | `#0a0a0a` | `#ffffff` | Canvas |
-| `foreground` | `#f0f0f0` | `#0a0a0a` | Text and icons |
-| `card` | `#171717` | `#ffffff` | Raised surfaces and popovers |
-| `muted_foreground` | `#acacac` | `#636363` | Secondary text |
-| `primary` | `#e5e5e5` | `#171717` | Primary buttons |
-| `secondary` | `#262626` | `#f5f5f5` | Secondary fills |
-| `destructive` | `#ff6568` | `#dc0013` | Delete and error |
-| `success` | `#86efac` | `#147638` | Completed |
-| `ring` | `#737373` | `#a1a1a1` | Focus ring |
-| `editor_surface` | `#1e1e1e` | `#ffffff` | Editor background |
+The method, every value and every contrast pair are in [Colour](../design/colour.md).
+
+| Token | Use |
+| --- | --- |
+| `surface`, `surface_raised`, `surface_side`, `surface_frame` | Canvas; cards, popovers and dialogs; side panels; the frame around the work |
+| `fill`, `selected`, `hover`, `wash` | Quiet solid fill; selected row; tint under the pointer; tint of a field or pill |
+| `text`, `text_body`, `text_muted`, `text_subtle` | Text and icons, running text, secondary and faint text |
+| `border`, `border_raised`, `border_strong` | Separators; popover and outline button edges; field, checkbox and off switch edges (3:1) |
+| `ring`, `accent`, `on_accent` | Focus ring; primary action and the ink on it |
+| `danger`, `on_danger`, `success`, `warning`, `info`, `important` | States |
+| `diff_added`, `diff_removed`, `code_*` | Diff washes and syntax colours |
 
 When the system asks for high contrast, a derived high-contrast set replaces the palette and custom themes (`theme_tokens_contrast.rs`).
 

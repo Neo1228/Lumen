@@ -260,7 +260,7 @@ fn stalled_line(state: &State, width: f32, quiet: u64) -> El {
     let mut line = turn_row(width, tr("ui_polish.stall.label"))
         .gap(SPACE_MD)
         .child(
-            El::text(shown, FS_SMALL, t().warning_text)
+            El::text(shown, FS_SMALL, t().warning)
                 .fit_content()
                 .height(Size::Fixed(16.0)),
         )
@@ -463,11 +463,7 @@ fn queue_header(state: &State, trays: &Trays, total: usize, tray_w: f32) -> El {
                             El::text(
                                 header_label.clone(),
                                 FS_SMALL,
-                                if hovered_header {
-                                    t().accent_foreground
-                                } else {
-                                    fg_text()
-                                },
+                                if hovered_header { t().text } else { fg_text() },
                             )
                             .medium()
                             .size(
@@ -569,10 +565,7 @@ fn queue_row(
             ],
         ))
         .child(El::icon(icons::svg(AppIcon::ListEnd), ICON_LG, muted()))
-        .child(
-            El::text(shown, FS_BODY, t().chat_foreground_strong)
-                .size(Size::Fixed(preview_w), Size::Fixed(20.0)),
-        )
+        .child(El::text(shown, FS_BODY, t().text).size(Size::Fixed(preview_w), Size::Fixed(20.0)))
         .then_if(waiting.is_some(), |line| {
             line.child(
                 El::text(waiting.clone().unwrap_or_default(), FS_SMALL, muted())
@@ -583,7 +576,7 @@ fn queue_row(
     line = line.child(row_actions(state, index, total, (tools_w, tool_alpha)));
     let steer_key = format!("queue.send.{index}");
     let steer_ink = if is_hovered(state, &steer_key) {
-        t().accent_foreground
+        t().text
     } else {
         muted()
     };

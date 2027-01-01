@@ -24,7 +24,7 @@ pub(super) fn quick_open_row(
         .label(placeholder.clone())
         .access(query_access(state))
         .size(Size::Grow(1.0), Size::Fixed(QUICK_HEADER_H))
-        .fill(wash(t().secondary, 77))
+        .fill(wash(t().fill, 77))
         .radius_top(9.0)
         .padding(Edges::xy(SPACE_XL, SPACE_XS))
         .gap(SPACE_MD)
@@ -60,7 +60,7 @@ pub(super) fn quick_open_row(
 /// A 21px pill keycap: 10px medium text at 85% on a faint muted fill with a hairline border.
 pub(super) fn quick_keycap(key: &str) -> El {
     let border = t().border;
-    let surface = t().dialog_surface;
+    let surface = t().surface_raised;
     key_cap(
         key,
         KeyStyle {
@@ -69,7 +69,7 @@ pub(super) fn quick_keycap(key: &str) -> El {
             radius: RADIUS_PILL,
             pad_x: 8.5,
             min_width: 0.0,
-            fill: wash(t().secondary, 89),
+            fill: wash(t().fill, 89),
             border: over(wash(border, (f32::from(border.a) * 0.6) as u8), surface),
             ink: wash(fg_text(), 217),
         },

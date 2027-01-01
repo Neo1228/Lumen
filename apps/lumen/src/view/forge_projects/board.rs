@@ -135,15 +135,15 @@ fn board_lane(
         .key(lane_key)
         .size(Size::Fixed(col_w), Size::Fixed(col_h))
         .fill(if drop_here {
-            mix(t().accent, t().background, 18.0)
+            mix(t().selected, t().surface, 18.0)
         } else {
-            mix(muted(), t().background, 5.0)
+            mix(muted(), t().surface, 5.0)
         })
         .border(
             if drop_here {
                 t().ring
             } else {
-                over(divider(), t().background)
+                over(divider(), t().surface)
             },
             1.0,
         )
@@ -253,15 +253,15 @@ pub(super) fn board_card(
         .fill(if carried {
             fg_u8(ALPHA_ROW_HOVER)
         } else if reorder_target || hovered {
-            mix(t().accent, t().background, 18.0)
+            mix(t().selected, t().surface, 18.0)
         } else {
-            t().background
+            t().surface
         })
         .border(
             if reorder_target {
                 t().ring
             } else {
-                over(divider(), t().background)
+                over(divider(), t().surface)
             },
             1.0,
         )

@@ -505,7 +505,7 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
         blocks.push(
             col()
                 .size(Size::Fixed(width), Size::Fixed(64.0))
-                .fill(t().panel_surface)
+                .fill(t().surface_raised)
                 .border(t().border, 1.0)
                 .radius(RADIUS_LG)
                 .center()
@@ -550,7 +550,7 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
         let mut card = col()
             .key(format!("evidence.turn.{turn_index}"))
             .size(Size::Fixed(width), Size::Fixed(height))
-            .fill(t().panel_surface)
+            .fill(t().surface_raised)
             .border(t().border, 1.0)
             .radius(RADIUS_LG)
             .padding(Edges::all(CARD_PAD))

@@ -317,7 +317,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
             .key("ws.drag.preview")
             .role("presentation")
             .size(Size::Fixed(card_w), Size::Fixed(card_h))
-            .fill(t().card)
+            .fill(t().surface_raised)
             .border(t().border, 1.0)
             .radius(RADIUS_MD)
             .shadow(theme::Elevation::Raised.shadow())
@@ -330,15 +330,11 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
                 row()
                     .key("ws.drag.count")
                     .size(Size::Fixed(20.0), Size::Fixed(20.0))
-                    .fill(t().primary)
+                    .fill(t().accent)
                     .radius(RADIUS_LG)
                     .center()
                     .absolute(card_w - 28.0, 4.0)
-                    .child(El::text(
-                        count.to_string(),
-                        FS_SMALL,
-                        t().primary_foreground,
-                    )),
+                    .child(El::text(count.to_string(), FS_SMALL, t().on_accent)),
             );
         }
         root = root.child(preview);
@@ -463,11 +459,7 @@ fn resize_seam(key: &str, x: f32, y: f32, w: f32, h: f32, active: bool) -> El {
             move |s: &mut State| s.focus_resize_seam(&key_owned)
         });
     if active {
-        seam = seam.child(
-            row()
-                .size(Size::Fixed(1.0), Size::Fixed(h))
-                .fill(t().split_divider_hover),
-        );
+        seam = seam.child(row().size(Size::Fixed(1.0), Size::Fixed(h)).fill(t().ring));
     }
     seam
 }

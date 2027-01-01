@@ -284,7 +284,7 @@ pub(crate) fn blob_avatar_with(id: &str, avatar: &str, name: &str, size: f32) ->
                 .label(name.to_owned()),
         );
     } else {
-        frame = frame.fill(t().accent).child(El::text(
+        frame = frame.fill(t().selected).child(El::text(
             name.chars().next().unwrap_or('?').to_string(),
             size * 0.45,
             fg_text(),

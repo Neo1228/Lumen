@@ -136,8 +136,8 @@ pub(super) fn card(
         .key(key)
         .size(Size::Fixed(width), Size::Fixed(height))
         .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_LG))
-        .fill(t().card)
-        .border(over(border, t().card), 1.0)
+        .fill(t().surface_raised)
+        .border(over(border, t().surface_raised), 1.0)
         .radius(RADIUS_LG)
         .children(rows);
     (card, height)
