@@ -73,3 +73,37 @@ fn companion_stop_bench() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// A restart keeps the port phones know, while other threads start programs: each program holds a
+/// copy of the listening socket for the moment before it runs.
+#[cfg(unix)]
+#[test]
+fn a_stopped_server_leaves_its_port_free_while_programs_start() -> Result<(), String> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let done = Arc::new(AtomicBool::new(false));
+    let starters: Vec<_> = (0..8)
+        .map(|_| {
+            let done = Arc::clone(&done);
+            std::thread::spawn(move || {
+                while !done.load(Ordering::Relaxed) {
+                    let _ = lumen_common::proc::command("true").status();
+                }
+            })
+        })
+        .collect();
+    let mut taken = 0;
+    for _ in 0..200 {
+        let (_dir, server) = start_test_server("stop-rebind")?;
+        let addr = server.addr();
+        server.stop();
+        taken += usize::from(std::net::TcpListener::bind(addr).is_err());
+    }
+    done.store(true, Ordering::Relaxed);
+    for starter in starters {
+        let _ = starter.join();
+    }
+    assert_eq!(taken, 0, "the port was still taken after stop");
+    Ok(())
+}

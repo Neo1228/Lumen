@@ -37,6 +37,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const ALLOWED_METHODS: &str = "GET, HEAD, POST, DELETE, OPTIONS";
 const WAKE_TIMEOUT: Duration = Duration::from_millis(500);
 const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(10);
+#[cfg(unix)]
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Debug)]
 pub struct CompanionServer {
@@ -170,6 +172,8 @@ impl CompanionServer {
             // so it observes `stop` (no 10 ms polling).
             wake_listener(self.addr);
             let _ = handle.join();
+            #[cfg(unix)]
+            wait_for_release(self.addr);
         }
     }
 
@@ -269,7 +273,7 @@ fn lan_ipv4() -> Option<IpAddr> {
 
 /// Connect once to `addr` (loopback when bound to a wildcard address) so a
 /// thread blocked in `accept` returns.
-fn wake_listener(addr: SocketAddr) {
+fn wake_listener(addr: SocketAddr) -> bool {
     let mut target = addr;
     if target.ip().is_unspecified() {
         target.set_ip(match target.ip() {
@@ -277,7 +281,19 @@ fn wake_listener(addr: SocketAddr) {
             IpAddr::V6(_) => Ipv6Addr::LOCALHOST.into(),
         });
     }
-    let _ = TcpStream::connect_timeout(&target, WAKE_TIMEOUT);
+    TcpStream::connect_timeout(&target, WAKE_TIMEOUT).is_ok()
+}
+
+/// Wait, at most [`RELEASE_TIMEOUT`], until nothing listens on the closed listener's address.
+/// A program another thread is starting holds a copy of every socket until it runs, so a
+/// restart right after a stop found its own port taken. Asked by connecting: a bind here would
+/// be one more listening socket to copy.
+#[cfg(unix)]
+fn wait_for_release(addr: SocketAddr) {
+    let deadline = Instant::now() + RELEASE_TIMEOUT;
+    while wake_listener(addr) && Instant::now() < deadline {
+        std::thread::sleep(ACCEPT_ERROR_BACKOFF);
+    }
 }
 
 /// Holds one of the [`MAX_CONNECTIONS`] slots; released when the connection thread ends.
