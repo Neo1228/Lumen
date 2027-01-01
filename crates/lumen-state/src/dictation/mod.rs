@@ -8,6 +8,7 @@
 //! Temporary WAV files live in the system temp directory under a unique name and are removed as
 //! soon as the recording ends, on every path including cancel and failure.
 
+mod hint;
 mod models;
 
 use std::path::PathBuf;
@@ -17,12 +18,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::State;
 use crate::status::StatusMessage;
-use lumen_dictation::{MAX_RECORD_SECONDS, cleanup, native, worker};
-use lumen_i18n::{Arg, tr, tr_args};
-
 use lumen_dictation::detect::{DictationBackends, Recorder, RecorderKind};
 use lumen_dictation::detect::{detect_current, recorder_plan};
 use lumen_dictation::worker::{CaptureCmd, DictationEvent, DictationPipeline, TranscriberPlan};
+use lumen_dictation::{MAX_RECORD_SECONDS, cleanup, native, worker};
+use lumen_i18n::{Arg, tr, tr_args};
 
 /// Interval between input level readings while recording.
 const LEVEL_READ_INTERVAL: Duration = Duration::from_millis(60);
@@ -588,20 +588,6 @@ impl State {
             self.focus_composer_for_dictation();
         }
         self.announce_recording();
-    }
-
-    /// The status line of a recording, with the chord that stops it.
-    fn announce_recording(&mut self) {
-        let keys = self.shortcut_label("chat.dictation");
-        let hint = if keys.is_empty() {
-            tr("state.dictation.recording_hint_unbound")
-        } else {
-            tr_args(
-                "state.dictation.recording_hint",
-                &[("shortcut", Arg::Str(&keys))],
-            )
-        };
-        self.status = StatusMessage::info(hint);
     }
 
     fn focus_composer_for_dictation(&mut self) {

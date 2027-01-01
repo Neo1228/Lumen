@@ -103,6 +103,21 @@ fn facts(info: &MediaInfo, size: u64, inner_w: f32) -> Vec<El> {
     rows
 }
 
+/// The one footer line of a file shown as media, in the words of its type; `None` for a text or
+/// hex view. A PDF says it in the bar under its pages, so its line here is empty.
+pub(super) fn media_note(state: &State) -> Option<String> {
+    let size = format_bytes(state.inspector().viewer?.size);
+    if state.viewer_pdf_active() {
+        return Some(String::new());
+    }
+    let kind = match state.viewer_media().map(|media| media.kind) {
+        Some(MediaKind::Audio) => tr("inspector.media.audio_file"),
+        Some(MediaKind::Video) => tr("inspector.media.video_file"),
+        None => state.viewer_image_note()?,
+    };
+    Some(format!("{kind} · {size}"))
+}
+
 /// The media viewer body.
 pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32) -> El {
     let Some(media) = state.viewer_media() else {

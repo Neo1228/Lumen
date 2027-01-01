@@ -48,7 +48,7 @@ const SHARDS: usize = 24;
 
 fn shard(index: usize) {
     let mut found = Vec::new();
-    crate::view::tests::skip_disk_flush();
+    skip_disk_flush();
     let root = lumen_common::testutil::short_temp_dir();
     for (name, _) in crate::state::scenes().iter().skip(index).step_by(SHARDS) {
         let ws = root.join("ws");

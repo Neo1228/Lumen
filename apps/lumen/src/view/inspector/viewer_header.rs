@@ -9,6 +9,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::BarKind;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
+use crate::view::inspector::viewer_media::media_note;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_bytes, mono_width, shorten, text_width_px};
 use crate::view::theme::{
@@ -19,23 +20,7 @@ use crate::view::widgets::{
     badge_pill, fixed_label, hairline, icon_button, is_hovered, small_button,
     small_button_with_icon, spacer,
 };
-use lumen_editor::media_info::MediaKind;
 use lumen_i18n::Arg;
-/// The one footer line of a file shown as media, in the words of its type; `None` for a text or
-/// hex view. A PDF says it in the bar under its pages, so its line here is empty.
-fn media_note(state: &State) -> Option<String> {
-    let size = format_bytes(state.inspector().viewer?.size);
-    if state.viewer_pdf_active() {
-        return Some(String::new());
-    }
-    let kind = match state.viewer_media().map(|media| media.kind) {
-        Some(MediaKind::Audio) => tr("inspector.media.audio_file"),
-        Some(MediaKind::Video) => tr("inspector.media.video_file"),
-        None => state.viewer_image_note()?,
-    };
-    Some(format!("{kind} · {size}"))
-}
-
 /// `N lines · size · flags` summary of the open file, as shown under its path.
 pub(in crate::view) fn viewer_meta_note(state: &State) -> String {
     if let Some(note) = media_note(state) {
