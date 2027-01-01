@@ -105,6 +105,12 @@ pub(crate) fn text_color_mode(format: TextureFormat) -> glyphon::ColorMode {
     }
 }
 
+/// Contrast boost of grayscale glyph coverage for white text (a quarter of it for black), per
+/// platform so the themes weigh what its own text does (`scripts/perf/text_weight.py`). macOS:
+/// fitted to CoreText at 11 to 14 px, 1x and 2x. Elsewhere: fitted to DirectWrite's grayscale
+/// defaults (gamma 1.8, enhanced contrast 1.0; Windows Terminal `dwrite.hlsl`).
+const TEXT_CONTRAST: f64 = if cfg!(target_os = "macos") { 3.0 } else { 0.75 };
+
 /// glyphon text stack: swash cache, glyph atlas, viewport. Text renderers are created
 /// per layer as frames need them.
 fn create_text_stack(
@@ -113,7 +119,7 @@ fn create_text_stack(
     format: TextureFormat,
 ) -> (SwashCache, TextAtlas, Viewport) {
     let swash_cache = SwashCache::new();
-    let cache = Cache::new(device);
+    let cache = Cache::with_text_contrast(device, TEXT_CONTRAST);
     let viewport = Viewport::new(device, &cache);
     let atlas = TextAtlas::with_color_mode(device, queue, &cache, format, text_color_mode(format));
 
