@@ -19,10 +19,11 @@ mod decor;
 mod edits;
 mod find;
 mod format;
+mod image_facts;
 mod inlay_hints;
 mod intel;
-mod limits;
 mod keys;
+mod limits;
 mod line_url;
 pub(crate) mod lsp_agent;
 mod lsp_edit;
@@ -579,7 +580,7 @@ pub(crate) struct EditorToolsState {
     pub(crate) bracket_cache: std::cell::Cell<Option<BracketCache>>,
     pub(crate) long_line: limits::LongLineCache,
     /// `(path, viewer revision, facts)` of the shown image: reading them is not per-frame work.
-    pub(crate) image_info: std::cell::RefCell<Option<media::ImageInfoEntry>>,
+    pub(crate) image_info: image_facts::ImageInfoCache,
     /// Command of the connected language server.
     pub(crate) lsp_command: Option<String>,
     /// How the connected server counts positions.
@@ -686,7 +687,7 @@ impl EditorToolsState {
             shift_click: false,
             bracket_cache: std::cell::Cell::new(None),
             long_line: limits::LongLineCache::default(),
-            image_info: std::cell::RefCell::default(),
+            image_info: image_facts::ImageInfoCache::default(),
             lsp_command: None,
             lsp_encoding: lumen_editor::lsp::PositionEncoding::default(),
             bar: None,

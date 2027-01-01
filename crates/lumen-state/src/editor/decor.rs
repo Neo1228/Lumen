@@ -276,11 +276,10 @@ impl State {
         {
             return found;
         }
-        let found = brackets::matching_pair(&editor.text, editor.cursor)
-            .map(|(a, b)| {
-                let at = |offset| self.indexed_line_col(&editor.text, offset);
-                (at(a), at(b))
-            });
+        let found = brackets::matching_pair(&editor.text, editor.cursor).map(|(a, b)| {
+            let at = |offset| self.indexed_line_col(&editor.text, offset);
+            (at(a), at(b))
+        });
         self.code.tools.bracket_cache.set(Some((key, found)));
         found
     }

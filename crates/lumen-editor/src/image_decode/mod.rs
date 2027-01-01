@@ -2,14 +2,14 @@
 //! pixels for the viewer preview, under the caps below, with EXIF orientation and ICC applied.
 
 pub mod anim;
-pub mod info;
 #[cfg(test)]
 mod bmp_tests;
 #[cfg(test)]
 mod fixtures;
+mod icc;
+pub mod info;
 #[cfg(test)]
 mod info_tests;
-mod icc;
 
 pub use anim::{AnimFrame, Animation, LoopCount};
 
@@ -155,8 +155,7 @@ fn check_webp_header(bytes: &[u8]) -> Result<(), DecodeError> {
 
 /// The canvas size an extended WebP states in its first chunk.
 fn webp_canvas(bytes: &[u8]) -> Option<(u32, u32)> {
-    let (b"VP8X", &[_, _, _, _, w0, w1, w2, h0, h1, h2]) =
-        (bytes.get(12..16)?, bytes.get(20..30)?)
+    let (b"VP8X", &[_, _, _, _, w0, w1, w2, h0, h1, h2]) = (bytes.get(12..16)?, bytes.get(20..30)?)
     else {
         return None;
     };

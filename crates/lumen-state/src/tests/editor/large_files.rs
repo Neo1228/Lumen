@@ -53,7 +53,10 @@ fn a_large_file_edits_without_folding_and_outline_and_says_so() {
     assert_eq!((footer.line, footer.column, footer.lines), (1, 2, lines));
     state.handle_key(KeyInput::Enter);
     let footer = state.editor_footer().expect("footer");
-    assert_eq!((footer.line, footer.column, footer.lines), (2, 1, lines + 1));
+    assert_eq!(
+        (footer.line, footer.column, footer.lines),
+        (2, 1, lines + 1)
+    );
 }
 
 #[test]

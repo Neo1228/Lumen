@@ -1,8 +1,8 @@
 //! What's New and the update dialog and popover.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_XL};
 use crate::state::UpdateAction;
+use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_XL};
 use crate::view::theme::ICON_MD;
 
 // ---- what's new --------------------------------------------------------------------
@@ -261,11 +261,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
     let status = state.update_status().clone();
     let (label, heading, body, url, outcome_color) = status_texts(&status);
     let (body_el, body_h) = wrapped_lines(&body, FS_BODY, muted(), inner_w, LINE_H_BODY);
-    let url_h = if url.is_some() {
-        LINK_H + 8.0
-    } else {
-        0.0
-    };
+    let url_h = if url.is_some() { LINK_H + 8.0 } else { 0.0 };
     // Platform extras: how the release is vouched for, the download stage and the release notes.
     let available = matches!(status, UpdateStatus::Available { .. });
     let assurance_line = assurance_line(state, available);

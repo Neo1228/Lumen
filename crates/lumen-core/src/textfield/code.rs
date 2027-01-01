@@ -153,7 +153,10 @@ mod tests {
                 assert_eq!(ranges.last().map(|r| r.1), Some(line.chars().count()));
                 let some = long_line_rows(&line, max, 3..6);
                 let got: Vec<&str> = some.iter().map(|(_, row)| row.as_str()).collect();
-                assert_eq!(got, rows[3..6].iter().map(String::as_str).collect::<Vec<_>>());
+                assert_eq!(
+                    got,
+                    rows[3..6].iter().map(String::as_str).collect::<Vec<_>>()
+                );
                 assert_eq!(some[0].0, ranges[3].0);
                 assert!(long_line_rows(&line, max, rows.len()..rows.len() + 2).is_empty());
             }

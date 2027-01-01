@@ -411,10 +411,7 @@ impl EditorMetrics {
     pub fn widest_line(&mut self, lines: &[String]) -> usize {
         let view = &mut self.view;
         if view.widths.len() != lines.len() {
-            view.widths = lines
-                .iter()
-                .map(|line| shown_width(line))
-                .collect();
+            view.widths = lines.iter().map(|line| shown_width(line)).collect();
             view.widest = view.widths.iter().copied().max().unwrap_or(0);
             view.lines_read += lines.len();
         }
@@ -690,8 +687,23 @@ mod tests {
     #[test]
     fn syncing_rows_in_place_ends_at_the_lines_of_the_new_text() {
         let texts = [
-            "", "\n", "\n\n", "a", "a\n", "a\r\n", "a\r", "a\r\n", "a\r\r\n", "a\r\r\nb", "a\nb", "a\n\nb\n",
-            "ab\nb", "b\na", "x\na\nb", "a\nb\na\nb\n", "\r\n\r\n",
+            "",
+            "\n",
+            "\n\n",
+            "a",
+            "a\n",
+            "a\r\n",
+            "a\r",
+            "a\r\n",
+            "a\r\r\n",
+            "a\r\r\nb",
+            "a\nb",
+            "a\n\nb\n",
+            "ab\nb",
+            "b\na",
+            "x\na\nb",
+            "a\nb\na\nb\n",
+            "\r\n\r\n",
         ];
         for old in texts {
             for new in texts {

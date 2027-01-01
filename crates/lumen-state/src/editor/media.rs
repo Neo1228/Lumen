@@ -7,14 +7,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+use lumen_editor::image_decode::info::image_metadata;
 use lumen_editor::image_decode::{self, Animation, LoopCount};
-use lumen_editor::image_decode::info::{ImageInfo, format_for_path, image_metadata};
 
 use crate::State;
 use crate::status::StatusMessage;
 use lumen_i18n::Arg;
 
-const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+pub(super) const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// Smallest zoom factor (5%): the picture is a thumbnail, the pane is still readable.
 pub const MIN_IMAGE_ZOOM: f32 = 0.05;
@@ -184,8 +184,6 @@ impl Default for ImageViewSnapshot {
     }
 }
 
-pub(crate) type ImageInfoEntry = (String, u64, Option<ImageInfo>);
-
 impl State {
     /// True when the open file's image bytes are a PNG (decoded by the PNG decoder).
     pub fn viewer_image_is_png(&self) -> bool {
@@ -194,25 +192,6 @@ impl State {
             .as_ref()
             .and_then(|viewer| viewer.image_png.as_deref())
             .is_some_and(|bytes| bytes.starts_with(PNG_SIGNATURE))
-    }
-
-    /// Header metadata of the open image when it is not a PNG (JPEG, GIF or WebP).
-    pub fn viewer_image_info(&self) -> Option<ImageInfo> {
-        let viewer = self.preview.viewer.as_ref()?;
-        let bytes = viewer.image_png.as_deref()?;
-        if bytes.starts_with(PNG_SIGNATURE) {
-            return None;
-        }
-        let mut cache = self.code.tools.image_info.borrow_mut();
-        if let Some((path, rev, info)) = cache.as_ref()
-            && *path == viewer.path
-            && *rev == viewer.rev
-        {
-            return *info;
-        }
-        let info = image_metadata(bytes).or_else(|| format_for_path(&viewer.path));
-        *cache = Some((viewer.path.clone(), viewer.rev, info));
-        info
     }
 
     /// One-line image description for the viewer header note.

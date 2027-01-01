@@ -261,9 +261,7 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
         }
         Some(UpdateAction::Install) => Some((tr("settings.restart"), true, "install")),
         Some(UpdateAction::Cancel) => Some((tr("agents.update"), false, "busy")),
-        None if pill.stage == UpdateStage::Installing => {
-            Some((tr("agents.update"), false, "busy"))
-        }
+        None if pill.stage == UpdateStage::Installing => Some((tr("agents.update"), false, "busy")),
         None => None,
     };
     let action_w = step.as_ref().map_or(0.0, |(label, ..)| {
@@ -304,11 +302,10 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
         .center()
         .child(fixed_label_medium(&action_label, FS_SMALL, tone_ink, 16.0));
         let stage = pill.stage.clone();
-        crate::view::widgets::press::gate(button, action_enabled, move |s: &mut State| {
-            match &stage {
-                UpdateStage::Ready => s.install_update(),
-                _ => s.download_update(),
-            }
+        crate::view::widgets::press::gate(button, action_enabled, move |s: &mut State| match &stage
+        {
+            UpdateStage::Ready => s.install_update(),
+            _ => s.download_update(),
         })
     });
     Some(

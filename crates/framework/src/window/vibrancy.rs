@@ -34,10 +34,7 @@ pub(crate) enum GlassBackend {
 
 impl GlassBackend {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 2] = [
-        Self::MacVibrancy,
-        Self::WindowsMica,
-    ];
+    pub(crate) const ALL: [Self; 2] = [Self::MacVibrancy, Self::WindowsMica];
 
     /// Stable code the app maps to a catalogue message.
     pub(crate) const fn code(self) -> &'static str {
@@ -119,11 +116,7 @@ pub(super) struct Vibrancy {
 impl Vibrancy {
     /// Probe the system. `shape` is the macOS shaped (already transparent) window;
     /// `launch_wants` is the persisted preference, read before the window exists.
-    pub(super) fn begin(
-        proxy: EventLoopProxy<UserEvent>,
-        shape: bool,
-        launch_wants: bool,
-    ) -> Self {
+    pub(super) fn begin(proxy: EventLoopProxy<UserEvent>, shape: bool, launch_wants: bool) -> Self {
         let mut probe = if cfg!(windows) {
             let (tx, rx) = mpsc::channel();
             std::thread::spawn(move || {

@@ -372,7 +372,10 @@ fn the_main_action_is_the_furthest_step_that_works() {
         (UpdateStage::Downloading, Some(UpdateAction::Cancel)),
         (UpdateStage::Ready, Some(UpdateAction::Install)),
         (UpdateStage::Installing, None),
-        (UpdateStage::Failed("no".to_owned()), Some(UpdateAction::Retry)),
+        (
+            UpdateStage::Failed("no".to_owned()),
+            Some(UpdateAction::Retry),
+        ),
         (UpdateStage::Blocked("no".to_owned()), None),
     ] {
         state.app.platform.flow.stage = stage.clone();

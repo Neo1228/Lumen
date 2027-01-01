@@ -90,7 +90,10 @@ fn a_moving_page_shows_jpeg_and_a_resting_one_gets_one_png() {
             {
                 let format = message["params"]["format"].as_str().unwrap_or_default();
                 let _ = asked.send(format.to_owned());
-                send(writer, &json!({"id": message["id"], "result": {"data": PNG}}));
+                send(
+                    writer,
+                    &json!({"id": message["id"], "result": {"data": PNG}}),
+                );
             }
         }
     });
@@ -112,7 +115,10 @@ fn a_moving_page_shows_jpeg_and_a_resting_one_gets_one_png() {
     assert!(shown(&live, b"\x89PNG").is_some());
 
     assert!(go.send(JPEG_TWO).is_ok());
-    assert!(shown(&live, &[0xff, 0xd8, 0xff, 0x01]).is_some(), "moved on");
+    assert!(
+        shown(&live, &[0xff, 0xd8, 0xff, 0x01]).is_some(),
+        "moved on"
+    );
     assert!(asks.recv_timeout(Duration::from_secs(10)).is_ok());
     live.shutdown();
 }

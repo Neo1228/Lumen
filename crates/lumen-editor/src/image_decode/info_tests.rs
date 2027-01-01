@@ -14,18 +14,31 @@ fn facts(bytes: &[u8]) -> (&'static str, Option<String>, Option<&'static str>) {
     (info.format, info.dimensions(), info.detail)
 }
 
-fn of(format: &'static str, size: &str, detail: Option<&'static str>) -> (&'static str, Option<String>, Option<&'static str>) {
+fn of(
+    format: &'static str,
+    size: &str,
+    detail: Option<&'static str>,
+) -> (&'static str, Option<String>, Option<&'static str>) {
     (format, Some(size.to_owned()), detail)
 }
 
 #[test]
 fn jpeg_says_baseline_or_progressive() {
     assert_eq!(facts(QUAD_BASE_JPEG), of("JPEG", "16×16", Some("baseline")));
-    assert_eq!(facts(QUAD_PROG_JPEG), of("JPEG", "16×16", Some("progressive")));
+    assert_eq!(
+        facts(QUAD_PROG_JPEG),
+        of("JPEG", "16×16", Some("progressive"))
+    );
     assert_eq!(facts(PHOTO_JPG), of("JPEG", "160×120", Some("progressive")));
     // Cut off after the frame header: the pixels are gone, the label is not.
-    let sof = PHOTO_JPG.windows(2).position(|at| at == [0xff, 0xc2]).expect("SOF2");
-    assert_eq!(facts(&PHOTO_JPG[..sof + 12]), of("JPEG", "160×120", Some("progressive")));
+    let sof = PHOTO_JPG
+        .windows(2)
+        .position(|at| at == [0xff, 0xc2])
+        .expect("SOF2");
+    assert_eq!(
+        facts(&PHOTO_JPG[..sof + 12]),
+        of("JPEG", "160×120", Some("progressive"))
+    );
 }
 
 #[test]
@@ -42,8 +55,7 @@ fn webp_says_its_variant() {
         .encode(&[7; 5 * 3 * 4], 5, 3, image::ExtendedColorType::Rgba8)
         .expect("encode");
     assert_eq!(facts(&lossless), of("WebP", "5×3", Some("lossless")));
-    let mut extended =
-        b"RIFF\x16\x00\x00\x00WEBPVP8X\x0A\x00\x00\x00\x00\x00\x00\x00".to_vec();
+    let mut extended = b"RIFF\x16\x00\x00\x00WEBPVP8X\x0A\x00\x00\x00\x00\x00\x00\x00".to_vec();
     extended.extend([0x3F, 0, 0, 0x1F, 0, 0]);
     assert_eq!(facts(&extended), of("WebP", "64×32", Some("extended")));
 }
@@ -57,7 +69,10 @@ fn icons_and_bitmaps_give_their_size() {
 #[test]
 fn other_bytes_are_not_images_and_a_name_still_gives_a_format() {
     assert!(image_metadata(b"not an image").is_none());
-    assert!(image_metadata(b"\x89PNG\r\n\x1a\n").is_none(), "PNG is decoded, not described");
+    assert!(
+        image_metadata(b"\x89PNG\r\n\x1a\n").is_none(),
+        "PNG is decoded, not described"
+    );
     assert_eq!(format_for_path("photo.JPG").map(|i| i.format), Some("JPEG"));
     assert_eq!(format_for_path("a/b.webp").map(|i| i.format), Some("WebP"));
     assert!(format_for_path("a/b.png").is_none());

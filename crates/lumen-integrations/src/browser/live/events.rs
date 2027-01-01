@@ -20,6 +20,29 @@ impl Session {
         Ok(())
     }
 
+    /// A JPEG frame of a moving page.
+    fn screencast_frame(&mut self, params: &Value) -> Result<(), IntegrationsError> {
+        if let Some(session_id) = params.get("sessionId").and_then(Value::as_i64) {
+            self.frames.pending = Some(session_id);
+            self.ack_frame(Instant::now())?;
+        }
+        let frame = params
+            .get("data")
+            .and_then(Value::as_str)
+            .filter(|data| data.len() <= MAX_LIVE_FRAME_BYTES / 3 * 4 + 16)
+            .and_then(|data| base64_decode(data).ok())
+            .filter(|jpeg| jpeg.len() <= MAX_LIVE_FRAME_BYTES && jpeg.starts_with(&JPEG_MAGIC));
+        match frame {
+            Some(jpeg) => {
+                if self.frames.resting.moved(&jpeg, Instant::now()) {
+                    self.shared.set_frame(jpeg);
+                }
+            }
+            None => self.shared.note_dropped_frame(),
+        }
+        Ok(())
+    }
+
     /// The lossless picture of a resting page.
     fn screenshot_answered(&mut self, result: &Value) {
         let png = result
@@ -317,33 +340,7 @@ impl Session {
                     )?;
                 }
             }
-            "Page.screencastFrame" => {
-                let session_id = params.get("sessionId").and_then(Value::as_i64);
-                if session_id.is_some() {
-                    self.frames.pending = session_id;
-                    self.ack_frame(Instant::now())?;
-                }
-                let Some(data) = params.get("data").and_then(Value::as_str) else {
-                    self.shared.note_dropped_frame();
-                    return Ok(());
-                };
-                let max_b64 = MAX_LIVE_FRAME_BYTES / 3 * 4 + 16;
-                if data.len() > max_b64 {
-                    self.shared.note_dropped_frame();
-                    return Ok(());
-                }
-                match base64_decode(data) {
-                    Ok(bytes)
-                        if bytes.len() <= MAX_LIVE_FRAME_BYTES
-                            && bytes.starts_with(&JPEG_MAGIC) =>
-                    {
-                        if self.frames.resting.moved(&bytes, Instant::now()) {
-                            self.shared.set_frame(bytes);
-                        }
-                    }
-                    _ => self.shared.note_dropped_frame(),
-                }
-            }
+            "Page.screencastFrame" => self.screencast_frame(&params)?,
             "Page.frameStartedLoading" => {
                 let frame_id = params.get("frameId").and_then(Value::as_str);
                 if self.main_frame.is_none() || frame_id == self.main_frame.as_deref() {

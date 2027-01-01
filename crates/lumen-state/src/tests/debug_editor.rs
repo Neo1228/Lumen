@@ -406,5 +406,9 @@ fn quitting_disconnects_a_live_session_before_the_adapter_goes() {
 fn the_removed_dap_command_points_to_debug() {
     let (mut state, _dir) = fresh_state("dap-moved");
     state.handle_command("/dap lldb-dap ./a.out");
-    assert!(state.status().contains("/debug <adapter>"), "{}", state.status());
+    assert!(
+        state.status().contains("/debug <adapter>"),
+        "{}",
+        state.status()
+    );
 }
