@@ -155,6 +155,8 @@ pub struct PluginProcess {
     alive: Arc<AtomicBool>,
     /// Lumen ended the process while it ran.
     ended_here: AtomicBool,
+    /// The pipe readers that still run; each writes the log file.
+    readers: Arc<AtomicUsize>,
 }
 
 fn push_log(logs: &Mutex<VecDeque<String>>, file: Option<&PathBuf>, line: &str) {
@@ -282,13 +284,12 @@ impl PluginProcess {
         let logs = Arc::new(Mutex::new(VecDeque::new()));
         let log_file = log_path(&spec.data_dir, &ctx.plugin_id);
         let alive = Arc::new(AtomicBool::new(true));
-        // Everything it wrote to stderr is in the log.
-        let drained = Arc::new(AtomicBool::new(false));
+        let readers = Arc::new(AtomicUsize::new(2));
         let pending: Pending = Arc::default();
         let stdin = Writer::start(stdin);
 
         {
-            let (logs, drained) = (Arc::clone(&logs), Arc::clone(&drained));
+            let (logs, readers) = (Arc::clone(&logs), Arc::clone(&readers));
             let file = log_file.clone();
             std::thread::spawn(move || {
                 // Read to the end, also what is not kept: a plugin that logs into a closed pipe
@@ -306,7 +307,7 @@ impl PluginProcess {
                         push_log(&logs, Some(&file), "host: no more of stderr is kept");
                     }
                 }
-                drained.store(true, Ordering::SeqCst);
+                readers.fetch_sub(1, Ordering::SeqCst);
             });
         }
         {
@@ -317,8 +318,10 @@ impl PluginProcess {
                 stdin.clone(),
             );
             let (ctx, log_file) = (Arc::clone(&ctx), log_file.clone());
+            let readers = Arc::clone(&readers);
             std::thread::spawn(move || {
-                reader(stdout, &ctx, &logs, &log_file, &pending, &stdin, &alive)
+                reader(stdout, &ctx, &logs, &log_file, &pending, &stdin, &alive);
+                readers.fetch_sub(1, Ordering::SeqCst);
             });
         }
         let process = Self {
@@ -329,6 +332,7 @@ impl PluginProcess {
             logs,
             alive,
             ended_here: AtomicBool::new(false),
+            readers,
         };
         let init = json!({
             "hostApi": format!("{}.{}", super::manifest::HOST_API.0, super::manifest::HOST_API.1),
@@ -341,11 +345,6 @@ impl PluginProcess {
             Err((silence, err)) => {
                 let fault = process.fault(silence);
                 process.kill();
-                // Its last words are on their way. A helper it left may keep the pipe open.
-                let until = Instant::now() + Duration::from_millis(300);
-                while !drained.load(Ordering::SeqCst) && Instant::now() < until {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
                 let why = spec.why_not(&err.message, &process.logs(), &log_file);
                 Err(NotStarted { why, fault })
             }
@@ -507,6 +506,12 @@ impl PluginProcess {
         self.alive.store(false, Ordering::SeqCst);
         kill_tree(&mut child);
         let _ = child.wait();
+        // Its last words are on their way, and nothing writes the log once they are in. A helper
+        // it left may keep a pipe open.
+        let until = Instant::now() + Duration::from_millis(300);
+        while self.readers.load(Ordering::SeqCst) > 0 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// Ask the plugin to shut down, then make sure it is gone.

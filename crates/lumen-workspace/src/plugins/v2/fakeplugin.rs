@@ -69,6 +69,11 @@ fn fake_plugin_main() {
         return;
     }
     eprintln!("fake plugin started in mode {mode}");
+    if mode == "noisy" {
+        for line in 0..2000 {
+            eprintln!("noise {line}");
+        }
+    }
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines().map_while(Result::ok);
     let mut next_id = 1000;

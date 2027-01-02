@@ -54,6 +54,22 @@ mod unix {
     }
 
     #[test]
+    fn a_killed_plugin_has_no_writer_of_its_log_left() {
+        let f = fixture(json!([]), "1.0", json!({}), FakeNet::default());
+        let ctx = Arc::new(f.ctx);
+        let Ok(process) = PluginProcess::start(&spec("noisy", &f.dir, &f.dir), ctx) else {
+            panic!("start");
+        };
+        process.kill();
+        let logs = process.logs();
+        assert!(
+            logs.iter().any(|line| line == "stderr: noise 1999"),
+            "{:?}",
+            logs.last()
+        );
+    }
+
+    #[test]
     fn a_denied_host_call_comes_back_as_an_error_code() {
         let f = fixture(json!(["storage:own"]), "1.2", json!({}), FakeNet::default());
         let ctx = Arc::new(f.ctx);
