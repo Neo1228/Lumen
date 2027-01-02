@@ -327,10 +327,12 @@ fn trap_violations<S: 'static>(
     Vec::new()
 }
 
-/// Enter on a way out leaves.
+/// Enter on a way out leaves, and does what pressing the button does: no key handler behind
+/// the dialog runs something else. `twin` is the same dialog, pressed instead.
 fn enter_violations<S: 'static>(
     spec: &AppSpec<S>,
     runtime: &mut Runtime<S>,
+    twin: &mut Runtime<S>,
     key: &str,
 ) -> Vec<String> {
     let Some(focused) = runtime.focused_key().map(str::to_owned) else {
@@ -342,11 +344,47 @@ fn enter_violations<S: 'static>(
         return Vec::new();
     }
     press_named_key(spec, runtime, KeyInput::Enter);
+    press_focused(spec, twin);
     if open(runtime, key) {
         vec![format!("Enter on {focused} does not leave")]
-    } else {
+    } else if shape(runtime) == shape(twin) {
         Vec::new()
+    } else {
+        vec![format!("Enter on {focused} does not only press it")]
     }
+}
+
+/// What a click on the focused button does, with the app told of focus as the window tells it.
+fn press_focused<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>) {
+    let tell = |runtime: &mut Runtime<S>| {
+        let current = runtime.focused_key().map(str::to_owned);
+        if let Some(on_focus_change) = spec.on_focus_change {
+            on_focus_change(runtime.state_mut(), current.as_deref());
+        }
+        runtime.frame(0.0);
+    };
+    tell(runtime);
+    runtime.activate_focused();
+    runtime.frame(0.0);
+    tell(runtime);
+}
+
+/// The keys on screen, in order.
+fn shape<S: 'static>(runtime: &Runtime<S>) -> Vec<String> {
+    let hits = &runtime.scene().hits;
+    // Session ids carry the time they were made.
+    hits.iter()
+        .map(|h| {
+            let mut key = String::new();
+            for part in key_of(h).split_inclusive(['.', '-', ':']) {
+                let word = part.trim_end_matches(['.', '-', ':']);
+                if word.len() < 6 || !word.chars().all(|c| c.is_ascii_hexdigit()) {
+                    key.push_str(part);
+                }
+            }
+            key
+        })
+        .collect()
 }
 
 /// Closing puts focus back on what had it before the dialog opened.
@@ -425,14 +463,15 @@ pub(super) fn frames_sweep(names: &[&str]) -> BTreeSet<String> {
         if !STAYS.contains(&key.as_str()) {
             // Each key check starts from the dialog as it opens, on data of its own: a scene
             // that types a saved command would run it the second time.
-            let dirs: [_; 4] = std::array::from_fn(|_| temp_dir("frames"));
+            let dirs: [_; 5] = std::array::from_fn(|_| temp_dir("frames"));
             let mut fresh = scene_runtime(name, &dirs[0]);
             found.extend(escape_violations(&spec, &mut fresh, &key));
             let mut fresh = scene_runtime(name, &dirs[1]);
             found.extend(trap_violations(&spec, &mut fresh, &key));
             let mut fresh = scene_runtime(name, &dirs[2]);
             if !popover {
-                found.extend(enter_violations(&spec, &mut fresh, &key));
+                let mut twin = scene_runtime(name, &dirs[4]);
+                found.extend(enter_violations(&spec, &mut fresh, &mut twin, &key));
             }
             let mut home = runtime_for(scene_state(name, &dirs[3]), (1512.0, 948.0));
             found.extend(return_violations(&spec, &mut home, &key, |state| {
@@ -579,8 +618,16 @@ fn broken_keys_and_focus_are_caught() {
     };
     assert!(escape_violations(&spec, &mut bad_runtime(good), "bad.dialog").is_empty());
     assert!(!escape_violations(&spec, &mut bad_runtime(deaf), "bad.dialog").is_empty());
-    assert!(enter_violations(&spec, &mut bad_runtime(good), "bad.dialog").is_empty());
-    assert!(!enter_violations(&spec, &mut bad_runtime(deaf), "bad.dialog").is_empty());
+    let enter = |bad: Bad| {
+        enter_violations(
+            &spec,
+            &mut bad_runtime(bad),
+            &mut bad_runtime(bad),
+            "bad.dialog",
+        )
+    };
+    assert!(enter(good).is_empty());
+    assert!(!enter(deaf).is_empty());
     assert!(!trap_violations(&spec, &mut bad_runtime(porous), "bad.dialog").is_empty());
     let mut home = bad_runtime(Bad::default());
     let lost = return_violations(&spec, &mut home, "bad.dialog", |s| {
