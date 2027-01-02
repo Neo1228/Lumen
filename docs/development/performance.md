@@ -21,19 +21,31 @@ The scenarios: 171 characters typed into the composer at 12 a second; a transcri
 replies scrolled up and down; one paced answer of 500 pieces on a 20 ms timetable; settings opened and
 closed ten times; a 30,000-line Rust file scrolled down and up.
 
+`--set long-chat` measures a stored chat of 500 messages and `--set source-control` a
+repository with 2,000 changed files. The default set also resizes the window.
+
+Before 2027-01-03 the script's clicks and wheel turns landed at half their position on a display
+at scale 2, so the scroll rows taken earlier are not comparable with later ones.
+
 ## The instrument
 
 A developer switch: with `LUMEN_FRAME_STATS=<path>` set, the window writes `<path>.txt` and
 `<path>.json` with the median, p95, p99, worst and a histogram of every stage. Unset, each hook is
 one `Option` check. It can be used by hand, without the script. `LUMEN_FRAME_SCRIPT=<file>` adds
 scripted input: `{"steps": [...]}` of `wait_ms`, `type`, `key`, `click`, `wheel` (`at`, `dy`,
-`count`), `repeat`, `section` and `quit`, each action with an optional `every_ms`.
+`count`), `repeat`, `resize` (logical px), `section` and `quit`, each action with an optional `every_ms`.
 
 | Stage | What it holds |
 | --- | --- |
 | `input` | Handling the input events since the previous frame |
 | `update` | Tick, state sync and building the view tree |
-| `layout` | Motion steps, layout and scene building |
+| `view` | `Runtime::commit`: the view function and the walk over its tree (inside `update`) |
+| `scene` | Motion steps, layout and scene building |
+| `layout` | Placing and sizing elements, without paint list and text shaping |
+| `paint_list` | Pushing the scene's primitives and hit targets |
+| `shaping` | Shaping text: measure-cache misses and new renderer buffers (also inside `prepare`) |
+| `layout+shaping` | `layout` plus `shaping`: the most that layout reuse could remove |
+| `work` | `input` plus `total` less `acquire`: the processor's own time for one frame |
 | `sync` | Hover, cursor, input method and accessibility after the scene |
 | `prepare` | Scene hash and scaling, text shaping, buffers, encoding the passes |
 | `acquire` | Waiting for a swapchain image |

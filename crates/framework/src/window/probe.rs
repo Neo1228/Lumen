@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use lumen_input::spans;
 use winit::event::{ElementState, Ime, WindowEvent};
 
 use crate::frame_stats::{Marks, Section, json_report, text_report};
@@ -60,6 +61,7 @@ impl Probe {
     }
 
     fn new(out: PathBuf) -> Self {
+        spans::enable();
         let now = Instant::now();
         Self {
             out,
@@ -108,12 +110,13 @@ impl Probe {
 
     /// The frame of this redraw reached `present`.
     pub(super) fn presented(&mut self) {
+        let spans = spans::take();
         let stages = self
             .marks
-            .stages(Instant::now(), self.input, self.key_at.take());
+            .stages(Instant::now(), self.input, self.key_at.take(), spans);
         self.input = Duration::ZERO;
         if let Some((section, _)) = &mut self.current {
-            section.add(stages);
+            section.add(stages, spans.counts);
         }
     }
 
@@ -123,6 +126,7 @@ impl Probe {
         if !more_coming {
             self.key_at = None;
             self.input = Duration::ZERO;
+            spans::take();
         }
         if let Some((section, _)) = &mut self.current {
             section.unchanged += 1;
@@ -141,6 +145,7 @@ impl Probe {
         self.write();
         self.input = Duration::ZERO;
         self.key_at = None;
+        spans::take();
         self.current = (!name.is_empty()).then(|| (Section::new(name), Instant::now()));
     }
 

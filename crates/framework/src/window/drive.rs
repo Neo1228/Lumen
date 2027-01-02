@@ -27,6 +27,8 @@ pub(crate) enum Action {
         at: (f32, f32),
         dy: f32,
     },
+    /// Ask the system for this window size, in logical px.
+    Resize(f32, f32),
     /// End the section being recorded and begin this one (empty: record nothing).
     Section(String),
     Quit,
@@ -77,6 +79,10 @@ fn steps(
             for _ in 0..step["count"].as_u64().unwrap_or(1) {
                 push(pause, Action::Wheel { at, dy })?;
             }
+        } else if let Some([width, height]) = step["resize"].as_array().map(Vec::as_slice) {
+            let size = |value: &Value| value.as_f64().ok_or("resize needs two numbers");
+            let (width, height) = (size(width)? as f32, size(height)? as f32);
+            push(pause, Action::Resize(width, height))?;
         } else if let Some(name) = step["section"].as_str() {
             push(pause, Action::Section(name.to_owned()))?;
         } else if step["quit"].as_bool() == Some(true) {
@@ -138,14 +144,21 @@ impl<S: 'static> WindowState<S> {
                     eprintln!("frame script: no element {key}");
                     return;
                 };
-                self.cursor_moved(x, y);
+                // The handlers take the physical position, as the system reports it.
+                let scale = self.scale();
+                self.cursor_moved(x * scale, y * scale);
                 self.pointer_down();
                 self.pointer_up();
             }
             Action::Wheel { at, dy } => {
                 let (width, height) = self.runtime.size();
-                self.cursor_moved(width * at.0, height * at.1);
+                let scale = self.scale();
+                self.cursor_moved(width * at.0 * scale, height * at.1 * scale);
                 self.wheel(WheelDelta { dx: 0.0, dy });
+            }
+            Action::Resize(width, height) => {
+                let size = winit::dpi::LogicalSize::new(width, height);
+                let _ = self.window.request_inner_size(size);
             }
             Action::Section(name) => {
                 if let Some(probe) = &mut self.probe {

@@ -7,6 +7,7 @@ use crate::scene::{
 };
 use crate::scroll::{Overflow, RoundedClip, scroll_layout};
 use crate::style::TextSpec;
+use lumen_input::spans::{self, Count, Span};
 use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -137,6 +138,8 @@ pub(crate) fn layout_node(
         parent: inherit.parent,
         slack: inherit.slack,
     };
+    spans::count(Count::Nodes);
+    let paint = spans::span(Span::Paint);
     let enter_start = el.style.enter.map(|_| EnterMark::of(scene));
     let flash_start = el
         .style
@@ -153,7 +156,17 @@ pub(crate) fn layout_node(
         parent: hit.or(frame.parent),
         ..frame
     };
+    // A leaf only pushes its primitives (paint list); a container places its children.
+    let container = matches!(el.kind, NodeKind::Container | NodeKind::AccessTree(_));
+    let paint = if container {
+        drop(paint);
+        None
+    } else {
+        paint
+    };
     lay_out_kind(el, frame, hit, cx, scene);
+    drop(paint);
+    let _paint = spans::span(Span::Paint);
     if let (Some(enter), Some(start)) = (el.style.enter, enter_start) {
         scene.enters.push(start.close(enter, frame.rect, scene));
     }

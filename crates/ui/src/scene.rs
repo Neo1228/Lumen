@@ -15,6 +15,7 @@ use crate::image::Image;
 use crate::layout::{Inherit, LayoutCx, layout_node};
 use crate::scroll::{RoundedClip, ScrollRegion};
 use crate::style::FontWeight;
+use lumen_input::spans::{self, Span};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -181,6 +182,7 @@ pub(crate) fn build_scene_into(
     cx: &LayoutCx<'_>,
     scene: &mut Scene,
 ) {
+    let _span = spans::span(Span::Layout);
     scene.nodes.clear();
     scene.rects.clear();
     scene.icons.clear();

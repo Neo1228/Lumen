@@ -21,6 +21,7 @@ mod glass;
 mod host;
 mod key;
 mod menu;
+pub mod spans;
 
 pub use glass::{GlassPhase, GlassStatus};
 pub use host::{
