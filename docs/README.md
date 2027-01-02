@@ -100,6 +100,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and the [architecture overview]
 | --- | --- |
 | [MCP client metadata](development/mcp-client-metadata.md) | The client ID document to publish for MCP sign-in |
 | [Testing](development/testing.md) | Test layers and how to run them |
+| [Fast loop](development/fast-loop.md) | The local loop for the touched crates, scene pictures, reading CI failures |
 | [Benchmarks](development/benchmarks.md) | Hot-path benches, binary size budget |
 | [Text weight](development/text-weight.md) | The contrast constants of the glyph shader and where they come from |
 | [Frame timing](development/performance.md) | Per-stage frame times of the real window, measured settings |

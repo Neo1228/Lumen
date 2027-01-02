@@ -81,6 +81,13 @@ def annotations(verdicts):
 def summary(verdicts, run_url):
     words = {"fail": "failed", "flaky": "flaky (passed when repeated)"}
     how = {(v, c): "failed when repeated on a busy machine" for v, c in verdicts if c.stressed and v == "fail"}
+    how.update(
+        {
+            (v, c): f"flaky: failed {c.failed} {'time' if c.failed == 1 else 'times'}, then passed"
+            for v, c in verdicts
+            if v == "flaky" and c.failed
+        }
+    )
     out = [f"## Tests that did not simply pass: {len(verdicts)}", ""]
     out += ["| system | test | result |", "|---|---|---|"]
     out += [f"| {c.system} | `{c.suite} {c.name}` | {how.get((v, c), words[v])} |" for v, c in verdicts]

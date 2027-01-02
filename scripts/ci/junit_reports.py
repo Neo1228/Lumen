@@ -40,6 +40,7 @@ class Case:
     message: str = ""
     path: str = ""
     line: int = 0
+    failed: int = 0  # failed tries of a test the same run then passed
 
     @property
     def test(self):
@@ -88,10 +89,8 @@ def read(path):
         binary, _, iteration = suite.get("name", "").partition(STRESS)
         for case in suite.iter("testcase"):
             bad = next((case.find(t) for t in ("failure", "error") if case.find(t) is not None), None)
-            flaky = next(
-                (case.find(t) for t in ("flakyFailure", "flakyError") if case.find(t) is not None),
-                None,
-            )
+            tries = [*case.findall("flakyFailure"), *case.findall("flakyError")]
+            flaky = tries[0] if tries else None
             outcome = "flaky" if flaky is not None else "fail" if bad is not None else "pass"
             element = bad if bad is not None else flaky
             message, where, line = explain(element) if element is not None else ("", "", 0)
@@ -107,6 +106,7 @@ def read(path):
                 message,
                 where,
                 line,
+                len(tries),
             )
 
 
@@ -169,6 +169,11 @@ def latest(found):
     return [case for case in found if case.attempt == last[(case.system, case.slice)]]
 
 
+def rank(case):
+    """A later attempt replaces an earlier one; in one attempt a failure outweighs a retried pass."""
+    return case.attempt, case.outcome == "fail"
+
+
 def verdicts(found):
     """The tests that did not simply pass: each with "fail" or "flaky" and the failing case.
 
@@ -179,7 +184,7 @@ def verdicts(found):
     for case in found:
         if case.outcome == "pass":
             passed[case.test] = max(passed.get(case.test, 0), case.attempt)
-        elif case.test not in bad or case.attempt >= bad[case.test].attempt:
+        elif case.test not in bad or rank(case) >= rank(bad[case.test]):
             bad[case.test] = case
     out = []
     for test, case in sorted(bad.items()):

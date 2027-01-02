@@ -8,7 +8,8 @@ earlier result, so nothing can carry a wrong one along. Pushes to main and night
 everything.
 
   test_plan.py plan [--since REV] [--filter EXPR]    what to run; without --since, everything
-  test_plan.py check                                 every file a test reads is an input
+  test_plan.py touched [REV]                  the crates with a changed file, against REV's fork point
+test_plan.py check                                 every file a test reads is an input
 
 `plan` writes `any` and `filter` (which tests, for nextest). The build stays that of the whole
 workspace: a part of it would compile the crates with other features.
@@ -83,6 +84,11 @@ def closure(name, needs):
     return found
 
 
+def owner(path, folders):
+    """The crate whose folder holds `path`, or None."""
+    return next((n for n, folder in folders.items() if path.startswith(folder)), None)
+
+
 def affected(changed, folders, needs):
     """The crates whose tests have one of the changed files as an input."""
     touched = set()
@@ -91,9 +97,8 @@ def affected(changed, folders, needs):
         # dependency changes it for every crate.
         if Path(path).name == "Cargo.toml" or path.startswith(DOCUMENTS + STEERING):
             return set(folders)
-        owner = next((n for n, folder in folders.items() if path.startswith(folder)), None)
-        if owner:
-            touched.add(owner)
+        if crate := owner(path, folders):
+            touched.add(crate)
         elif not INERT.match(path):
             return set(folders)
     return {
@@ -101,6 +106,16 @@ def affected(changed, folders, needs):
         for name in folders
         if touched and (name in READS_EVERY_CRATE or touched & closure(name, needs))
     }
+
+
+def touched(args):
+    """The crates whose own files differ from the fork point with `since`, uncommitted ones too."""
+    folders, _needs = workspace()
+    base = run("git", "merge-base", args.since, "HEAD").strip()
+    changed = run("git", "diff", "--name-only", "--no-renames", "-z", base).split("\0")
+    changed += run("git", "ls-files", "--others", "--exclude-standard", "-z").split("\0")
+    for name in sorted({owner(path, folders) for path in changed if path} - {None}):
+        print(name)
 
 
 def plan(args):
@@ -165,6 +180,9 @@ def main():
     one.add_argument("--filter", default="all()")
     one.set_defaults(run=plan)
     commands.add_parser("check").set_defaults(run=check)
+    one = commands.add_parser("touched")
+    one.add_argument("since", nargs="?", default="origin/main")
+    one.set_defaults(run=touched)
     args = parser.parse_args()
     args.run(args)
 
