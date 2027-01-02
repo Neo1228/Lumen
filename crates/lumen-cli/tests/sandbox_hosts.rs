@@ -10,7 +10,7 @@
 )]
 
 use std::io::{Read as _, Write as _};
-use std::net::{TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, ToSocketAddrs as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::Duration;
@@ -137,6 +137,8 @@ impl Sandbox {
 }
 
 const CURL: &str = "curl -sS -k -m 10 -f";
+/// As [`CURL`], and with the words the proxy answered with.
+const CURL_BODY: &str = "curl -sS -k -m 10 --fail-with-body";
 
 #[test]
 fn a_listed_host_is_reached_over_http_and_https_and_no_other_is() {
@@ -211,6 +213,15 @@ fn the_proxy_itself_answers_nothing_but_requests_for_hosts() {
         .to_ascii_lowercase();
     let port = http_server();
     let machine_entry = format!("{machine}:{port}");
+    // A name that leads here is refused as one; where it leads nowhere, nothing is connected.
+    let leads_here = (machine.as_str(), port)
+        .to_socket_addrs()
+        .is_ok_and(|mut found| found.next().is_some());
+    let refused = if leads_here {
+        "address of this computer"
+    } else {
+        "502"
+    };
     for (listed, request, answer) in [
         (
             "a.test",
@@ -222,8 +233,8 @@ fn the_proxy_itself_answers_nothing_but_requests_for_hosts() {
         // A listed name that leads to this machine or its network is not followed.
         (
             machine_entry.as_str(),
-            format!("{CURL} http://{machine}:{port}/"),
-            "502",
+            format!("{CURL_BODY} http://{machine}:{port}/"),
+            refused,
         ),
     ] {
         let (ok, text) = sandbox.run(&[listed], &request);

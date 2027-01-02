@@ -1,2 +1,2 @@
 section: Fixed
-- A listed host name that leads to one of this computer's own public addresses is no longer followed by the command sandbox.
+- The command sandbox no longer follows a listed host name to one of this computer's own public addresses. It answers 403, says why, and how to allow the address.

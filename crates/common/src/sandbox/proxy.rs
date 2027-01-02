@@ -211,9 +211,20 @@ fn handle(mut client: TcpStream, hosts: &[String]) -> io::Result<()> {
         );
         return answer(&mut client, "403 Forbidden", &why);
     }
-    let Ok(mut upstream) = dial(&request.host, request.port) else {
-        let why = format!("cannot connect to {}", request.host);
-        return answer(&mut client, "502 Bad Gateway", &why);
+    let mut upstream = match dial(&request.host, request.port) {
+        Ok(upstream) => upstream,
+        Err(NoWay::Own) => {
+            let why = format!(
+                "{} resolves to an address of this computer; list the address itself and \
+                 connect to it by that address to allow it",
+                request.host
+            );
+            return answer(&mut client, "403 Forbidden", &why);
+        }
+        Err(NoWay::Failed) => {
+            let why = format!("cannot connect to {}", request.host);
+            return answer(&mut client, "502 Bad Gateway", &why);
+        }
     };
     match &request.forward {
         Some(head) => upstream.write_all(head.as_bytes())?,
@@ -297,26 +308,81 @@ fn permitted(host: &str, port: u16, hosts: &[String]) -> bool {
     })
 }
 
-fn dial(host: &str, port: u16) -> io::Result<TcpStream> {
+/// Why no connection was made.
+#[derive(Debug, PartialEq, Eq)]
+enum NoWay {
+    /// The listed name leads to this computer.
+    Own,
+    Failed,
+}
+
+fn dial(host: &str, port: u16) -> Result<TcpStream, NoWay> {
+    dial_by(
+        host,
+        port,
+        |host, port| Ok((host, port).to_socket_addrs()?.collect()),
+        is_own_address,
+        |address| TcpStream::connect_timeout(&address, CONNECT_TIMEOUT),
+    )
+}
+
+fn dial_by<T>(
+    host: &str,
+    port: u16,
+    resolve: impl Fn(&str, u16) -> io::Result<Vec<SocketAddr>>,
+    is_own: impl Fn(SocketAddr) -> io::Result<bool>,
+    connect: impl Fn(SocketAddr) -> io::Result<T>,
+) -> Result<T, NoWay> {
     // A name must not lead to this machine or its network; an address or `localhost` on the
     // list is asked for by the user.
     let named = !is_loopback_host(host) && host.parse::<IpAddr>().is_err();
-    let mut last = io::Error::from(io::ErrorKind::PermissionDenied);
-    for address in (host, port).to_socket_addrs()? {
-        if named && (is_blocked_ip(address.ip()) || is_own_address(address)) {
-            continue;
+    let (mut own, mut tried) = (false, false);
+    for address in resolve(host, port).map_err(|_unresolved| NoWay::Failed)? {
+        if named {
+            // An address that cannot be judged is not followed.
+            match is_own(address) {
+                Ok(false) if !is_blocked_ip(address.ip()) => {}
+                Ok(true) => {
+                    own = true;
+                    continue;
+                }
+                Ok(false) | Err(_) => continue,
+            }
         }
-        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
-            Ok(stream) => return Ok(stream),
-            Err(err) => last = err,
+        tried = true;
+        if let Ok(stream) = connect(address) {
+            return Ok(stream);
         }
     }
-    Err(last)
+    Err(if own && !tried {
+        NoWay::Own
+    } else {
+        NoWay::Failed
+    })
 }
 
 /// Whether `address` is one of this machine's, also a public one that no range gives away (an
 /// IPv6 address of an interface usually is): the system binds only its own.
-fn is_own_address(mut address: SocketAddr) -> bool {
+fn is_own_address(address: SocketAddr) -> io::Result<bool> {
+    own_address_by(
+        address,
+        |address| UdpSocket::bind(address).map(drop),
+        source_for,
+    )
+}
+
+/// Only "address not available" says that an address is not this machine's; any other failure
+/// (no descriptor left, say) is an error.
+fn own_address_by(
+    mut address: SocketAddr,
+    bind: impl Fn(SocketAddr) -> io::Result<()>,
+    source: impl Fn(SocketAddr) -> io::Result<IpAddr>,
+) -> io::Result<bool> {
+    let bound = |address| match bind(address) {
+        Ok(()) => Ok(true),
+        Err(err) if err.kind() == io::ErrorKind::AddrNotAvailable => Ok(false),
+        Err(err) => Err(err),
+    };
     address.set_port(0);
     // Linux can be told to bind any address (`ip_nonlocal_bind`), one reserved for examples in
     // documents too. A bind says nothing then; the source the system picks for the address does.
@@ -324,22 +390,22 @@ fn is_own_address(mut address: SocketAddr) -> bool {
         SocketAddr::V4(_) => IpAddr::from([192, 0, 2, 1]),
         SocketAddr::V6(_) => IpAddr::from([0x2001, 0xdb8, 0, 0, 0, 0, 0, 1]),
     };
-    if UdpSocket::bind((nowhere, 0)).is_err() {
-        return UdpSocket::bind(address).is_ok();
+    if bound(SocketAddr::new(nowhere, 0))? {
+        return Ok(source(address)? == address.ip());
     }
-    source_for(address) == Some(address.ip())
+    bound(address)
 }
 
 /// The address the system would send from to reach `target`; nothing is sent.
-fn source_for(mut target: SocketAddr) -> Option<IpAddr> {
+fn source_for(mut target: SocketAddr) -> io::Result<IpAddr> {
     let any = match target {
         SocketAddr::V4(_) => IpAddr::from([0; 4]),
         SocketAddr::V6(_) => IpAddr::from([0; 16]),
     };
-    let socket = UdpSocket::bind((any, 0)).ok()?;
+    let socket = UdpSocket::bind((any, 0))?;
     target.set_port(9);
-    socket.connect(target).ok()?;
-    Some(socket.local_addr().ok()?.ip())
+    socket.connect(target)?;
+    Ok(socket.local_addr()?.ip())
 }
 
 fn answer(client: &mut TcpStream, status: &str, why: &str) -> io::Result<()> {
@@ -373,13 +439,57 @@ mod tests {
 
     #[test]
     fn an_address_of_this_machine_is_known_by_more_than_its_range() {
-        assert!(is_own_address(SocketAddr::from(([127, 0, 0, 1], 80))));
+        let own = |address| is_own_address(SocketAddr::from((address, 80))).ok();
+        assert_eq!(own([127, 0, 0, 1]), Some(true));
         assert_eq!(
-            source_for(SocketAddr::from(([127, 0, 0, 1], 0))),
+            source_for(SocketAddr::from(([127, 0, 0, 1], 0))).ok(),
             Some(IpAddr::from([127, 0, 0, 1]))
         );
         // Reserved for documentation: no machine has it.
-        assert!(!is_own_address(SocketAddr::from(([192, 0, 2, 1], 80))));
+        assert_eq!(own([192, 0, 2, 1]), Some(false));
+    }
+
+    #[test]
+    fn an_address_that_cannot_be_judged_is_not_taken_for_a_foreign_one() {
+        let address = SocketAddr::from(([8, 8, 8, 8], 80));
+        let judged = |kind: io::ErrorKind| {
+            own_address_by(
+                address,
+                |_| Err(kind.into()),
+                |_| Ok(IpAddr::from([127, 0, 0, 1])),
+            )
+        };
+        assert_eq!(judged(io::ErrorKind::AddrNotAvailable).ok(), Some(false));
+        // No descriptor left, for one.
+        assert!(judged(io::ErrorKind::Other).is_err());
+        assert!(judged(io::ErrorKind::PermissionDenied).is_err());
+    }
+
+    #[test]
+    fn a_listed_name_that_leads_to_this_computer_is_not_connected() {
+        let public = SocketAddr::from(([8, 8, 8, 8], 443));
+        let connected = std::cell::Cell::new(0);
+        let dialled = |host: &str, own: io::Result<bool>| {
+            let own = std::cell::RefCell::new(Some(own));
+            dial_by(
+                host,
+                443,
+                |_, _| Ok(vec![public]),
+                |_| own.borrow_mut().take().unwrap_or(Ok(false)),
+                |_| {
+                    connected.set(connected.get() + 1);
+                    Ok(())
+                },
+            )
+        };
+        assert_eq!(dialled("own.test", Ok(true)), Err(NoWay::Own));
+        let unjudged = Err(io::ErrorKind::Other.into());
+        assert_eq!(dialled("own.test", unjudged), Err(NoWay::Failed));
+        assert_eq!(connected.get(), 0);
+        assert_eq!(dialled("other.test", Ok(false)), Ok(()));
+        // An address on the list is asked for by the user.
+        assert_eq!(dialled("8.8.8.8", Ok(true)), Ok(()));
+        assert_eq!(connected.get(), 2);
     }
 
     #[test]
