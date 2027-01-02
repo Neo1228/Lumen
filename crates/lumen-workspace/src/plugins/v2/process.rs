@@ -25,6 +25,8 @@ use std::time::{Duration, Instant};
 const MAX_WORKERS: usize = 8;
 const LOG_LINES: usize = 200;
 /// How much of its stderr is kept, and of one line of it.
+/// How long a killed plugin's pipes are read to their end.
+pub(super) const LAST_WORDS: Duration = Duration::from_millis(300);
 const MAX_STDERR: usize = 8 * 1024 * 1024;
 const MAX_STDERR_LINE: usize = 64 * 1024;
 const LOG_LINE_CHARS: usize = 1000;
@@ -515,7 +517,7 @@ impl PluginProcess {
         let _ = child.wait();
         // Its last words are on their way, and nothing writes the log once they are in. A helper
         // it left may keep a pipe open.
-        let until = Instant::now() + Duration::from_millis(300);
+        let until = Instant::now() + LAST_WORDS;
         while self.readers.load(Ordering::SeqCst) > 0 && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }

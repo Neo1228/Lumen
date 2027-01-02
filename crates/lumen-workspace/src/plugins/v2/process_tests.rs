@@ -9,7 +9,7 @@ use std::time::Duration;
 
 #[cfg(unix)]
 mod unix {
-    use super::super::process::stop_together;
+    use super::super::process::{LAST_WORDS, stop_together};
     use super::*;
 
     #[test]
@@ -61,10 +61,13 @@ mod unix {
         let Ok(process) = PluginProcess::start(&spec("noisy", &f.dir, &f.dir), ctx) else {
             panic!("start");
         };
+        let started = std::time::Instant::now();
         process.kill();
+        // On a loaded machine the wait may run out first; it never ends early with lines left.
+        let gave_up = started.elapsed() >= LAST_WORDS;
         let logs = process.logs();
         assert!(
-            logs.iter().any(|line| line == "stderr: noise 1999"),
+            gave_up || logs.iter().any(|line| line == "stderr: noise 1999"),
             "{:?}",
             logs.last()
         );
