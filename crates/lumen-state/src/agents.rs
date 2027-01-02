@@ -340,6 +340,7 @@ impl State {
             disabled_skills: self.disabled_skill_paths(),
             pins: self.content_pins(),
             compaction: None,
+            data_dir: self.host.data_dir.clone(),
         };
         let id = self.fleet.next_run_id();
         let cancel = Arc::new(AtomicBool::new(false));

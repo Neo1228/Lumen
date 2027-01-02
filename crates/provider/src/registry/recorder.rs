@@ -317,10 +317,12 @@ impl ProviderRegistry {
         if let Some(path) = &turn.ledger {
             asked.approval = asked.approval.map(|hook| noted(hook, path.clone()));
         }
-        let result = crate::in_conversation(&recording.session, || {
-            self.send(&asked, &mut |event| {
-                turn.observe(&event);
-                emit(event);
+        let result = crate::in_data_folder(data_dir, || {
+            crate::in_conversation(&recording.session, || {
+                self.send(&asked, &mut |event| {
+                    turn.observe(&event);
+                    emit(event);
+                })
             })
         });
         if let Some(before) = before {

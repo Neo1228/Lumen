@@ -55,3 +55,29 @@ fn a_bot_question_is_listed_by_the_state_of_its_data_folder_only() {
     cancel.store(true, Ordering::SeqCst);
     assert!(waiter.join().is_ok());
 }
+
+#[test]
+fn a_turn_reads_its_gates_from_the_data_folder_of_its_state() {
+    let (mut state, dir) = fresh_state("gate-folder");
+    let read = Arc::new(std::sync::Mutex::new(None));
+    let seen = Arc::clone(&read);
+    assert!(state.add_fake_model("fake", "fake-model", move |_, emit| {
+        if let Ok(mut seen) = seen.lock() {
+            *seen = Some(lumen_provider::gate_folder());
+        }
+        emit(lumen_provider::ChatEvent::Done {
+            text: String::new(),
+        });
+    }));
+    state.models.provider = "fake".into();
+    state.models.model = "fake-model".into();
+    state.set_workspace(&dir);
+    state.composer.draft = "hello".into();
+    state.submit();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let folder = || read.lock().ok().and_then(|read| read.clone());
+    while folder().is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(folder(), Some(state.host.data_dir.clone()));
+}
