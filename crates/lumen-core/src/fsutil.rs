@@ -12,8 +12,8 @@ use std::time::{Duration, Instant, SystemTime};
 use serde_json::Value;
 
 pub use lumen_common::store_file::{
-    Loaded, corrupt_copy_path, load_json, load_json_capped, load_store, preserve_corrupt,
-    read_text, take_unreadable,
+    Loaded, claim_data_folder, corrupt_copy_path, load_json, load_json_capped, load_store,
+    preserve_corrupt, read_text, take_unreadable, take_unreadable_in,
 };
 
 /// Let whoever may read the file at `path` also run it; does nothing where files carry no mode.

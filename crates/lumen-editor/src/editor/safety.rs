@@ -72,21 +72,22 @@ impl Copy {
 pub(super) fn keep(kept: &Kept, old: &[u8], new: &[u8]) -> std::io::Result<Copy> {
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use lumen_core::fsutil::{ensure_private_dir, write_private};
+    use lumen_core::fsutil::write_private;
 
     static SEQUENCE: AtomicU64 = AtomicU64::new(0);
     let top = ROOT
         .get()
         .cloned()
         .unwrap_or_else(|| std::env::temp_dir().join("lumen-unsaved"));
-    ensure_private_dir(&top)?;
-    let dir = top.join(format!(
-        "save-{}-{}-{}",
-        std::process::id(),
-        lumen_core::timeutil::now_secs(),
-        SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
-    ensure_private_dir(&dir)?;
+    let dir = new_folder(
+        &top,
+        &format!(
+            "save-{}-{}-{}",
+            std::process::id(),
+            lumen_core::timeutil::now_secs(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ),
+    )?;
     let lock = lumen_common::fslock::lock_file(&dir.join(".lock"), std::time::Duration::ZERO)?;
     let target = kept.root.join(&kept.path);
     let meta = Meta {
@@ -100,6 +101,34 @@ pub(super) fn keep(kept: &Kept, old: &[u8], new: &[u8]) -> std::io::Result<Copy>
     // Written last: a folder without it never got as far as the file.
     write_private(&dir.join(META), serde_json::to_vec(&meta)?)?;
     Ok(Copy { dir, lock })
+}
+
+/// The private folder `name` below `top`. A save of another process takes an empty temporary
+/// `top` away as it ends; making a folder inside one that is going fails (macOS calls it an
+/// invalid argument, or finds it there and then gone), so it is tried again.
+#[cfg(unix)]
+fn new_folder(top: &Path, name: &str) -> std::io::Result<PathBuf> {
+    use std::io::ErrorKind;
+
+    use lumen_core::fsutil::ensure_private_dir;
+
+    let dir = top.join(name);
+    let mut tries = 0;
+    loop {
+        match ensure_private_dir(top).and_then(|()| ensure_private_dir(&dir)) {
+            Err(err)
+                if tries < 100
+                    && matches!(
+                        err.kind(),
+                        ErrorKind::NotFound | ErrorKind::InvalidInput | ErrorKind::AlreadyExists
+                    ) =>
+            {
+                tries += 1;
+                std::thread::yield_now();
+            }
+            made => return made.map(|()| dir),
+        }
+    }
 }
 
 /// A file a save left half written, and the text it had before.
@@ -141,4 +170,37 @@ pub fn interrupted_save(dir: &Path) -> Option<Option<Interrupted>> {
         old_text: decode(&old).ok()?.text,
         disk_hash,
     }))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// Without a data folder every process keeps its copies below one temporary folder, and the
+    /// last save to end takes that folder away while another is about to use it.
+    #[test]
+    fn a_folder_is_made_while_other_saves_take_the_shared_one_away() {
+        let dir = lumen_common::testutil::TestDir::new("safety-shared");
+        let top = dir.join("shared");
+        let savers: Vec<_> = (0..8)
+            .map(|saver| {
+                let top = top.clone();
+                std::thread::spawn(move || {
+                    (0..4000).find_map(|save| {
+                        match new_folder(&top, &format!("save-{saver}-{save}")) {
+                            Ok(made) => {
+                                let _ = std::fs::remove_dir(made);
+                                let _ = std::fs::remove_dir(&top);
+                                None
+                            }
+                            Err(err) => Some(err.to_string()),
+                        }
+                    })
+                })
+            })
+            .collect();
+        for saver in savers {
+            assert_eq!(saver.join().ok().flatten(), None);
+        }
+    }
 }

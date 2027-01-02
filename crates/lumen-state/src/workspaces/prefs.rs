@@ -198,7 +198,8 @@ mod tests {
 
     #[test]
     fn prefs_round_trip_and_tolerate_garbage() {
-        let dir = std::env::temp_dir().join(format!("lumen-nav-prefs-{}", std::process::id()));
+        // A test folder: the store broken here is not another test's state's to report.
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-nav", "prefs");
         let mut prefs = Prefs {
             sort: SortBy::Name,
             ..Prefs::default()
@@ -208,7 +209,6 @@ mod tests {
         assert_eq!(load(&dir), prefs);
         assert!(std::fs::write(file(&dir), "{not json").is_ok());
         assert_eq!(load(&dir), Prefs::default());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

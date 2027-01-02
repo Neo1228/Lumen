@@ -119,7 +119,7 @@ impl State {
 
     /// Say once which stores could not be read and what became of them.
     fn unreadable_store_tick(&mut self) -> bool {
-        let found = lumen_core::fsutil::take_unreadable();
+        let found = lumen_core::fsutil::take_unreadable_in(&self.host.data_dir);
         let Some(path) = found.last() else {
             return false;
         };

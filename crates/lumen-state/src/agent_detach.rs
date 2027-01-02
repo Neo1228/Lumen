@@ -447,7 +447,11 @@ impl State {
             env: Default::default(),
         };
         self.checkpoint_begin_turn(&turn.session, turn.message, &turn.cwd);
-        let rx = crate::chat::spawn_joined_turn(Arc::clone(&self.models.providers), request);
+        let rx = crate::chat::spawn_joined_turn(
+            Arc::clone(&self.models.providers),
+            request,
+            self.host.data_dir.clone(),
+        );
         let mut run = Run::new(Some(rx), cancel, turn.cwd.clone(), turn.message);
         run.stale_text = true;
         run.stale_thought = true;

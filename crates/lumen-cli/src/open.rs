@@ -107,7 +107,15 @@ impl std::error::Error for OpenError {}
 /// The held OS lock proving this process owns the desktop window.
 #[derive(Debug)]
 pub struct DesktopLock {
-    _file: File,
+    file: File,
+}
+
+impl Drop for DesktopLock {
+    /// Released outright: closing the file alone leaves the lock to a copy that a program being
+    /// started still holds.
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
 }
 
 /// Try to take the desktop instance lock without waiting. `Ok(None)` means another Lumen window
@@ -137,7 +145,7 @@ pub fn acquire_desktop_lock(data_dir: &Path) -> Result<Option<DesktopLock>, Stri
                 use std::os::unix::fs::PermissionsExt;
                 let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
             }
-            Ok(Some(DesktopLock { _file: file }))
+            Ok(Some(DesktopLock { file }))
         }
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
         Err(std::fs::TryLockError::Error(err)) => {
@@ -564,11 +572,14 @@ mod tests {
             acquire_desktop_lock(&dir).expect("probe").is_none(),
             "second holder must be refused"
         );
+        // A program another thread is starting holds a copy of the open file until it runs.
+        let copy = first.file.try_clone().expect("copy");
         drop(first);
         assert!(
             acquire_desktop_lock(&dir).expect("again").is_some(),
             "lock must be free after drop"
         );
+        drop(copy);
     }
 }
 

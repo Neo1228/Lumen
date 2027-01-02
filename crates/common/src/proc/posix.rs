@@ -377,6 +377,27 @@ mod windows {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn a_finished_shell_command_starts_no_other_program() {
+        // In a process of its own, where the count is that of this test alone.
+        if crate::testutil::rerun_with_env(
+            module_path!(),
+            "a_finished_shell_command_starts_no_other_program",
+            &[],
+        ) {
+            return;
+        }
+        let dir = crate::testutil::TestDir::new("one-start");
+        let before = crate::proc::login_env::commands_made_for_tests();
+        let ran = run_posix_bounded(&dir, "true", Duration::from_secs(60));
+        assert_eq!(ran.map(|ran| ran.0), Ok(Some(0)));
+        assert_eq!(
+            crate::proc::login_env::commands_made_for_tests() - before,
+            1
+        );
+    }
+
     #[test]
     fn shell_words_are_quoted_only_when_needed() {
         assert_eq!(shell_word("plain/path.rs"), "plain/path.rs");

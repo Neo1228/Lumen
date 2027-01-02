@@ -267,6 +267,7 @@ impl State {
         lumen_common::fs_atomic::skip_flush_for_tests();
         // Read before the registry: an answer that arrives while it is built is looked at again.
         let login_env_seen = lumen_core::proc::login_env::generation();
+        lumen_core::fsutil::claim_data_folder(&data_dir);
         let providers = Arc::new(ProviderRegistry::discover_in(&data_dir));
         let bots = bots_ui::BotsUi::new(&data_dir);
         let persist_path = data_dir.join(lumen_core::paths::SESSIONS_FILE);

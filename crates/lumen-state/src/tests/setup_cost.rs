@@ -111,3 +111,19 @@ fn an_unsaved_state_writes_no_store_snapshot_or_draft() {
     cost(|| State::new_with_data_dir(next.clone()));
     assert!(next.join(lumen_core::paths::SESSIONS_FILE).is_file());
 }
+
+#[test]
+fn the_computer_name_is_asked_once_however_many_states_tick() {
+    if rerun_with_env(
+        module_path!(),
+        "the_computer_name_is_asked_once_however_many_states_tick",
+        &[],
+    ) {
+        return;
+    }
+    let dir = short_temp_dir();
+    let (first, _) = cost(|| State::new_with_data_dir(dir.join("one")));
+    let (second, _) = cost(|| State::new_with_data_dir(dir.join("two")));
+    println!("first state: {first} commands, second: {second}");
+    assert_eq!(second, WATCH_PROBE);
+}

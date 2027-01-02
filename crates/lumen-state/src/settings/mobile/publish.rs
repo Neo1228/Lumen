@@ -57,7 +57,7 @@ impl State {
             return;
         }
         self.app.settings_ui.mobile.tailnet_any_user = any_user;
-        if self.app.settings_ui.mobile.server.is_some() {
+        if self.mobile_wanted() {
             let network = self.app.settings_ui.mobile.network;
             self.mobile_start(network);
         }
@@ -189,7 +189,7 @@ impl State {
     /// Remove the `tailscale serve` configuration and return to the previous listener.
     pub fn mobile_tailscale_stop_serve(&mut self) {
         self.stop_tailscale_serve();
-        if self.app.settings_ui.mobile.server.is_some() {
+        if self.mobile_wanted() {
             let network = self.app.settings_ui.mobile.network;
             self.mobile_start(network);
         }
@@ -209,7 +209,7 @@ impl State {
             return;
         }
         self.app.settings_ui.mobile.tailscale_cert = false;
-        if self.app.settings_ui.mobile.server.is_some() {
+        if self.mobile_wanted() {
             let network = self.app.settings_ui.mobile.network;
             self.mobile_start(network);
         }

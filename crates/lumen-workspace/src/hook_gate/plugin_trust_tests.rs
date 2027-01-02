@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::plugin_tests::{Fixture, admit, manifest, refusal};
-use super::{Cause, Verdict, take_left, take_unanswered};
+use super::{Cause, Verdict, take_left, take_unanswered_in};
 use crate::plugins::v2::consent;
 use crate::plugins::v2::contrib::OnError;
 use crate::plugins::v2::runtime::{TEST_LEVEL, TEST_SPEC};
@@ -169,7 +169,7 @@ fn a_changed_copy_refuses_the_call_and_is_replaced() {
             let own_write = reason.contains("may have written them itself");
             assert_eq!(own_write, attack == "add", "{reason}");
             assert!(reason.ends_with(&consent::ways_out(Some("judge"))));
-            let notes = take_unanswered();
+            let notes = take_unanswered_in(&fixture.data);
             assert_eq!(notes.len(), 1, "{on_error}: {attack}: {notes:?}");
             assert_eq!(notes[0].cause, Cause::Copy);
             // The next question goes to a new copy.
@@ -280,7 +280,7 @@ fn files_an_agent_could_have_changed_refuse_whatever_the_manifest_says() {
                 let reason = refusal(admit(&turn, &fixture.work, "ls"));
                 assert!(reason.contains("gave no answer"), "{what}: {reason}");
                 assert!(reason.ends_with(&consent::ways_out(Some("judge"))));
-                let notes = take_unanswered();
+                let notes = take_unanswered_in(&fixture.data);
                 if on_error == "deny" {
                     assert_eq!(notes, [], "{what}");
                 } else {
@@ -354,7 +354,7 @@ fn a_plugin_that_is_gone_refuses_whatever_the_manifest_says() {
                     other => assert_eq!((on_error, cause), ("pass", own), "{then}: {other:?}"),
                 }
             }
-            let notes = take_unanswered();
+            let notes = take_unanswered_in(&fixture.data);
             let told = on_error == "pass" || cause == Cause::Copy;
             assert_eq!(notes.is_empty(), !told, "{then}: {notes:?}");
             assert!(
@@ -383,7 +383,10 @@ fn a_plugin_that_says_too_much_goes_on_judging() {
         assert!(first.contains("pid "), "{first}");
         let huge = ask("huge");
         assert!(huge.contains("larger than 1 MiB; split the call"), "{huge}");
-        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        let causes: Vec<Cause> = take_unanswered_in(&fixture.data)
+            .iter()
+            .map(|note| note.cause)
+            .collect();
         let told = on_error == "pass";
         assert_eq!(causes, if told { vec![Cause::TooLarge] } else { vec![] });
         for command in ["ls", "log", "log", "ls"] {
@@ -410,7 +413,7 @@ fn a_plugin_that_does_not_start_says_why() {
         assert!(reason.contains(part), "{part}: {reason}");
     }
     assert!(log.is_file());
-    let _ = take_unanswered();
+    let _ = take_unanswered_in(&fixture.data);
 }
 
 /// An agent can use up what the host allows a plugin. An answer that is none is then not the
@@ -431,7 +434,10 @@ fn a_failed_host_call_makes_a_bad_answer_refuse() {
         let verdict = fixture.admit("ls");
         let refused = matches!(verdict, Verdict::Deny(_));
         assert_eq!(refused, cause == Cause::HostCall, "{then}: {verdict:?}");
-        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        let causes: Vec<Cause> = take_unanswered_in(&fixture.data)
+            .iter()
+            .map(|note| note.cause)
+            .collect();
         assert_eq!(causes, [cause], "{then}");
     }
 }
@@ -455,7 +461,10 @@ fn a_message_that_is_no_json_refuses_at_once() {
         assert!(cut.contains("not valid JSON"), "{cut}");
         assert!(began.elapsed() < Duration::from_secs(30));
         assert_eq!(refusal(admit(&pipeline, &fixture.work, "ls")), first);
-        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        let causes: Vec<Cause> = take_unanswered_in(&fixture.data)
+            .iter()
+            .map(|note| note.cause)
+            .collect();
         let told = on_error == "pass";
         assert_eq!(causes, if told { vec![Cause::Garbled] } else { vec![] });
     }
@@ -486,7 +495,7 @@ fn a_weaker_sandbox_than_allowed_is_told() {
         TEST_LEVEL.set(Some(now));
         let reason = refusal(fixture.admit("ls"));
         assert!(reason.contains("run from "), "it judges: {reason}");
-        let notes = take_unanswered();
+        let notes = take_unanswered_in(&fixture.data);
         assert_eq!(notes.len(), usize::from(told), "{then} {now}: {notes:?}");
         assert!(notes.iter().all(|note| note.cause == Cause::WeakerSandbox));
     }
@@ -504,7 +513,10 @@ fn a_plugin_that_lumen_ended_was_slow() {
         let reason = refusal(admit(&pipeline, &fixture.work, &large));
         assert!(reason.contains("not accepting messages"), "{reason}");
         assert!(!reason.contains("signal"), "{reason}");
-        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        let causes: Vec<Cause> = take_unanswered_in(&fixture.data)
+            .iter()
+            .map(|note| note.cause)
+            .collect();
         let told = on_error == "pass";
         assert_eq!(causes, if told { vec![Cause::Late] } else { vec![] });
     }
@@ -519,7 +531,10 @@ fn a_program_missing_when_the_turn_starts_refuses() {
         fixture.write(&dir, &manifest);
         let fixture = fixture.trust();
         refusal(fixture.admit("ls"));
-        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        let causes: Vec<Cause> = take_unanswered_in(&fixture.data)
+            .iter()
+            .map(|note| note.cause)
+            .collect();
         let told = on_error == "pass";
         assert_eq!(causes, if told { vec![Cause::NoProgram] } else { vec![] });
     }
@@ -535,7 +550,10 @@ fn a_call_too_large_for_a_question_is_refused() {
         assert!(reason.contains("too large"), "{reason}");
         assert!(reason.ends_with(&consent::ways_out(Some("judge"))));
         assert_eq!(admit(&pipeline, &fixture.work, "ls"), Verdict::Allow);
-        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        let causes: Vec<Cause> = take_unanswered_in(&fixture.data)
+            .iter()
+            .map(|note| note.cause)
+            .collect();
         assert_eq!(
             causes,
             if on_error == "deny" {
@@ -574,7 +592,10 @@ fn a_call_that_takes_too_long_to_judge_is_refused_and_switches_nothing_off() {
             assert!(reason.contains("split the call"), "{reason}");
             assert!(reason.ends_with(&consent::ways_out(Some("judge"))));
         }
-        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        let causes: Vec<Cause> = take_unanswered_in(&fixture.data)
+            .iter()
+            .map(|note| note.cause)
+            .collect();
         assert_eq!(
             causes,
             if on_error == "deny" {
@@ -623,7 +644,7 @@ fn a_damaged_record_refuses_every_call_until_the_user_clears_it() {
         assert!(!fixture.gates(Duration::ZERO).is_empty());
         let reason = refusal(fixture.admit("ls"));
         assert!(reason.ends_with(&consent::ways_out(None)), "{reason}");
-        let notes = take_unanswered();
+        let notes = take_unanswered_in(&fixture.data);
         assert_eq!(notes.len(), 1, "the person is told: {notes:?}");
         assert_eq!(notes[0].cause, Cause::Record);
         // Nothing is written over it by accident.
@@ -741,7 +762,7 @@ fn a_plugin_that_lets_the_time_pass_is_waited_for_once() {
         assert!(again.elapsed() < LIMIT / 2, "{:?}", again.elapsed());
         assert!(reason.contains("not asked again in this turn"), "{reason}");
         assert!(reason.ends_with(&consent::ways_out(Some("judge"))));
-        let notes = take_unanswered();
+        let notes = take_unanswered_in(&fixture.data);
         assert_eq!(notes.is_empty(), on_error == "deny", "{notes:?}");
         assert!(notes.iter().all(|note| note.cause == Cause::Late));
     }
@@ -795,7 +816,7 @@ fn the_text_of_an_error_is_cleaned_and_cut() {
     assert!(reason.chars().count() < 1_300, "{}", reason.chars().count());
     let fixture = Fixture::new("gate-error", None).trust();
     assert_eq!(fixture.admit("ls"), Verdict::Allow);
-    let notes = take_unanswered();
+    let notes = take_unanswered_in(&fixture.data);
     assert!(notes[0].reason.chars().count() <= 1_000, "{notes:?}");
     assert!(!notes[0].reason.contains(char::is_control));
 }

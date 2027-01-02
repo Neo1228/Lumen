@@ -16,7 +16,18 @@ use crate::quit::{self, Driven};
 pub(crate) struct DriverLock {
     /// Goes before the file is unlocked: what is listed is still this process's.
     _driven: Driven,
-    _file: File,
+    _file: Locked,
+}
+
+/// A file that is unlocked when dropped. Closing it alone leaves the lock to the copy that a
+/// program being started holds, and the run would seem driven a while longer.
+#[derive(Debug)]
+struct Locked(File);
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
 }
 
 impl Store {
@@ -39,7 +50,7 @@ impl Store {
         match lumen_common::fslock::lock_file(&path, wait) {
             Ok(file) => Ok(Some(Arc::new(DriverLock {
                 _driven: quit::drives(self.data_dir(), run_id),
-                _file: file,
+                _file: Locked(file),
             }))),
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
             Err(err) => Err(OrchestrationError::io(
@@ -167,5 +178,24 @@ impl Store {
     ) -> Result<PathBuf, OrchestrationError> {
         let name = lumen_common::hash::sha256_hex(dispatch_id.as_bytes());
         Ok(self.run_dir(run_id)?.join(format!("cancel-d-{name}")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_driver_lock_is_free_once_dropped_while_a_program_is_being_started() {
+        let dir = lumen_common::testutil::TestDir::new("driver-drop");
+        let path = dir.join("driver.lock");
+        let file = File::create(&path).expect("lock file");
+        file.try_lock().expect("locked");
+        // A program another thread is starting holds a copy of the open file until it runs.
+        let copy = file.try_clone().expect("copy");
+        drop(Locked(file));
+        let probe = File::open(&path).expect("open");
+        assert!(probe.try_lock_shared().is_ok(), "the run has no driver");
+        drop(copy);
     }
 }

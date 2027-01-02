@@ -7,6 +7,7 @@
     allow(unused_imports, dead_code, reason = "not used on this platform")
 )]
 
+use lumen_workspace::hook_gate::take_unanswered_in;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -487,5 +488,5 @@ done
     settle(&mut state);
     assert!(!state.ext.plugins[0].trusted);
     assert_eq!(judged(&state), Verdict::Allow);
-    assert_eq!(lumen_workspace::hook_gate::take_unanswered(), []);
+    assert_eq!(take_unanswered_in(&state.host.data_dir), []);
 }

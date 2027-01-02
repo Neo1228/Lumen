@@ -37,6 +37,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const ALLOWED_METHODS: &str = "GET, HEAD, POST, DELETE, OPTIONS";
 const WAKE_TIMEOUT: Duration = Duration::from_millis(500);
 const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(10);
+#[cfg(unix)]
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Debug)]
 pub struct CompanionServer {
@@ -64,7 +66,7 @@ impl Drop for CompanionServer {
         // Like `Arc::drop`: Release publishes this handle's uses; the last drop acquires them all.
         if self.inner.handles.fetch_sub(1, Ordering::Release) == 1 {
             fence(Ordering::Acquire);
-            self.stop();
+            self.shut_down();
         }
     }
 }
@@ -159,7 +161,16 @@ impl CompanionServer {
             )
     }
 
+    /// Stop serving and, on Unix, wait until the port is free. It blocks for up to a second:
+    /// not for the interface thread.
     pub fn stop(&self) {
+        self.shut_down();
+        #[cfg(unix)]
+        wait_for_release(self.addr);
+    }
+
+    /// Stop serving without waiting for the port, as a dropped server does.
+    fn shut_down(&self) {
         self.inner.stop.store(true, Ordering::Release);
         lock(&self.inner.running).take();
         // Ends the certificate renewal thread.
@@ -202,6 +213,29 @@ impl CompanionServer {
 /// [`CompanionServer::stop`] is called or the last handle is dropped.
 pub fn start(config: CompanionConfig) -> Result<CompanionServer, String> {
     start_for_tailnet(config, Vec::new())
+}
+
+/// [`start_for_tailnet`], trying again for `wait` while the port is still taken. `Err(None)`: it
+/// stayed taken. It blocks: not for the interface thread.
+///
+/// # Errors
+/// Any other failure of the start, as text.
+pub fn start_when_free(
+    config: &CompanionConfig,
+    logins: &[String],
+    wait: Duration,
+) -> Result<CompanionServer, Option<String>> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match start_for_tailnet(config.clone(), logins.to_vec()) {
+            Ok(server) => return Ok(server),
+            Err(err) if TcpListener::bind(&config.bind).is_ok() => return Err(Some(err)),
+            Err(_taken) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(_taken) => return Err(None),
+        }
+    }
 }
 
 /// [`start`] for a loopback listener behind `tailscale serve`: a request that came through the
@@ -269,7 +303,7 @@ fn lan_ipv4() -> Option<IpAddr> {
 
 /// Connect once to `addr` (loopback when bound to a wildcard address) so a
 /// thread blocked in `accept` returns.
-fn wake_listener(addr: SocketAddr) {
+fn wake_listener(addr: SocketAddr) -> bool {
     let mut target = addr;
     if target.ip().is_unspecified() {
         target.set_ip(match target.ip() {
@@ -277,7 +311,19 @@ fn wake_listener(addr: SocketAddr) {
             IpAddr::V6(_) => Ipv6Addr::LOCALHOST.into(),
         });
     }
-    let _ = TcpStream::connect_timeout(&target, WAKE_TIMEOUT);
+    TcpStream::connect_timeout(&target, WAKE_TIMEOUT).is_ok()
+}
+
+/// Wait, at most [`RELEASE_TIMEOUT`], until nothing listens on the closed listener's address.
+/// A program another thread is starting holds a copy of every socket until it runs, so a
+/// restart right after a stop found its own port taken. Asked by connecting: a bind here would
+/// be one more listening socket to copy.
+#[cfg(unix)]
+fn wait_for_release(addr: SocketAddr) {
+    let deadline = Instant::now() + RELEASE_TIMEOUT;
+    while wake_listener(addr) && Instant::now() < deadline {
+        std::thread::sleep(ACCEPT_ERROR_BACKOFF);
+    }
 }
 
 /// Holds one of the [`MAX_CONNECTIONS`] slots; released when the connection thread ends.

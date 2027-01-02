@@ -532,11 +532,8 @@ impl PluginRuntime {
     /// Stop every plugin; each may take `limit` to finish what it was told.
     pub(crate) fn stop_within(&self, limit: Duration) {
         let mut slots = self.slots();
-        for slot in slots.values() {
-            if let Some(process) = &slot.process {
-                process.stop_within(limit);
-            }
-        }
+        let running = slots.values().filter_map(|slot| slot.process.as_deref());
+        super::process::stop_together(running, limit);
         slots.clear();
     }
 }

@@ -1,12 +1,12 @@
 //! Telling the person that a plugin that judges tool calls could not judge one.
 
 use super::*;
-use lumen_workspace::hook_gate::{Cause, Unanswered, take_left, take_unanswered};
+use lumen_workspace::hook_gate::{Cause, Unanswered, take_left, take_unanswered_in};
 
 impl State {
     /// Show what the gates of this process noted since the last call.
     pub(crate) fn poll_gate_notices(&mut self) -> bool {
-        self.show_unanswered(take_unanswered())
+        self.show_unanswered(take_unanswered_in(&self.host.data_dir))
     }
 
     /// Show what the gates of other processes left: agents in terminals, tool servers, runs of

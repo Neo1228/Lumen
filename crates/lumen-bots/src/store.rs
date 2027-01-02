@@ -232,6 +232,11 @@ impl BotStore {
         Ok(())
     }
 
+    /// The data folder the bots' folder lies in.
+    pub(crate) fn data_dir(&self) -> &Path {
+        self.root.parent().unwrap_or(&self.root)
+    }
+
     /// Remove the restore copies of the conversations of `bot`, which is no longer in `bots`:
     /// they hold the bytes of the files its turns changed.
     fn purge_restore_points(&self, bots: &[Bot], bot: &Bot) {

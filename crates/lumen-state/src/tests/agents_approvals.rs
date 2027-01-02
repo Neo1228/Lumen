@@ -166,7 +166,9 @@ fn tap(data_dir: &Path, id: u64, decision: &str) {
 fn a_bot_request_is_listed_shown_to_phones_and_answered_from_there() {
     use crate::attention_list::AttentionOwner;
     let (mut state, dir) = fresh_state("attention-bot");
-    let pending = Arc::new(lumen_bots::owner_approval::PendingApprovals::default());
+    let pending = Arc::new(lumen_bots::owner_approval::PendingApprovals::in_data_dir(
+        &state.host.data_dir,
+    ));
     let hook = pending.hook(
         "attention:1".into(),
         "owner".into(),
@@ -446,7 +448,9 @@ fn a_waiting_bot_and_worker_are_pushed_to_phones_once_without_what_they_ask() {
     use lumen_orchestration::model::TaskSpec;
     let (mut state, dir) = fresh_state("attention-push");
     state.attention.notifications = true;
-    let pending = Arc::new(lumen_bots::owner_approval::PendingApprovals::default());
+    let pending = Arc::new(lumen_bots::owner_approval::PendingApprovals::in_data_dir(
+        &state.host.data_dir,
+    ));
     let cancel = Arc::new(AtomicBool::new(false));
     let hook = pending.hook(
         "push:4471".into(),

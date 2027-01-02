@@ -339,6 +339,7 @@ impl State {
             disabled_skills: self.disabled_skill_paths(),
             pins: self.content_pins(),
             compaction,
+            data_dir: self.host.data_dir.clone(),
         };
         let rx = spawn_chat_turn_with(Arc::clone(&self.models.providers), request, prep, extras);
         self.begin_chat_turn(

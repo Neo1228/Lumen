@@ -3,6 +3,7 @@
 //! or a host shutdown all deny the call.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -24,6 +25,8 @@ pub struct OpenApproval {
     pub detail: String,
     /// Unix seconds when an unanswered question is denied.
     pub expires: u64,
+    /// The data folder of the bot that asks: one process can hold several (tests do).
+    pub data_dir: PathBuf,
 }
 
 /// Every question of this process that was asked and is still waited on.
@@ -155,6 +158,7 @@ pub enum Reply {
 /// Open approval questions, queued per conversation: the front one is the one asked.
 #[derive(Default)]
 pub struct PendingApprovals {
+    data_dir: PathBuf,
     slots: Mutex<HashMap<String, VecDeque<Arc<Slot>>>>,
 }
 
@@ -183,6 +187,15 @@ fn verdict(text: &str) -> Option<bool> {
 }
 
 impl PendingApprovals {
+    /// The questions of the bots that belong to `data_dir`.
+    #[must_use]
+    pub fn in_data_dir(data_dir: &Path) -> Self {
+        Self {
+            data_dir: data_dir.to_path_buf(),
+            ..Self::default()
+        }
+    }
+
     /// A hook that asks `user` through `ask` (which posts into their chat, and says whether the
     /// whole question arrived) and waits up to `timeout`. Every kind of request except a tool call is denied.
     pub fn hook(
@@ -230,6 +243,7 @@ impl PendingApprovals {
                             tool: request.tool.clone(),
                             detail: request.detail,
                             expires: now.saturating_add(timeout.as_secs()),
+                            data_dir: pending.data_dir.clone(),
                         },
                         Arc::clone(&slot),
                     ));
