@@ -5,7 +5,7 @@
 use std::io::{self, Read, Write};
 #[cfg(any(test, not(target_os = "linux")))]
 use std::net::Ipv4Addr;
-use std::net::{IpAddr, Shutdown, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
@@ -303,7 +303,7 @@ fn dial(host: &str, port: u16) -> io::Result<TcpStream> {
     let named = !is_loopback_host(host) && host.parse::<IpAddr>().is_err();
     let mut last = io::Error::from(io::ErrorKind::PermissionDenied);
     for address in (host, port).to_socket_addrs()? {
-        if named && is_blocked_ip(address.ip()) {
+        if named && (is_blocked_ip(address.ip()) || is_own_address(address)) {
             continue;
         }
         match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
@@ -312,6 +312,34 @@ fn dial(host: &str, port: u16) -> io::Result<TcpStream> {
         }
     }
     Err(last)
+}
+
+/// Whether `address` is one of this machine's, also a public one that no range gives away (an
+/// IPv6 address of an interface usually is): the system binds only its own.
+fn is_own_address(mut address: SocketAddr) -> bool {
+    address.set_port(0);
+    // Linux can be told to bind any address (`ip_nonlocal_bind`), one reserved for examples in
+    // documents too. A bind says nothing then; the source the system picks for the address does.
+    let nowhere = match address {
+        SocketAddr::V4(_) => IpAddr::from([192, 0, 2, 1]),
+        SocketAddr::V6(_) => IpAddr::from([0x2001, 0xdb8, 0, 0, 0, 0, 0, 1]),
+    };
+    if UdpSocket::bind((nowhere, 0)).is_err() {
+        return UdpSocket::bind(address).is_ok();
+    }
+    source_for(address) == Some(address.ip())
+}
+
+/// The address the system would send from to reach `target`; nothing is sent.
+fn source_for(mut target: SocketAddr) -> Option<IpAddr> {
+    let any = match target {
+        SocketAddr::V4(_) => IpAddr::from([0; 4]),
+        SocketAddr::V6(_) => IpAddr::from([0; 16]),
+    };
+    let socket = UdpSocket::bind((any, 0)).ok()?;
+    target.set_port(9);
+    socket.connect(target).ok()?;
+    Some(socket.local_addr().ok()?.ip())
 }
 
 fn answer(client: &mut TcpStream, status: &str, why: &str) -> io::Result<()> {
@@ -342,6 +370,17 @@ fn relay(mut client: TcpStream, mut upstream: TcpStream) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_address_of_this_machine_is_known_by_more_than_its_range() {
+        assert!(is_own_address(SocketAddr::from(([127, 0, 0, 1], 80))));
+        assert_eq!(
+            source_for(SocketAddr::from(([127, 0, 0, 1], 0))),
+            Some(IpAddr::from([127, 0, 0, 1]))
+        );
+        // Reserved for documentation: no machine has it.
+        assert!(!is_own_address(SocketAddr::from(([192, 0, 2, 1], 80))));
+    }
 
     #[test]
     fn a_request_is_matched_by_the_host_it_names() {
