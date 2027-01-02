@@ -169,6 +169,11 @@ def latest(found):
     return [case for case in found if case.attempt == last[(case.system, case.slice)]]
 
 
+def rank(case):
+    """A later attempt replaces an earlier one; in one attempt a failure outweighs a retried pass."""
+    return case.attempt, case.outcome == "fail"
+
+
 def verdicts(found):
     """The tests that did not simply pass: each with "fail" or "flaky" and the failing case.
 
@@ -179,7 +184,7 @@ def verdicts(found):
     for case in found:
         if case.outcome == "pass":
             passed[case.test] = max(passed.get(case.test, 0), case.attempt)
-        elif case.test not in bad or case.attempt >= bad[case.test].attempt:
+        elif case.test not in bad or rank(case) >= rank(bad[case.test]):
             bad[case.test] = case
     out = []
     for test, case in sorted(bad.items()):

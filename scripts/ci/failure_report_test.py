@@ -56,6 +56,11 @@ class Reports(unittest.TestCase):
         said = failure_report.summary(self.verdicts(), "https://h/o/r/actions/runs/9")
         self.assertIn("| `x t` | flaky: failed 1 time, then passed |", said)
 
+    def test_a_failed_repeat_outweighs_a_flaky_pass_of_the_same_attempt(self):
+        self.report("junit-linux-0-try1", "x@stress-4", case("t", FAILED))
+        self.report("junit-linux-1-try1", "x", case("t", "<flakyFailure>once</flakyFailure>"))
+        self.assertEqual([v for v, _ in self.verdicts()], ["fail"])
+
     def test_the_same_name_on_another_system_is_another_test(self):
         self.report("junit-linux-1-try1", "x", case("t"))
         self.report("junit-windows-1-try2", "x", case("t", FAILED))
