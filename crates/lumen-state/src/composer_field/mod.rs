@@ -328,6 +328,16 @@ impl State {
         {
             return false;
         }
+        // A field the automation editor draws itself types through the app's keys.
+        if self
+            .composer
+            .fields
+            .kb_focus
+            .as_deref()
+            .is_some_and(|key| key.starts_with("automation.field."))
+        {
+            return true;
+        }
         // Confirmations have no text field: Enter and Space press their focused button.
         if self.side_confirm_open() {
             return false;

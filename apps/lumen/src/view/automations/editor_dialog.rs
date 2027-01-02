@@ -366,26 +366,30 @@ pub(super) fn field_block(
         None,
     );
     let _ = field_h;
+    let control = crate::view::widgets::press::Pressable::new(field_key, label.to_owned())
+        .rest(t().surface)
+        .build(
+            row()
+                .role("text")
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
+                .border(if focused { t().ring } else { t().border_strong }, 1.0)
+                .radius(RADIUS_MD)
+                .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
+                .align(Align::Center)
+                .child(body),
+            |_s: &mut State| {},
+        );
     col()
         .key(key)
         .size(Size::Fixed(width), Size::Fixed(FIELD_BLOCK_H))
         .gap(SPACE_XS)
         .child(line_label_semibold(label, FS_SMALL, fg_text()))
-        .child(
-            crate::view::widgets::press::Pressable::new(field_key, label.to_owned())
-                .rest(t().surface)
-                .build(
-                    row()
-                        .role("text")
-                        .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
-                        .border(if focused { t().ring } else { t().border_strong }, 1.0)
-                        .radius(RADIUS_MD)
-                        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
-                        .align(Align::Center)
-                        .child(body),
-                    |_s: &mut State| {},
-                ),
-        )
+        .child(if focused {
+            // The dialog opens on the field the editor types into.
+            crate::view::widgets::frame::safe_start(control)
+        } else {
+            control
+        })
 }
 
 /// Report absolute text origins for the editor's main fields so pointer clicks place the caret.

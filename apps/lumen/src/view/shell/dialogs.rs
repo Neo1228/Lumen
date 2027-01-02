@@ -236,7 +236,11 @@ pub(super) fn labelled_field(
             .size(Size::Grow(1.0), Size::Fixed(LABEL_H + SPACE_XS + height))
             .gap(SPACE_XS)
             .child(fixed_label_medium(label, FS_SMALL, fg_body(), LABEL_H))
-            .child(field),
+            .child(if focused {
+                crate::view::widgets::frame::safe_start(field)
+            } else {
+                field
+            }),
         LABEL_H + SPACE_XS + height,
     )
 }

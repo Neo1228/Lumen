@@ -387,6 +387,12 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                     .child(body),
                 |s: &mut State| s.board_focus_rows(false),
             );
+    // With the prompt taking the keys, the board opens on it: Enter runs, as it is shown.
+    let prompt_field = if prompt_focus {
+        crate::view::widgets::frame::safe_start(prompt_field)
+    } else {
+        prompt_field
+    };
     let has_prompt = !(view.prompt.before.trim().is_empty() && view.prompt.after.trim().is_empty());
     let run_button = Button::new(
         ButtonSpec::new("board.run", &tr("board.run_prompt"))

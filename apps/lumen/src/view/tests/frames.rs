@@ -682,3 +682,27 @@ fn paste_dialog_keys_run_the_focused_choice() {
         assert_eq!(files > 0, saved, "{button}");
     }
 }
+
+/// A dialog whose own field takes the typing opens with focus on that field, so Enter does
+/// what the field shows and never presses a way out that would drop the words.
+#[test]
+fn an_app_drawn_field_that_takes_the_typing_has_the_focus() {
+    let spec = crate::app_spec();
+    for (scene, field, dialog, stays) in [
+        (
+            "automations-editor",
+            "automation.field.name",
+            "automations.editor",
+            true,
+        ),
+        ("workspace-board", "board.prompt", "board.panel", false),
+    ] {
+        let dir = temp_dir("frames-drawn");
+        let mut runtime = scene_runtime(scene, &dir);
+        assert_eq!(runtime.focused_key(), Some(field), "{scene}");
+        press_named_key(&spec, &mut runtime, KeyInput::Enter);
+        if stays {
+            assert!(open(&runtime, dialog), "{scene}: Enter dropped the editor");
+        }
+    }
+}
