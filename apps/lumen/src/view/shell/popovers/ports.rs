@@ -29,7 +29,7 @@ pub(super) const PORTS_EMPTY_H: f32 = 96.0;
 pub(super) const PORTS_HEADER_H: f32 = CONTROL;
 
 /// Gap above and height of the footer button.
-pub(super) const PORTS_FOOT_H: f32 = 8.0 + 28.0;
+pub(super) const PORTS_FOOT_H: f32 = SPACE_MD + CONTROL;
 
 /// A 24px icon button revealed with its row.
 pub(super) fn port_action(
@@ -42,6 +42,7 @@ pub(super) fn port_action(
     row()
         .key(key)
         .role("button")
+        .control()
         .label(label)
         .focusable(true)
         .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
@@ -253,14 +254,14 @@ fn forward_row(state: &State, entry: &crate::state::PortForward, inner: f32) -> 
         })
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H - 4.0))
+                .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H - SPACE_XS))
                 .padding(Edges::xy(SPACE_SM, 0.0))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(El::icon(icons::svg(AppIcon::Plug), ICON_MD, muted()))
                 .child(
                     col()
-                        .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H - 8.0))
+                        .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H - SPACE_MD))
                         .child(line_label_semibold(
                             &fit_text(&head, FS_SMALL, text_w, true),
                             FS_SMALL,
@@ -376,6 +377,7 @@ fn port_row(
             row()
                 .key(open_key)
                 .role("button")
+                .control()
                 .label(tr_args(
                     "shell.popovers.open_port",
                     &[("port", Arg::Str(&port_number.to_string()))],
@@ -439,6 +441,7 @@ fn forward_footer(state: &State) -> El {
             row()
                 .key("ports.forward")
                 .role("button")
+                .control()
                 .label(forward_label.clone())
                 .focusable(true)
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL))

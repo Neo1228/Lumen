@@ -79,6 +79,7 @@ pub(super) fn cleanup_row(
     let mut line = row()
         .key(key)
         .role(if pick { "button" } else { "listitem" })
+        .control()
         .label(format!("{}, {}", row_view.name, row_view.branch))
         .focusable(pick)
         .size(Size::Grow(1.0), Size::Fixed(CLEANUP_ROW_H))

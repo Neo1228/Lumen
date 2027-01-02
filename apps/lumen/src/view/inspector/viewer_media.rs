@@ -3,7 +3,7 @@
 
 use crate::view::theme::{
     ALPHA_GHOST, CONTROL_COMPACT, FS_SMALL, LINE_H_SMALL, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_XS,
-    accent, divider, fg_text, muted, sidebar_surface,
+    accent, divider, fg_text, muted, reading_line, sidebar_surface,
 };
 use lumen_editor::media_info::{MediaInfo, MediaKind};
 
@@ -156,6 +156,8 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
                 .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         );
     let mut rows = 0.0_f32;
+    // What wrapped lines are taller than a fact.
+    let mut extra = 0.0_f32;
     match &media.info {
         None => {
             card = card.child(
@@ -178,10 +180,11 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
                 false,
             );
             rows = 1.0 + lines.len() as f32;
+            let line_h = reading_line(FS_SMALL, lines.len());
+            extra = lines.len() as f32 * (line_h - LINE_H_SMALL);
             for line in lines {
                 card = card.child(
-                    El::text(line, FS_SMALL, muted())
-                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+                    El::text(line, FS_SMALL, muted()).size(Size::Grow(1.0), Size::Fixed(line_h)),
                 );
             }
         }
@@ -195,6 +198,7 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
     let card_h = 2.0 * SPACE_LG
         + 2.0 * (LINE_H_SMALL + SPACE_XS)
         + rows * (LINE_H_SMALL + SPACE_XS)
+        + extra
         + CONTROL_COMPACT;
     let playing = state.media_player_active() && !state.media_player_paused();
     let (play_label, play_aria) = if playing {

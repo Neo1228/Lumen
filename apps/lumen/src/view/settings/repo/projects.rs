@@ -131,7 +131,7 @@ fn repo_row(
         row()
             .size(Size::Grow(1.0), Size::Fixed(56.0))
             .align(Align::Center)
-            .padding(Edges::xy(if indent { 36.0 } else { SPACE_2XL }, 0.0))
+            .padding(Edges::xy(if indent { SPACE_4XL } else { SPACE_2XL }, 0.0))
             .gap(SPACE_MD)
             .child(
                 row()

@@ -67,12 +67,10 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
     let accent = mood_color(mood);
     let body = body_color();
     let eye_y = 25.0 + lift;
-    let eye_h = if mood == PetMood::Review || hovered {
-        2.0
-    } else if mood == PetMood::Waiting {
-        3.0
-    } else {
-        4.0
+    let eye_h = match (mood, hovered) {
+        (PetMood::Review, _) | (_, true) => 2.0,
+        (PetMood::Waiting, _) => 3.0,
+        _ => 4.0,
     };
     let eye_w = if mood == PetMood::Waiting { 3.0 } else { 4.0 };
     let mut label = tr_args("shell.pet.aria", &[("mood", Arg::Str(mood.label()))]);
@@ -82,6 +80,7 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
     let mut pet = row()
         .key("pet.overlay")
         .role("button")
+        .control()
         .label(label)
         .size(Size::Fixed(PET_SIZE), Size::Fixed(PET_SIZE))
         .absolute(

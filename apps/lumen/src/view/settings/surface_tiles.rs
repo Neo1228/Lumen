@@ -13,7 +13,7 @@ use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
 use crate::view::theme::{
     FS_BODY, FS_EMPHASIS, FS_SMALL, ICON_LG, ICON_MD, ICON_SM, ICON_XL, LINE_H_BODY, LINE_H_SMALL,
     RADIUS_LG, RADIUS_MD, RADIUS_XS, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
-    accent, accent_ink, fg_text, muted, over, raised, wash,
+    accent, accent_ink, fg_text, muted, over, raised, reading_height, reading_line, wash,
 };
 use crate::view::widgets::{fixed_label, is_hovered, line_label_semibold};
 use lumen_state::AgentSurface;
@@ -23,7 +23,7 @@ const WELL_H: f32 = 292.0;
 /// Padding of the well around the mini window.
 const WELL_PAD: f32 = 12.0;
 /// Tile height with a one-line description: the padding, the well, the title and the description.
-/// Each further description line adds [`DESC_LINE_H`].
+/// A longer description takes its own height instead of [`DESC_LINE_H`].
 const TILE_H: f32 = 3.0 * SPACE_LG + WELL_H + LINE_H_BODY + SPACE_XS + DESC_LINE_H;
 const DESC_LINE_H: f32 = LINE_H_SMALL;
 /// Gap between the tiles.
@@ -482,24 +482,26 @@ fn tile(
     let desc_lines = description_lines(description, tile_w);
     let mut desc = col().size(
         Size::Fixed(well_w),
-        Size::Fixed(DESC_LINE_H * desc_lines.len().max(1) as f32),
+        Size::Fixed(reading_height(FS_SMALL, desc_lines.len())),
     );
+    let line_h = reading_line(FS_SMALL, desc_lines.len());
     for line in &desc_lines {
         desc = desc.child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H))
+                .size(Size::Grow(1.0), Size::Fixed(line_h))
                 .padding(Edges {
                     left: 34.0,
                     top: 0.0,
                     right: 0.0,
                     bottom: 0.0,
                 })
-                .child(fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL)),
+                .child(fixed_label(line, FS_SMALL, muted(), line_h)),
         );
     }
     let body = col()
         .key(key)
         .role("radio")
+        .control()
         .label(title.to_owned())
         .checked(selected)
         .focusable(true)
@@ -568,7 +570,7 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
     .max()
     .unwrap_or(1)
     .max(1);
-    let tile_h = TILE_H + DESC_LINE_H * (lines - 1) as f32;
+    let tile_h = TILE_H - DESC_LINE_H + reading_height(FS_SMALL, lines);
     let chat = tile(
         state,
         &format!("{kp}settings.agents.surface.chat"),

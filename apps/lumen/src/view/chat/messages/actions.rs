@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_XS;
-use crate::view::theme::{CONTROL, CONTROL_COMPACT, FS_SMALL, ICON_MD, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, FS_SMALL, ICON_MD, LINE_H_SMALL, SPACE_LG};
 
 /// Hover group of a message row: any of its hit rows or its own action buttons
 /// (`msg.hit.{index}.{session_id}.…` / `msg.act.{index}.{session_id}.…`), matched in place
@@ -194,18 +194,22 @@ pub(in crate::view) fn user_actions_item(
     ));
     let buttons_w = 24.0 * 3.0 + 8.0 + if stamp_w > 0.0 { stamp_w + 4.0 } else { 0.0 };
     let buttons = buttons.size(Size::Fixed(buttons_w), Size::Fixed(CONTROL_COMPACT));
-    let height = USER_ACTIONS_H;
+    // The strip ends with its buttons: the gap under it stays clear of a link on the first line
+    // of the response.
+    let strip = row()
+        .key(format!("msg.hit.{index}.{session_id}.actions"))
+        .role("presentation")
+        .label(tr("chat.composer.aria"))
+        .size(Size::Fixed(chat_w), Size::Fixed(USER_ACTIONS_H - SPACE_LG))
+        .padding(edges(0.0, SPACE_XS, 0.0, 0.0))
+        .on_press(|s: &mut State| s.focus_composer())
+        .child(spacer())
+        .child(buttons);
     (
-        height,
-        row()
-            .key(format!("msg.hit.{index}.{session_id}.actions"))
-            .role("presentation")
-            .label(tr("chat.composer.aria"))
-            .size(Size::Fixed(chat_w), Size::Fixed(height))
-            .padding(edges(0.0, SPACE_XS, 0.0, 0.0))
-            .on_press(|s: &mut State| s.focus_composer())
-            .child(spacer())
-            .child(buttons),
+        USER_ACTIONS_H,
+        col()
+            .size(Size::Fixed(chat_w), Size::Fixed(USER_ACTIONS_H))
+            .child(strip),
     )
 }
 

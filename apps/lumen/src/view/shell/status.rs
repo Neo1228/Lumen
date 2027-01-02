@@ -152,10 +152,7 @@ fn icon_button(
     let hovered = is_hovered(state, key);
     let lit = hovered || active;
     row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
+        .button(key, label)
         .size(Size::Fixed(ICON_BTN), Size::Fixed(ICON_BTN))
         .center()
         .on_press(press)
@@ -198,10 +195,7 @@ fn segment_toggle(
         0.0
     });
     let mut el = row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
+        .button(key, label)
         .size(Size::Fixed(w), Size::Fixed(CHIP_H))
         .radius(RADIUS_SM)
         .padding(edges(CHIP_PAD, 0.0, CHIP_PAD, 0.0))
@@ -281,10 +275,7 @@ fn attention_pill(state: &State) -> Option<El> {
         );
     Some(
         row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .focusable(true)
+            .button(key, label)
             .size(
                 Size::Fixed(2.0 * 6.0 + 12.0 + 4.0 + count_w),
                 Size::Fixed(CHIP_H),
@@ -432,10 +423,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
     // Left: cwd folder button, then the usage segment.
     bar = bar.child(
         row()
-            .key("status.files")
-            .role("button")
-            .label(cwd_label)
-            .focusable(true)
+            .button("status.files", cwd_label)
             .size(Size::Fixed(ICON_BTN), Size::Fixed(ICON_BTN))
             .center()
             .on_press(|s: &mut State| s.show_files())
@@ -520,6 +508,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
             row()
                 .key("status.blame")
                 .role("button")
+                .control()
                 .label(tr_args(
                     "shell.status.open_commit",
                     &[("commit", Arg::Str(full))],
@@ -578,6 +567,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
             row()
                 .key("status.pet")
                 .role("button")
+                .control()
                 .label(tr_args(
                     "shell.status.pet_label",
                     &[("label", Arg::Str(&label)), ("text", Arg::Str(text))],

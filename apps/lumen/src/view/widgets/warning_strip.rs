@@ -7,7 +7,7 @@ use crate::view::prelude::*;
 use crate::view::text::{text_width_px, wrap_to_width};
 use crate::view::theme::{
     ALPHA_HOVER, CONTROL_COMPACT, FS_SMALL, ICON_MD, LINE_H_SMALL, SPACE_LG, SPACE_MD, SPACE_XL,
-    SPACE_XS, fg_text, over,
+    SPACE_XS, fg_text, over, reading_height, reading_line,
 };
 use crate::view::widgets::hairline;
 
@@ -37,8 +37,7 @@ pub(in crate::view) fn warning_strip(
     let inner_w = (width - 32.0).max(80.0);
     let text_budget = (inner_w - 14.0 - 8.0 - 12.0 - actions_w).max(60.0);
     let lines = wrap_to_width(message, FS_SMALL, text_budget, true);
-    let line_count = lines.len().max(1) as f32;
-    let text_h = (line_count * LINE_H_SMALL).max(24.0);
+    let text_h = reading_height(FS_SMALL, lines.len()).max(24.0);
     let row_h = (text_h + 16.0).max(40.0);
     let total_h = row_h + 1.0;
     let amber = crate::view::brand::SEARCH_AMBER;
@@ -57,11 +56,12 @@ pub(in crate::view) fn warning_strip(
         .size(Size::Fixed(text_budget), Size::Fixed(text_h))
         .gap(0.0)
         .justify(Justify::Center);
+    let line_h = reading_line(FS_SMALL, lines.len());
     for line in lines {
         text_col = text_col.child(
             El::text(line, FS_SMALL, fg_text())
                 .medium()
-                .size(Size::Fixed(text_budget), Size::Fixed(LINE_H_SMALL)),
+                .size(Size::Fixed(text_budget), Size::Fixed(line_h)),
         );
     }
     let mut actions_row = row()

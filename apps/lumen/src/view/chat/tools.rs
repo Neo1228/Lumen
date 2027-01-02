@@ -322,6 +322,7 @@ pub(in crate::view) fn activity_row_from_note(
     let mut row_el = row()
         .key(toggle_key)
         .role("button")
+        .control()
         .checked(expanded)
         .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
@@ -388,6 +389,7 @@ pub(in crate::view) fn activity_row_from_note(
                 crate::view::widgets::press::Pressable::new(key, path_detail.to_owned()).build(
                     row()
                         .role("link")
+                        .control()
                         .label(lumen_core::visible::reveal(path_detail).into_owned())
                         .size_px(target_w.min(room), CONTROL_COMPACT)
                         .align(Align::Center)

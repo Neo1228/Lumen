@@ -86,7 +86,7 @@ fn item(
         .sum();
     let text_w = (width - actions_w - 16.0).max(40.0);
     let mut text = col()
-        .size(Size::Fixed(text_w), Size::Fixed(ROW_H - 4.0))
+        .size(Size::Fixed(text_w), Size::Fixed(ROW_H - SPACE_XS))
         .justify(Justify::Center)
         .child(line_label_medium(
             &fit_text(title, FS_SMALL, text_w, true),
@@ -814,14 +814,7 @@ fn setup_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<El>
 
 /// Text on as many lines as it needs.
 fn wrapped(text: &str, color: Color, width: f32) -> El {
-    let count = crate::view::text::wrap_to_width(text, FS_SMALL, width, false)
-        .len()
-        .clamp(1, 8);
-    let line_h = LINE_H_SMALL;
-    El::text(text.to_owned(), FS_SMALL, color)
-        .wrap()
-        .max_lines(count as u16)
-        .size(Size::Fixed(width), Size::Fixed(line_h * count as f32))
+    crate::view::widgets::clamped_paragraph(text, FS_SMALL, color, width, 8).0
 }
 
 /// The dialog, when one is open.

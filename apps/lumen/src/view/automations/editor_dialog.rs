@@ -4,7 +4,7 @@ use super::*;
 use crate::view::theme::{
     CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, LINE_H_BODY,
     LINE_H_SMALL, RADIUS_MD, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, dim, edges, muted,
-    red,
+    reading_height, reading_line, red,
 };
 use crate::view::widgets::{line_label, line_label_semibold};
 
@@ -425,7 +425,7 @@ pub(super) fn delete_dialog(state: &State, width: f32, height: f32) -> El {
         inner,
         false,
     );
-    let detail_h = DETAIL_LINE_H * detail.len() as f32;
+    let detail_h = reading_height(FS_SMALL, detail.len());
     let dialog_h =
         2.0 + 2.0 * DIALOG_PAD + DIALOG_TITLE_LINE + detail_h + FOOTER_H + 2.0 * DIALOG_GAP;
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
@@ -446,11 +446,14 @@ pub(super) fn delete_dialog(state: &State, width: f32, height: f32) -> El {
         .child(
             col()
                 .size(Size::Fixed(inner), Size::Fixed(detail_h))
-                .children(
-                    detail
-                        .iter()
-                        .map(|line| fixed_label(line, FS_SMALL, muted(), DETAIL_LINE_H)),
-                ),
+                .children(detail.iter().map(|line| {
+                    fixed_label(
+                        line,
+                        FS_SMALL,
+                        muted(),
+                        reading_line(FS_SMALL, detail.len()),
+                    )
+                })),
         )
         .child(
             row()

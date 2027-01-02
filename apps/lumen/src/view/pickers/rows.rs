@@ -194,6 +194,7 @@ fn command_row(
     let mut row_el = row()
         .key(key)
         .role("option")
+        .control()
         .label(if let Some(reason) = &disabled {
             format!("{shown_label}, {reason}") // i18n-ignore
         } else {
@@ -680,6 +681,7 @@ fn jump_option_row(
     let mut item = row()
         .key(key)
         .role("option")
+        .control()
         .label(entry.label.clone())
         .access(AccessInfo::default().with_description(entry.detail.clone()))
         .selected(selected)
@@ -742,6 +744,7 @@ fn picker_option_row(
     let mut item = row()
         .key(key)
         .role("option")
+        .control()
         .label(aria_label)
         .selected(selected)
         // Roving focus: only the active row is in the focus order.
@@ -827,6 +830,7 @@ pub(in crate::view) fn model_row(
     let mut item = row()
         .key(format!("pick.{}::{}", model.provider, model.id))
         .role("option")
+        .control()
         .label(accessible)
         .selected(selected)
         .focusable(hovered)

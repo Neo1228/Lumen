@@ -6,7 +6,7 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL, FS_TITLE, LINE_H_SMALL, SCRIM_ALPHA, SPACE_3XL,
-    SPACE_MD, fg_body, fg_text, muted,
+    SPACE_MD, fg_body, fg_text, muted, reading_height, reading_line,
 };
 use crate::view::widgets::{
     dialog_surface, line_label, line_label_semibold, modal_overlay, scrim, spacer,
@@ -60,17 +60,21 @@ fn info_row(label: &str, value: &str, width: f32) -> El {
         let rest = lines.split_off(1).join(" ");
         lines.push(fit_text(&rest, FS_SMALL, value_w, false));
     }
-    let mut column = col().size(Size::Fixed(value_w), Size::Fixed(16.0 * lines.len() as f32));
+    let mut column = col().size(
+        Size::Fixed(value_w),
+        Size::Fixed(reading_height(FS_SMALL, lines.len())),
+    );
+    let line_h = reading_line(FS_SMALL, lines.len());
     for text in &lines {
         column = column.child(
             El::text(text.clone(), FS_SMALL, fg_body())
-                .size(Size::Fixed(value_w), Size::Fixed(LINE_H_SMALL)),
+                .size(Size::Fixed(value_w), Size::Fixed(line_h)),
         );
     }
     row()
         .size(
             Size::Grow(1.0),
-            Size::Fixed(SPACE_MD + LINE_H_SMALL * lines.len().max(1) as f32),
+            Size::Fixed(SPACE_MD + reading_height(FS_SMALL, lines.len())),
         )
         .gap(SPACE_MD)
         .align(Align::Center)

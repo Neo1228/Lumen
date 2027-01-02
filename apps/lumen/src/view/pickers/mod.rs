@@ -7,7 +7,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::pickers::rows::{jump_list_items, picker_items};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{CONTROL, ROW_DETAIL_H, SPACE_MD};
+use crate::view::theme::{CONTROL, HAIRLINE, ROW_DETAIL_H, SPACE_MD};
 use crate::view::widgets::keys::{KeyStyle, key_cap};
 use crate::view::widgets::{hairline, is_hovered, keycap, modal_overlay, scrim, spacer};
 use lumen_framework::{AccessInfo, Live};
@@ -47,4 +47,4 @@ const QUICK_HEADER_H: f32 = ROW_DETAIL_H;
 const QUICK_FOOTER_H: f32 = ROW_DETAIL_H;
 const QUICK_LIST_PAD: f32 = SPACE_MD;
 /// Header + rule + list padding + footer rule + footer.
-const QUICK_CHROME_H: f32 = QUICK_HEADER_H + 1.0 + 2.0 * QUICK_LIST_PAD + 1.0 + QUICK_FOOTER_H;
+const QUICK_CHROME_H: f32 = QUICK_HEADER_H + 2.0 * (HAIRLINE + QUICK_LIST_PAD) + QUICK_FOOTER_H;

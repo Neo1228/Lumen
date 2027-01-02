@@ -3,7 +3,7 @@
 
 use crate::view::theme::{
     CONTROL, FS_BODY, FS_SMALL, LINE_H_BODY, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_XL, divider,
-    fg_text, muted, red,
+    fg_text, muted, reading_line, red,
 };
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -84,8 +84,10 @@ impl Column {
 
     /// Wrapped explanation text.
     fn paragraph(&mut self, text: &str, color: Color) {
-        for line in wrap_to_width(text, FS_SMALL, self.width, false) {
-            self.add(LINE_H, text_line(&line, color, self.width));
+        let lines = wrap_to_width(text, FS_SMALL, self.width, false);
+        let line_h = reading_line(FS_SMALL, lines.len());
+        for line in lines {
+            self.add(line_h, text_line(&line, color, self.width));
         }
     }
 }

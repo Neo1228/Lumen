@@ -307,7 +307,7 @@ fn shortcut_keycap(text: &str) -> El {
             height: CONTROL_INNER,
             font: FS_SMALL,
             radius: RADIUS_XS,
-            pad_x: 6.5,
+            pad_x: SPACE_SM,
             min_width: shortcut_cap_width(text),
             fill,
             border: over(wash(t().border, alpha), fill),

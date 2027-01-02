@@ -182,7 +182,7 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
 
 /// Height of `text` wrapped to `w` by [`wrapped`].
 pub(super) fn wrapped_h(text: &str, w: f32, font: f32) -> f32 {
-    lumen_framework::scale::line_height(font) * wrap_to_width(text, font, w, false).len() as f32
+    lumen_framework::scale::reading_height(font, wrap_to_width(text, font, w, false).len())
 }
 
 /// Text wrapped to `w`, one fixed-height line per row.

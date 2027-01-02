@@ -8,7 +8,7 @@ use crate::view::i18n::{align_start, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::rail::{HistoryDir, history_button};
 use crate::view::theme::{
-    CONTROL_COMPACT, CONTROL_LARGE, FS_EMPHASIS, FS_SMALL, ICON_MD, RADIUS_MD, RADIUS_XS, SPACE_MD,
+    CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL, FS_TITLE, ICON_MD, RADIUS_MD, RADIUS_XS, SPACE_MD,
     canvas, divider, edges, fg_text, frame_divider, muted,
 };
 use crate::view::widgets::ElExt as _;
@@ -162,7 +162,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         .radius(RADIUS_MD),
         |s: &mut State| s.close_open_page(),
     );
-    // Page header: 14px semibold title at the 24px gutter, actions at the far right, on the page
+    // Page header: 18px semibold title at the 24px gutter, actions at the far right, on the page
     // surface itself (no tinted band), 51px plus the hairline below.
     row()
         .key(format!("page.header.{}", kind.key()))
@@ -175,7 +175,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
             row()
                 .heading(1)
                 .label(title.clone())
-                .child(line_label_semibold(&title, FS_EMPHASIS, fg_text())),
+                .child(line_label_semibold(&title, FS_TITLE, fg_text())),
         )
         .child(spacer())
         .then_if(kind == PageKind::Skills, |el| {

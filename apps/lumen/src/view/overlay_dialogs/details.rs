@@ -9,7 +9,7 @@ use crate::view::shell::dialogs_new::wash;
 use crate::view::theme::{
     ALPHA_HOVER, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION,
     FS_EMPHASIS, FS_SMALL, ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG,
-    RADIUS_MD, SPACE_3XL, SPACE_XL, control_border, red,
+    RADIUS_MD, SPACE_3XL, SPACE_SM, SPACE_XL, control_border, red,
 };
 use crate::view::widgets::{line_label, line_label_medium, line_label_semibold};
 
@@ -578,7 +578,7 @@ fn notes_field(
             .size(Size::Fixed(inner_w), Size::Fixed(NOTES_H))
             .child(
                 row()
-                    .size(Size::Fixed(inner_w + 6.0), Size::Fixed(NOTES_H + 6.0))
+                    .size(Size::Fixed(inner_w + 6.0), Size::Fixed(NOTES_H + SPACE_SM))
                     .radius(RADIUS_LG)
                     .border(over(ring, t().surface_raised), 3.0)
                     .absolute(-3.0, -3.0),

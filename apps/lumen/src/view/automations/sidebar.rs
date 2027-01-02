@@ -61,6 +61,7 @@ fn workspace_mode_rows(state: &State, fresh: bool, inner: f32) -> Vec<El> {
                     existing_w,
                 )
                 .role("radio")
+                .control()
                 .on_press(|s: &mut State| s.automation_editor_set_fresh_worktree(false)),
             )
             .child(
@@ -72,6 +73,7 @@ fn workspace_mode_rows(state: &State, fresh: bool, inner: f32) -> Vec<El> {
                     existing_w,
                 )
                 .role("radio")
+                .control()
                 .on_press(|s: &mut State| s.automation_editor_set_fresh_worktree(true)),
             ),
     );
@@ -140,6 +142,7 @@ fn preset_rows(state: &State, chosen: AutomationPreset, inner: f32) -> Vec<El> {
             line_row = line_row.child(
                 checkable_button(state, &label, &key, chosen == preset, chip_w + extra)
                     .role("radio")
+                    .control()
                     .on_press(move |s: &mut State| s.automation_editor_set_preset(preset)),
             );
         }
@@ -346,6 +349,7 @@ fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec
                     policy_w,
                 )
                 .role("radio")
+                .control()
                 .on_press(|s: &mut State| {
                     s.automation_editor_set_catchup(crate::state::CatchUp::Skip)
                 }),
@@ -359,6 +363,7 @@ fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec
                     policy_w,
                 )
                 .role("radio")
+                .control()
                 .on_press(|s: &mut State| {
                     s.automation_editor_set_catchup(crate::state::CatchUp::Once)
                 }),
@@ -372,6 +377,7 @@ fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec
                     policy_w,
                 )
                 .role("radio")
+                .control()
                 .on_press(|s: &mut State| {
                     s.automation_editor_set_catchup(crate::state::CatchUp::All)
                 }),

@@ -4,8 +4,9 @@ use super::*;
 use crate::state::UpdateAction;
 use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL};
 use crate::view::theme::{
-    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL,
-    RADIUS_SM, RADIUS_XS, SPACE_XS, accent, divider, green, red, yellow,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, HAIRLINE, ICON_MD, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_SM, RADIUS_XS, SPACE_XS, accent, divider, green, reading_height,
+    reading_line, red, yellow,
 };
 use crate::view::widgets::{line_label, line_label_medium};
 
@@ -223,7 +224,7 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
                 |s: &mut State| s.close_update_dialog(),
             ),
         );
-    let panel_h = 2.0 * CONTROL_LARGE + 1.0;
+    let panel_h = 2.0 * CONTROL_LARGE + HAIRLINE;
     let widths = state.layout_widths();
     let left = (widths.rail + 8.0)
         .clamp(8.0, (width - panel_w - 8.0).max(8.0))
@@ -288,7 +289,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
         extras_h += LINE_H_SMALL + SPACE_MD;
     }
     if !notes_lines.is_empty() {
-        extras_h += LINE_H_SMALL + SPACE_MD + notes_lines.len() as f32 * 16.0 + 8.0;
+        extras_h += LINE_H_SMALL + SPACE_MD + reading_height(FS_SMALL, notes_lines.len()) + 8.0;
     }
     let panel_h = (2.0 * PANEL_PAD
         + 24.0
@@ -329,14 +330,14 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
         let mut notes_col = col()
             .size(
                 Size::Fixed(inner_w),
-                Size::Fixed(notes_lines.len() as f32 * 16.0),
+                Size::Fixed(reading_height(FS_SMALL, notes_lines.len())),
             )
             .gap(0.0);
         for line in &notes_lines {
-            notes_col = notes_col.child(
-                El::text(line.clone(), FS_SMALL, muted())
-                    .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
-            );
+            notes_col = notes_col.child(El::text(line.clone(), FS_SMALL, muted()).size(
+                Size::Fixed(inner_w),
+                Size::Fixed(reading_line(FS_SMALL, notes_lines.len())),
+            ));
         }
         content = content
             .child(line_label_medium(
@@ -480,6 +481,7 @@ fn notes_link(key: &str) -> El {
         .child(fixed_label(&label, FS_SMALL, t().info, LINE_H_SMALL))
         .on_press(|s: &mut State| s.update_open_release_notes())
         .role("link")
+        .control()
 }
 
 fn update_buttons(state: &State, available: bool, body: &str) -> Vec<El> {

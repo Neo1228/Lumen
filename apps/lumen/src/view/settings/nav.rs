@@ -13,9 +13,9 @@ use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
     ALPHA_FAINT, ALPHA_HOVER, ALPHA_HOVER_STRONG, ALPHA_PRESSED, ALPHA_TINT, CONTROL,
     CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, Elevation, FS_BODY, FS_EMPHASIS, FS_SMALL,
-    ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS,
-    SPACE_2XS, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, divider, edges, fg_text, muted,
-    sidebar_surface, wash,
+    HAIRLINE, ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
+    RADIUS_XS, SPACE_2XS, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, divider, edges,
+    fg_text, muted, reading_height, reading_line, sidebar_surface, wash,
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::icon_button;
@@ -434,10 +434,12 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
             &[("hidden", Arg::Usize(hidden))],
         );
         let lines = wrap_to_width(&text, FS_SMALL, width - 24.0, false);
-        let note_h = lines.len() as f32 * 16.0 + 12.0;
-        let mut note = col().size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 16.0));
+        let text_h = reading_height(FS_SMALL, lines.len());
+        let note_h = text_h + 12.0;
+        let mut note = col().size(Size::Grow(1.0), Size::Fixed(text_h));
+        let line_h = reading_line(FS_SMALL, lines.len());
         for line in &lines {
-            note = note.child(fixed_label(line, FS_SMALL, side_fg(65.0), LINE_H_SMALL));
+            note = note.child(fixed_label(line, FS_SMALL, side_fg(65.0), line_h));
         }
         out.push(
             row()
@@ -683,7 +685,7 @@ pub(in crate::view) fn settings_header(
     let title = tr(pane.title());
     let root = tr("settings.settings");
     let mut bar = row()
-        .size(Size::Fixed(width), Size::Fixed(HEADER_H - 1.0))
+        .size(Size::Fixed(width), Size::Fixed(HEADER_H - HAIRLINE))
         .padding(edges(
             if narrow { SPACE_LG } else { SPACE_XL },
             0.0,

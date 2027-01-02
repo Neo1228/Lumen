@@ -19,6 +19,7 @@ use crate::view::settings::rows::SettingsCols;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     CONTROL, CONTROL_LARGE, FS_DISPLAY, FS_SMALL, ICON_MD, RADIUS_MD, SPACE_MD, fg_text, muted,
+    reading_height, reading_line,
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
@@ -82,12 +83,12 @@ pub(super) fn hint_lines(text: &str, width: f32) -> Vec<String> {
 pub(super) fn hint_block(lines: &[String], color: Color, width: f32) -> El {
     let mut block = col().size(
         Size::Fixed(width),
-        Size::Fixed(lines.len() as f32 * DESC_LINE_H_PX),
+        Size::Fixed(reading_height(DESC_FS_PX, lines.len())),
     );
     for line in lines {
         block = block.child(El::text(line.clone(), DESC_FS_PX, color).size(
             Size::Fixed(text_width_px(line, DESC_FS_PX, false) + 1.0),
-            Size::Fixed(DESC_LINE_H_PX),
+            Size::Fixed(reading_line(DESC_FS_PX, lines.len())),
         ));
     }
     block

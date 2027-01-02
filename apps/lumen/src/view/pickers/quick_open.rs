@@ -4,7 +4,8 @@ use super::*;
 use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 use crate::view::field::{FieldLook, query_line};
 use crate::view::theme::{
-    FS_CAPTION, FS_SMALL, ICON_MD, RADIUS_MD, RADIUS_PILL, divider, fg_text, muted, over, wash,
+    CONTROL_INNER, FS_CAPTION, FS_SMALL, ICON_MD, RADIUS_MD, RADIUS_PILL, divider, fg_text, muted,
+    over, wash,
 };
 use crate::view::widgets::line_label;
 
@@ -68,10 +69,10 @@ pub(super) fn quick_keycap(key: &str) -> El {
     key_cap(
         key,
         KeyStyle {
-            height: 21.0,
+            height: CONTROL_INNER,
             font: FS_CAPTION,
             radius: RADIUS_PILL,
-            pad_x: 8.5,
+            pad_x: SPACE_MD,
             min_width: 0.0,
             fill: wash(t().fill, 89),
             border: over(wash(border, (f32::from(border.a) * 0.6) as u8), surface),

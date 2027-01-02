@@ -1,7 +1,7 @@
 //! The words under a choice of the last step.
 
 use super::*;
-use crate::view::theme::{FS_SMALL, LINE_H_SMALL, SPACE_MD};
+use crate::view::theme::{FS_SMALL, LINE_H_SMALL, SPACE_MD, reading_height, reading_line};
 
 /// The sentence of a choice, in as many lines as it needs, and their height beyond the first.
 pub(super) fn choice_words(text: &str, width: f32) -> (El, f32) {
@@ -12,13 +12,13 @@ pub(super) fn choice_words(text: &str, width: f32) -> (El, f32) {
         width - 2.0 * SPACE_MD - SPACE_MD - 12.0,
         false,
     );
-    let height = 16.0 * lines.len().max(1) as f32;
+    let height = reading_height(FS_SMALL, lines.len());
     let words = col().size(Size::Grow(1.0), Size::Fixed(height)).children(
         lines
             .iter()
-            .map(|line| fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL)),
+            .map(|line| fixed_label(line, FS_SMALL, muted(), reading_line(FS_SMALL, lines.len()))),
     );
-    (words, height - 16.0)
+    (words, height - LINE_H_SMALL)
 }
 
 #[cfg(test)]

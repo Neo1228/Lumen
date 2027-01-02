@@ -453,6 +453,7 @@ fn disabled_button(key: &str, label: &str) -> El {
     row()
         .key(key.to_owned())
         .role("button")
+        .control()
         .label(label.to_owned())
         .access(AccessInfo::default().with_disabled(true))
         .size(Size::Fixed(label_w + 24.0), Size::Fixed(ACTION_H))

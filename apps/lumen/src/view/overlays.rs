@@ -5,7 +5,8 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
-    FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_MD, fg_text, muted, over,
+    FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_MD, fg_text, muted, over, reading_height,
+    reading_line,
 };
 use crate::view::widgets::{fixed_label, overlay_root};
 use lumen_i18n::Arg;
@@ -527,7 +528,7 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
         .map(|line| text_width_px(line, FS_SMALL, false))
         .fold(0.0_f32, f32::max);
     let w = (widest + 24.0).min(320.0);
-    let h = lines.len() as f32 * 16.0 + 12.0;
+    let h = reading_height(FS_SMALL, lines.len()) + 12.0;
     let below_y = pointer.1 + 18.0;
     let above = below_y + h + 4.0 > height;
     let x = (pointer.0 + 12.0).clamp(4.0, (width - w - 4.0).max(4.0));
@@ -536,10 +537,14 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
     let arrow_x = (pointer.0 - 5.0).clamp(x + 6.0, (x + w - 16.0).max(x + 6.0));
     let arrow_y = if above { y + h - 6.0 } else { y - 4.0 };
     let mut text_col = col()
-        .size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 16.0))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(reading_height(FS_SMALL, lines.len())),
+        )
         .gap(0.0);
+    let line_h = reading_line(FS_SMALL, lines.len());
     for line in &lines {
-        text_col = text_col.child(fixed_label(line, FS_SMALL, t().surface, LINE_H_SMALL));
+        text_col = text_col.child(fixed_label(line, FS_SMALL, t().surface, line_h));
     }
     let tip = row()
         .key("tooltip")

@@ -31,6 +31,7 @@ pub(super) fn attention_panel(state: &State, width: f32, height: f32) -> El {
         let el = row()
             .key(key)
             .role("menuitem")
+            .control()
             .label(format!("{} · {}", item.title, item.detail))
             .focusable(true)
             .size(Size::Fixed(inner), Size::Fixed(ROW_DETAIL_H))

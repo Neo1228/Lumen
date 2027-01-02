@@ -6,8 +6,9 @@ use crate::theme_tokens::{SPACE_MD, SPACE_SM};
 use crate::view::field::{FieldLook, query_line};
 use crate::view::theme::{
     ALPHA_EDGE, ALPHA_FAINT, ALPHA_HOVER_STRONG, ALPHA_ROW_HOVER, ALPHA_TINT, CONTROL,
-    CONTROL_COMPACT, CONTROL_LARGE, Elevation, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, ICON_LG,
-    ICON_MD, ICON_SM, RADIUS_LG, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over,
+    CONTROL_COMPACT, CONTROL_LARGE, Elevation, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL,
+    HAIRLINE, ICON_LG, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted,
+    over,
 };
 use crate::view::widgets::menu::MenuItem;
 use crate::view::widgets::{line_label, line_label_medium};
@@ -128,6 +129,7 @@ pub(super) fn jump_filter_menu(state: &State, left: f32, top: f32, width: f32, h
         .leading(check)
         .build(state, move |s: &mut State| s.set_jump_filter(filter))
         .role("menuitemradio")
+        .control()
         .checked(selected);
         menu = menu.child(item);
     }
@@ -212,6 +214,7 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
             .build(
                 row()
                     .role("button")
+                    .control()
                     .size(Size::Fixed(pill_w), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_MD)
                     .border(over(t().border, t().surface_raised), 1.0)
@@ -303,7 +306,7 @@ pub(super) fn jump_filter_chips(state: &State) -> El {
 /// `Enter Open  Esc Close  ↑↓ Move  Tab Filter` in 11px, inset with the rows.
 pub(super) fn jump_footer() -> El {
     let mut footer = row()
-        .size(Size::Grow(1.0), Size::Fixed(JUMP_FOOTER_H - 1.0))
+        .size(Size::Grow(1.0), Size::Fixed(JUMP_FOOTER_H - HAIRLINE))
         .padding(Edges::xy(SPACE_3XL, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)

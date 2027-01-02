@@ -3,9 +3,9 @@
 use super::*;
 use crate::view::theme::{
     ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER, FS_CAPTION, FS_SMALL, FS_TITLE, ICON_LG,
-    LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H,
-    SPACE_2XL, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XS, accent, dim, edges, fg_body, muted, red,
-    wash,
+    LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, RADIUS_PILL, RADIUS_SM, RADIUS_XS,
+    ROW_DETAIL_H, SPACE_2XL, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XS, accent, dim, edges, fg_body,
+    muted, red, wash,
 };
 
 pub(super) fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) -> El {
@@ -336,7 +336,7 @@ fn agent_cursor_marks(
             )),
     );
     if cursor.pulse > 0 {
-        let ring = 22.0;
+        let ring = CONTROL_COMPACT;
         let rx = (cx - ring / 2.0 + 6.0).max(0.0);
         let ry = (cy - ring / 2.0 + 8.0).max(0.0);
         marks.push(
@@ -345,7 +345,7 @@ fn agent_cursor_marks(
                 .size(Size::Fixed(ring), Size::Fixed(ring))
                 .absolute(rx, ry)
                 .border(accent(), 2.0)
-                .radius(ring / 2.0),
+                .radius(RADIUS_PILL),
         );
     }
     marks

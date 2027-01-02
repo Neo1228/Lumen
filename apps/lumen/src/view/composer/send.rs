@@ -70,6 +70,7 @@ pub(super) fn send_button(state: &State) -> El {
         .radius(RADIUS_PILL)
         .center()
         .role("button")
+        .control()
         .label(label);
     if !send_disabled {
         button = button.on_press(|s: &mut State| {

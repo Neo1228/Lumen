@@ -10,7 +10,8 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::{
     ALPHA_DIM, ALPHA_PRESSED, ALPHA_TINT, ALPHA_TRACK, CONTROL_INNER, FS_CAPTION, FS_SMALL,
-    LINE_H_SMALL, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS, divider, fg_text, muted,
+    HAIRLINE, LINE_H_SMALL, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS, divider, fg_text,
+    muted,
 };
 use crate::view::widgets::hairline;
 
@@ -21,7 +22,7 @@ const MENU_ROW_H: f32 = CONTROL_INNER;
 /// Space between blocks of a document.
 const GAP_H: f32 = SPACE_XS;
 /// Height of a rule between blocks.
-const RULE_H: f32 = 2.0 * SPACE_XS + 1.0;
+const RULE_H: f32 = 2.0 * SPACE_XS + HAIRLINE;
 
 pub(super) fn popup_shell(width: f32, height: f32) -> El {
     col()
@@ -80,7 +81,7 @@ fn span_el(span: &MdSpan) -> El {
     let size = Size::Fixed(width.ceil() + 1.0);
     match span.style {
         MdStyle::Code => El::mono(span.text.clone(), FS_SMALL, fg_text())
-            .size(size, Size::Fixed(ROW_H - 1.0))
+            .size(size, Size::Fixed(ROW_H - HAIRLINE))
             .fill(fg_u8(ALPHA_TINT))
             .radius(RADIUS_XS),
         MdStyle::Bold => El::text(span.text.clone(), FS_SMALL, fg_text())

@@ -9,8 +9,8 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{
-    FS_CAPTION, ICON_SM, LINE_H_SMALL, RADIUS_SM, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, edges,
-    fg_text, muted,
+    FS_CAPTION, ICON_SM, LINE_H_SMALL, RADIUS_SM, SPACE_MD, SPACE_SM, SPACE_XL, edges, fg_text,
+    muted,
 };
 use lumen_i18n::Arg;
 use std::borrow::Cow;
@@ -35,14 +35,16 @@ pub(super) fn note_row(state: &State, width: f32, note: &crate::state::ReviewNot
     let sent_tag = tr("scm.sent_tag");
     let tag = if note.sent { sent_tag.as_str() } else { "" };
     let name = format!("{tag}{base} ·");
-    let natural_w = text_width(&name, FS_CAPTION, false) + 1.0;
+    let natural_w = text_width(&name, FS_CAPTION, false);
     let name_w = natural_w.min((width * 0.5).round());
     let shown_name = if natural_w <= name_w {
         name
     } else {
         fit_text(&name, FS_CAPTION, name_w, false)
     };
-    let budget = (width - 16.0 - chip_w - 8.0 - 36.0 - name_w - SPACE_XS).max(40.0);
+    // The dot has the same space after it as before it.
+    let space = text_width("· ·", FS_CAPTION, false) - 2.0 * text_width("·", FS_CAPTION, false);
+    let budget = (width - 16.0 - chip_w - 8.0 - 36.0 - name_w - space).max(40.0);
     let body = if note.body.contains('\n') {
         Cow::Owned(note.body.replace('\n', " "))
     } else {
@@ -79,7 +81,7 @@ pub(super) fn note_row(state: &State, width: f32, note: &crate::state::ReviewNot
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
-                    .gap(SPACE_XS)
+                    .gap(space)
                     .child(
                         El::text(shown_name, FS_CAPTION, ink)
                             .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),

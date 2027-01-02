@@ -104,6 +104,7 @@ pub(super) fn browser_suggestions(
             row()
                 .key(key.clone())
                 .role("option")
+                .control()
                 .label(entry.url.clone())
                 .focusable(true)
                 .size(Size::Fixed(inner), Size::Fixed(row_h))

@@ -13,7 +13,7 @@ use crate::view::settings::rows::{
 use crate::view::text::fit_text;
 use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_MD,
-    LINE_H_SMALL, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL,
+    LINE_H_SMALL, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, reading_height, reading_line,
 };
 use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::line_label_medium;
@@ -108,10 +108,11 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
         list = list.child(card_el);
     }
     let hint_lines = crate::view::text::wrap_help(&hint, FS_SMALL, inner_w);
-    let hint_h = 16.0 * hint_lines.len().max(1) as f32;
+    let hint_h = reading_height(FS_SMALL, hint_lines.len());
     let mut hint_col = col().size(Size::Grow(1.0), Size::Fixed(hint_h));
+    let line_h = reading_line(FS_SMALL, hint_lines.len());
     for line in &hint_lines {
-        hint_col = hint_col.child(fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL));
+        hint_col = hint_col.child(fixed_label(line, FS_SMALL, muted(), line_h));
     }
     let height = PAD + 20.0 + 4.0 + hint_h + 12.0 + list_h + PAD;
     col()
@@ -626,12 +627,12 @@ pub(in crate::view) fn browser_dialog_overlay(
             inner_w,
         );
         let lines = crate::view::text::wrap_help(&description, FS_SMALL, inner_w);
-        let desc_h = lines.len().max(1) as f32 * 16.0;
+        let desc_h = reading_height(FS_SMALL, lines.len());
         let mut desc_col = col().size_px(inner_w, desc_h);
+        let line_h = reading_line(FS_SMALL, lines.len());
         for line in lines {
             desc_col = desc_col.child(
-                El::text(line, FS_SMALL, crate::view::theme::muted())
-                    .size_px(inner_w, LINE_H_SMALL),
+                El::text(line, FS_SMALL, crate::view::theme::muted()).size_px(inner_w, line_h),
             );
         }
         let mut body = col()

@@ -38,6 +38,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
         let mut b = crate::view::widgets::press::Pressable::new(key, tab_label(kind)).build(
             col()
                 .role("tab")
+                .control()
                 .checked(active)
                 .size(Size::Fixed(len), Size::Fixed(HEADER_H))
                 .justify(Justify::Center)

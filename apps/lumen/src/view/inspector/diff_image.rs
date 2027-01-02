@@ -2,8 +2,8 @@
 //! skin or with a swipe split, under a caption naming what changed and a mode switch.
 
 use crate::view::theme::{
-    ALPHA_ROW_HOVER, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, LINE_H_SMALL, SPACE_LG, SPACE_MD,
-    SPACE_XS, accent, divider, fg_text, muted,
+    ALPHA_ROW_HOVER, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, HAIRLINE, LINE_H_SMALL, SPACE_LG,
+    SPACE_MD, SPACE_XS, accent, divider, fg_text, muted,
 };
 use lumen_editor::image_compare::CompareMode;
 use lumen_framework::Image;
@@ -105,7 +105,7 @@ pub(super) fn image_diff_panel(
     };
     let mut bar = row()
         .key("diff.image.toolbar")
-        .size(Size::Grow(1.0), Size::Fixed(TOOLBAR_H - 1.0))
+        .size(Size::Grow(1.0), Size::Fixed(TOOLBAR_H - HAIRLINE))
         .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)

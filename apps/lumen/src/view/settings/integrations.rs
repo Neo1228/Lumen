@@ -6,7 +6,7 @@
 use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_EMPHASIS, FS_SMALL, ICON_LG, ICON_XL, LINE_H_BODY,
     LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H, SPACE_LG, SPACE_MD, control_border, dim, fg_text, green,
-    red,
+    reading_height, red,
 };
 use lumen_integrations::accounts::{FieldKind, Provider, SignIn};
 
@@ -98,6 +98,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     row()
         .key(key)
         .role("button")
+        .control()
         .label(if cut {
             format!("{name}: {status_label}. {description}")
         } else {
@@ -107,7 +108,8 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
         .size(
             Size::Grow(1.0),
             Size::Fixed(
-                ROW_H.max(LINE_H_BODY + 2.0 * SPACE_MD + LINE_H_SMALL * desc_lines.len() as f32),
+                ROW_H
+                    .max(LINE_H_BODY + 2.0 * SPACE_MD + reading_height(FS_SMALL, desc_lines.len())),
             ),
         )
         .align(Align::Center)
@@ -119,7 +121,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
                 col()
                     .size(
                         Size::Fixed(text_w),
-                        Size::Fixed(LINE_H_BODY + LINE_H_SMALL * desc_lines.len() as f32),
+                        Size::Fixed(LINE_H_BODY + reading_height(FS_SMALL, desc_lines.len())),
                     )
                     .justify(Justify::Center)
                     .gap(0.0)

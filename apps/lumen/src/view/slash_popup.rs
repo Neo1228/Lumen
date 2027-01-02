@@ -459,6 +459,7 @@ fn suggestion_row(
     let mut line = row()
         .key(key)
         .role("option")
+        .control()
         .label(row_label)
         .checked(is_selected)
         .size(

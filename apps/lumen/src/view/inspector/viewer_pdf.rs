@@ -4,7 +4,7 @@
 use crate::view::theme::{
     ALPHA_EDGE, ALPHA_FAINT, ALPHA_GHOST, ALPHA_ROW_HOVER, CONTROL_COMPACT, FS_CAPTION, FS_SMALL,
     LINE_H_SMALL, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_XS, accent, divider, fg_text, muted,
-    sidebar_surface,
+    reading_height, reading_line, sidebar_surface,
 };
 
 use super::viewer::{
@@ -412,14 +412,14 @@ fn pdf_fallback_card(
         card_w - 28.0,
         false,
     );
-    let hint_h = 16.0 * hint_lines.len() as f32;
+    let hint_h = reading_height(FS_SMALL, hint_lines.len());
     let mut hint = col()
         .key("viewer.pdf.hint")
         .size(Size::Grow(1.0), Size::Fixed(hint_h));
+    let line_h = reading_line(FS_SMALL, hint_lines.len());
     for line in hint_lines {
-        hint = hint.child(
-            El::text(line, FS_SMALL, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
-        );
+        hint = hint
+            .child(El::text(line, FS_SMALL, muted()).size(Size::Grow(1.0), Size::Fixed(line_h)));
     }
     let card = col()
         .key("viewer.pdf.card")

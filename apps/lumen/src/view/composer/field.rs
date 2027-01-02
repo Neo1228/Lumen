@@ -84,6 +84,7 @@ pub(super) fn composer_image_chips(state: &State, chat_w: f32) -> El {
             row()
                 .key(format!("composer.image.{index}"))
                 .role("listitem")
+                .control()
                 .focusable(true)
                 .label(tr_args(
                     "chat.composer.image_aria",

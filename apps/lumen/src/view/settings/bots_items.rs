@@ -15,8 +15,8 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::fit_text;
 use crate::view::theme::{
-    ALPHA_ROW_HOVER, CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY,
-    LINE_H_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges, fg_text, muted,
+    ALPHA_ROW_HOVER, CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, HAIRLINE,
+    LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges, fg_text, muted,
 };
 use crate::view::widgets::spacer;
 use lumen_i18n::Arg;
@@ -235,7 +235,10 @@ fn item_card(
         .align(Align::Center)
         .child(
             col()
-                .size(Size::Fixed(text_w), Size::Fixed(ITEM_CARD_H - 14.0))
+                .size(
+                    Size::Fixed(text_w),
+                    Size::Fixed(ITEM_CARD_H - 2.0 * (SPACE_SM + HAIRLINE)),
+                )
                 .gap(SPACE_XS)
                 .justify(Justify::Center)
                 .child(

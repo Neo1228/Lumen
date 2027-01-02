@@ -248,6 +248,7 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
             .is_some_and(|info| info.dirty);
     tab.key(tab_key)
         .role("tab")
+        .control()
         .label(raw_title)
         .selected(active)
         .focusable(true)
@@ -372,6 +373,7 @@ pub(super) fn tab_close_button(
         .radius(RADIUS_SM)
         .center()
         .role("button")
+        .control()
         .label(tr_args(
             "shell.tabs.close_tab",
             &[("title", Arg::Str(raw_title))],
@@ -411,6 +413,7 @@ pub(super) fn tab_close_placeholder(
         .radius(RADIUS_SM)
         .center()
         .role("button")
+        .control()
         .label(tr_args(
             "shell.tabs.close_tab",
             &[("title", Arg::Str(raw_title))],
@@ -549,6 +552,7 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
         let mut tab_row = row()
             .key(format!("tab.switcher.row.{index}"))
             .role("option")
+            .control()
             .label(item.label.clone())
             .checked(selected)
             .size(Size::Fixed(inner_w), Size::Fixed(row_h))

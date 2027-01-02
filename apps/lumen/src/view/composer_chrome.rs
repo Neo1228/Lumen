@@ -9,9 +9,9 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, ICON_MD, ICON_SM,
-    LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text, muted,
-    red, yellow,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, HAIRLINE, ICON_LG, ICON_MD,
+    ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text,
+    muted, red, yellow,
 };
 use crate::view::widgets::controls::{
     Button, ButtonSize, ButtonSpec, ButtonVariant, IconButtonSpec,
@@ -263,6 +263,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
             row()
                 .key("ctrl.model")
                 .role("button")
+                .control()
                 .label(tr_args(
                     "chat.composer.model",
                     &[("model", Arg::Str(model_raw))],
@@ -278,6 +279,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
             row()
                 .key("ctrl.effort")
                 .role("button")
+                .control()
                 .label(tr_args(
                     "chat.composer.effort",
                     &[("effort", Arg::Str(&effort_shown))],
@@ -482,7 +484,7 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
     Some(
         col()
             .enter(enter::panel("composer.usage", Side::Top))
-            .size(Size::Fixed(inner_w), Size::Fixed(BANNER_ROW_H + 1.0))
+            .size(Size::Fixed(inner_w), Size::Fixed(BANNER_ROW_H + HAIRLINE))
             .gap(0.0)
             .child(bar)
             .child(hairline(composer_border(), 1.0)),

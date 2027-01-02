@@ -17,7 +17,7 @@ use crate::view::settings::i18n::tr as sheet_text;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_code_line, wrap_to_width};
 use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, LINE_H_BODY,
-    LINE_H_SMALL, RADIUS_SM, dim, edges, fg_text, muted, over,
+    LINE_H_SMALL, RADIUS_SM, dim, edges, fg_text, muted, over, reading_line,
 };
 use crate::view::widgets::checkbox;
 use crate::view::widgets::switch_control;
@@ -88,6 +88,7 @@ fn title_line(title: &str, width: f32) -> El {
 
 fn wrapped_lines(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El, f32) {
     let lines = crate::view::text::wrap_help(text, size, width);
+    let line_h = line_h.max(reading_line(size, lines.len()));
     let height = (lines.len() as f32 * line_h).max(line_h);
     let mut col_el = col().size(Size::Grow(1.0), Size::Fixed(height)).gap(0.0);
     for line in lines {

@@ -8,7 +8,7 @@ use crate::view::settings::fields::{
     action_button, action_button_width, muted_line, named_button, status_word, status_word_width,
 };
 use crate::view::settings::i18n::tr;
-use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
+use crate::view::settings::metrics::{TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
     SettingsCols, anchored, list_entry_row, settings_action_row, settings_group_marker,
     settings_group_marker_desc,

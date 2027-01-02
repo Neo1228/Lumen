@@ -24,6 +24,7 @@ pub(super) fn confirm_checkbox(state: &State, confirm: &ConfirmState) -> El {
         .build(
             row()
                 .role("checkbox")
+                .control()
                 .checked(confirm.dont_ask)
                 .size(
                     Size::Fixed(snap4(

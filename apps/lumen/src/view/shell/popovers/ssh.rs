@@ -65,6 +65,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
                 row()
                     .key(format!("ssh.host.{index}"))
                     .role("menuitem")
+                    .control()
                     .label(tr_args(
                         "shell.popovers.name_detail",
                         &[
@@ -98,6 +99,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
                 row()
                     .key(key.clone())
                     .role("button")
+                    .control()
                     .label(disconnect.clone())
                     .focusable(true)
                     .size(Size::Fixed(disconnect_w), Size::Fixed(CONTROL_COMPACT))
@@ -119,6 +121,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
         row()
             .key("ssh.add.open")
             .role("button")
+            .control()
             .label(add_label.clone())
             .focusable(true)
             .size(Size::Fixed(inner), Size::Fixed(CONTROL))

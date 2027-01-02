@@ -129,7 +129,7 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
     let (last, extra) = match &entry.status {
         RegistryStatus::Available | RegistryStatus::Added | RegistryStatus::Update => {
             let lines = command_lines(&last, text_w);
-            let extra = 15.0 * lines.len().saturating_sub(1) as f32;
+            let extra = LINE_H_SMALL * lines.len().saturating_sub(1) as f32;
             let mut block = col().size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL + extra));
             for text in lines {
                 block = block.child(

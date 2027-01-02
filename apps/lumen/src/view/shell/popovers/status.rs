@@ -239,6 +239,7 @@ pub(super) fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
             row()
                 .key(key)
                 .role("menuitemradio")
+                .control()
                 .label(tr_args(
                     "shell.popovers.label_desc",
                     &[("label", Arg::Str(&label)), ("desc", Arg::Str(&desc))],

@@ -34,7 +34,7 @@ const TITLE_H: f32 = 24.0;
 const TITLE_PAD_X: f32 = SPACE_MD;
 const BAR_GAP: f32 = HAIRLINE;
 const ROW_H: f32 = CONTROL_COMPACT;
-const SEP_H: f32 = 2.0 * SPACE_XS + 1.0;
+const SEP_H: f32 = 2.0 * SPACE_XS + HAIRLINE;
 const PANEL_PAD: f32 = SPACE_MD;
 const MENU_W: f32 = 248.0;
 const SUB_W: f32 = 300.0;
@@ -97,6 +97,7 @@ pub(in crate::view) fn menu_bar(state: &State, width: f32) -> El {
         let mut item = row()
             .key(key)
             .role("menuitem")
+            .control()
             .label(tr_args(
                 "appmenu.menu",
                 &[("title", Arg::Str(&title_of(id)))],

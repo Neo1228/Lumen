@@ -4,7 +4,7 @@ use super::*;
 use crate::view::settings::fields::fill_text;
 use crate::view::theme::{
     CONTROL_COMPACT, FS_SMALL, ICON_SM, LINE_H_BODY, LINE_H_SMALL, ROW_DETAIL_H, SPACE_2XL,
-    SPACE_SM, dim, fg_body, green, muted, yellow,
+    SPACE_SM, dim, fg_body, green, muted, reading_height, reading_line, yellow,
 };
 
 pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
@@ -243,14 +243,17 @@ pub(super) fn text_block(lines: &[BlockLine], budget: f32) -> El {
     let marked = lines.iter().any(|line| line.mark.is_some());
     let margin = if marked { MARK_PX } else { 0.0 };
     let mut rows = Vec::new();
+    let mut height = 2.0 * PAD_PX;
     for line in lines {
         let body = line.text.trim_start_matches(' ');
         let indent = (line.text.len() - body.len()) as f32 * INDENT_PX;
         let width = (budget - margin - indent).max(80.0);
         let wrapped = crate::view::text::wrap_help(body, FS_SMALL, width);
+        let line_h = reading_line(FS_SMALL, wrapped.len());
+        height += reading_height(FS_SMALL, wrapped.len());
         for (index, piece) in wrapped.into_iter().enumerate() {
             let mut el = row()
-                .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX))
+                .size(Size::Grow(1.0), Size::Fixed(line_h))
                 .padding(Edges {
                     left: indent,
                     top: 0.0,
@@ -261,18 +264,14 @@ pub(super) fn text_block(lines: &[BlockLine], budget: f32) -> El {
                 let mark = line.mark.filter(|_| index == 0).unwrap_or_default();
                 el = el.child(
                     El::text(mark, FS_SMALL, line.color)
-                        .size(Size::Fixed(MARK_PX), Size::Fixed(DESC_LINE_H_PX)),
+                        .size(Size::Fixed(MARK_PX), Size::Fixed(line_h)),
                 );
             }
-            rows.push(
-                el.child(
-                    El::text(piece, FS_SMALL, line.color)
-                        .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX)),
-                ),
-            );
+            rows.push(el.child(
+                El::text(piece, FS_SMALL, line.color).size(Size::Grow(1.0), Size::Fixed(line_h)),
+            ));
         }
     }
-    let height = rows.len() as f32 * DESC_LINE_H_PX + 2.0 * PAD_PX;
     col()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .padding(Edges::xy(SPACE_2XL, PAD_PX))

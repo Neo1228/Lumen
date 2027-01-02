@@ -3,7 +3,7 @@
 use super::*;
 use crate::view::theme::{
     ALPHA_ROW_HOVER, ALPHA_SOFT, ALPHA_TINT, CONTROL_INNER, Elevation, FS_CAPTION, FS_SMALL,
-    LINE_H_SMALL, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_XS, fg_text, wash,
+    LINE_H_SMALL, RADIUS_PILL, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_XS, fg_text, wash,
 };
 
 mod look;
@@ -123,14 +123,14 @@ pub(super) fn scroll_mini_card(
         .child(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(track_h))
-                .radius(track_h / 2.0)
+                .radius(RADIUS_PILL)
                 .fill(track_color)
                 .absolute(0.0, (16.0 - track_h) / 2.0),
         )
         .child(
             row()
                 .size(Size::Fixed(fill_w), Size::Fixed(track_h))
-                .radius(track_h / 2.0)
+                .radius(RADIUS_PILL)
                 .fill(t().accent)
                 .absolute(0.0, (16.0 - track_h) / 2.0),
         )

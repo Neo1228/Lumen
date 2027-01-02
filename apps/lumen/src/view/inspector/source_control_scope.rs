@@ -300,6 +300,7 @@ fn item(
         .build(
             row()
                 .role("menuitemradio")
+                .control()
                 .checked(selected)
                 .size(Size::Fixed(w - 8.0), Size::Fixed(ITEM_H))
                 .radius(RADIUS_SM)
@@ -471,6 +472,7 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
                 .build(
                     row()
                         .role("menuitem")
+                        .control()
                         .size_px(w - 8.0, OLDER_H)
                         .radius(RADIUS_SM)
                         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))

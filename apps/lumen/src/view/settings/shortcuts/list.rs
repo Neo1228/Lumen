@@ -5,7 +5,7 @@ use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::{
     FS_CAPTION, FS_EMPHASIS, FS_SMALL, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
     ROW_DETAIL_H, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, control_border, dim, fg_body,
-    fg_text, muted, red, wash,
+    fg_text, muted, reading_height, reading_line, red, wash,
 };
 use crate::view::widgets::paragraph;
 
@@ -27,10 +27,11 @@ pub(super) fn heading_row(state: &State, outer_w: f32, kp: &str) -> El {
     );
     let text_w = (outer_w - trigger_w - 16.0).max(160.0);
     let lines = crate::view::text::wrap_help(&text, DESC_FS_PX, text_w);
-    let text_h = lines.len() as f32 * DESC_LINE_H_PX;
+    let text_h = reading_height(DESC_FS_PX, lines.len());
     let mut block = col().size(Size::Fixed(text_w), Size::Fixed(text_h));
+    let line_h = reading_line(DESC_FS_PX, lines.len());
     for line in &lines {
-        block = block.child(fixed_label(line, DESC_FS_PX, muted(), DESC_LINE_H_PX));
+        block = block.child(fixed_label(line, DESC_FS_PX, muted(), line_h));
     }
     row()
         .key(format!("{kp}settings.shortcuts.heading"))
@@ -45,14 +46,13 @@ pub(super) fn heading_row(state: &State, outer_w: f32, kp: &str) -> El {
 
 pub(super) fn problem_row(problem: &str, outer_w: f32) -> El {
     let lines = crate::view::text::wrap_help(problem, FS_SMALL, (outer_w - 8.0).max(120.0));
-    let height = lines.len() as f32 * 16.0 + 16.0;
+    let height = reading_height(FS_SMALL, lines.len()) + 16.0;
     let mut out = col()
         .size(Size::Fixed(outer_w), Size::Fixed(height))
         .justify(Justify::Center);
+    let line_h = reading_line(FS_SMALL, lines.len());
     for line in lines {
-        out = out.child(
-            El::text(line, FS_SMALL, red()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
-        );
+        out = out.child(El::text(line, FS_SMALL, red()).size(Size::Grow(1.0), Size::Fixed(line_h)));
     }
     out
 }
@@ -394,7 +394,7 @@ pub(in crate::view) fn shortcut_row(
         .map(|(text, _)| crate::view::text::wrap_help(text, FS_SMALL, inner_w))
         .unwrap_or_default();
     let hint_h = if hint.is_some() {
-        6.0 + hint_lines.len() as f32 * HINT_LINE_H
+        6.0 + reading_height(FS_SMALL, hint_lines.len())
             + if shortcut.pending.is_some() {
                 6.0 + 24.0
             } else {
@@ -447,11 +447,11 @@ pub(in crate::view) fn shortcut_row(
             .child(block)
     };
     if let Some((_, color)) = hint {
-        let mut text_block = col().size_px(inner_w, hint_lines.len() as f32 * HINT_LINE_H);
+        let mut text_block = col().size_px(inner_w, reading_height(FS_SMALL, hint_lines.len()));
+        let line_h = reading_line(FS_SMALL, hint_lines.len());
         for line in hint_lines {
-            text_block = text_block.child(
-                El::text(line, FS_SMALL, color).size(Size::Grow(1.0), Size::Fixed(HINT_LINE_H)),
-            );
+            text_block = text_block
+                .child(El::text(line, FS_SMALL, color).size(Size::Grow(1.0), Size::Fixed(line_h)));
         }
         out = out.child(blank(6.0)).child(text_block);
         if let Some(pending) = &shortcut.pending {

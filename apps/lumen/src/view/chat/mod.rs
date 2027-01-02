@@ -4,7 +4,7 @@ use crate::theme_tokens::SPACE_4XL;
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_ROW_HOVER, CONTROL, CONTROL_LARGE, FS_CAPTION, FS_EMPHASIS, FS_SMALL,
     ICON_LG, ICON_SM, ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_PILL, RADIUS_SM, dim, edges,
-    fg_text, muted, over, prose_measure, wash,
+    fg_text, muted, over, prose_measure, reading_line, wash,
 };
 pub(super) mod blocks;
 pub(super) mod code;
@@ -599,8 +599,9 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                 LINE_H_BODY,
                 FontWeight::Medium,
             ));
+        let line_h = reading_line(FS_SMALL, hint_lines.len());
         for line in hint_lines {
-            intro = intro.child(fixed_label(&line, FS_SMALL, muted(), LINE_H_SMALL));
+            intro = intro.child(fixed_label(&line, FS_SMALL, muted(), line_h));
         }
         items.push((180.0, intro));
     }

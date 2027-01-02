@@ -11,9 +11,9 @@ use crate::view::shell::dialogs::{
 };
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
-    CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, ICON_MD,
-    LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_XS, dim, fg_body, fg_text, green, muted, over, red,
-    yellow,
+    CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, HAIRLINE, ICON_MD,
+    LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_XS, dim, fg_body, fg_text, green, muted, over,
+    reading_height, reading_line, red, yellow,
 };
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, hairline, line_label,
@@ -33,6 +33,11 @@ const CARD_PAD: f32 = SPACE_LG;
 const CARD_GAP: f32 = SPACE_XS;
 const FIELD_H: f32 = CONTROL_LARGE;
 const LABEL_H: f32 = LINE_H_SMALL;
+
+/// One of the `count` lines of the dialog's description.
+fn description_line(line: &str, count: usize) -> El {
+    fixed_label(line, FS_SMALL, muted(), reading_line(FS_SMALL, count))
+}
 
 /// Lines of `text` that fit `width`, at most `max`.
 fn lines(text: &str, width: f32, max: usize) -> Vec<String> {
@@ -217,7 +222,7 @@ fn member_card(
     let mut card = col()
         .key(format!("task.member.{index}"))
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(Edges::all(CARD_PAD + 1.0))
+        .padding(Edges::all(CARD_PAD + HAIRLINE))
         .gap(CARD_GAP)
         .radius(RADIUS_MD)
         .border(over(t().border, t().surface_raised), 1.0);
@@ -306,7 +311,7 @@ pub(super) fn task_group_dialog(
     let mut blocks: Vec<(El, f32)> = Vec::new();
     let desc = tr_args("task.view.desc", &[("n", Arg::Usize(view.members.len()))]);
     let desc_lines = lines(&desc, inner, 2);
-    let head_h = CONTROL_COMPACT + SPACE_XS + LINE_H_SMALL * desc_lines.len() as f32;
+    let head_h = CONTROL_COMPACT + SPACE_XS + reading_height(FS_SMALL, desc_lines.len());
     let mut head = col()
         .size(Size::Grow(1.0), Size::Fixed(head_h))
         .child(
@@ -324,7 +329,7 @@ pub(super) fn task_group_dialog(
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(4.0)));
     for line in &desc_lines {
-        head = head.child(line_label(line, FS_SMALL, muted()));
+        head = head.child(description_line(line, desc_lines.len()));
     }
     blocks.push((head, head_h));
     for (index, member) in view.members.iter().enumerate() {

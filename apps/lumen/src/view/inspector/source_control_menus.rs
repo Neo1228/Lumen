@@ -9,9 +9,9 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
 use crate::view::theme::{
-    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, ICON_SM,
-    LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_LG, RADIUS_SM, SCRIM_ALPHA, SPACE_MD, SPACE_SM,
-    SPACE_XS, dim, edges, fg_text, muted,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, HAIRLINE,
+    ICON_SM, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_LG, RADIUS_SM, SCRIM_ALPHA, SPACE_MD,
+    SPACE_SM, SPACE_XS, dim, edges, fg_text, muted,
 };
 use crate::view::widgets::{dialog_surface, hairline, is_hovered, modal_overlay, spacer};
 use lumen_i18n::Arg;
@@ -20,7 +20,7 @@ use super::source_control_field::scm_filter_field;
 
 const MENU_W: f32 = 232.0;
 /// A hairline between menu groups with its air.
-const SEPARATOR_H: f32 = 2.0 * SPACE_XS + 1.0;
+const SEPARATOR_H: f32 = 2.0 * SPACE_XS + HAIRLINE;
 fn item_h() -> f32 {
     CONTROL_COMPACT
 }
@@ -104,6 +104,7 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
         let mut line = crate::view::widgets::press::Pressable::new(key, label.clone())
             .frame(row())
             .role("menuitem")
+            .control()
             .size(Size::Fixed(w - 16.0), Size::Fixed(item_h()))
             .fill(if hovered {
                 t().selected
@@ -195,6 +196,7 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
             .build(
                 row()
                     .role("menuitem")
+                    .control()
                     .size(Size::Fixed(w - 16.0), Size::Fixed(item_h()))
                     .radius(RADIUS_SM)
                     .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))

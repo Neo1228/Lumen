@@ -26,7 +26,7 @@ pub(super) fn foreign_row(state: &State, chat_w: f32, session: String, title: &s
         false,
     );
     let card = row()
-        .size(Size::Fixed(chat_w), Size::Fixed(FOREIGN_ROW_H - 6.0))
+        .size(Size::Fixed(chat_w), Size::Fixed(FOREIGN_ROW_H - SPACE_SM))
         .fill(t().surface_raised)
         .border(t().border, 1.0)
         .radius(RADIUS_MD)

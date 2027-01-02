@@ -1,13 +1,13 @@
-//! The hover and pressed feedback every pressable gets from the runtime, so that no widget draws
-//! its own: a faint layer under the pointer, and while the button is held a stronger layer with an
-//! edge. See `docs/design/scale.md`, "States".
+//! The hover and pressed feedback every control ([`crate::El::control`]) gets from the runtime, so
+//! that no widget draws its own: a faint layer under the pointer, and while the button is held a
+//! stronger layer with an edge. See `docs/design/scale.md`, "States".
 
 use crate::geometry::{Color, Rect};
 use crate::runtime::Runtime;
 use crate::runtime::animate_spec::transitions;
 use crate::runtime::build::outline_of;
 use crate::runtime::focus::{composite, contrast_ratio, mix};
-use crate::scene::{HitTarget, RectPrimitive, Scene};
+use crate::scene::{RectPrimitive, Scene};
 
 /// Alpha of the layer over a hovered target. Most widgets add their own hover fill.
 const HOVER_ALPHA: f32 = 8.0;
@@ -17,15 +17,6 @@ const PRESSED_ALPHA: f32 = 31.0;
 const EDGE_MIN_CONTRAST: f32 = 3.0;
 /// Width of that edge.
 const EDGE_W: f32 = 1.0;
-
-/// Roles a press does not "push in": a text field takes the caret, a backdrop closes its dialog.
-const PASSIVE_ROLES: &[&str] = &["textbox", "searchbox", "multiline", "presentation"];
-
-fn passive(hit: &HitTarget) -> bool {
-    hit.role
-        .as_deref()
-        .is_some_and(|role| PASSIVE_ROLES.contains(&role))
-}
 
 /// Black or white, whichever stands out more from `under`.
 fn ink_on(under: Color) -> Color {
@@ -140,20 +131,19 @@ impl<S: 'static> Runtime<S> {
     }
 
     fn paint_pressable_tint(&mut self, key: &str, alpha: f32) {
+        // A container or a field is no control: a press on it moves the focus and shows nothing.
         // All candidates share `active_layer`, so the topmost is the last in paint order.
         let target = self.scene.hits.iter().rev().find(|hit| {
-            hit.key.as_deref() == Some(key) && hit.press && hit.takes_input(self.active_layer)
+            hit.key.as_deref() == Some(key)
+                && hit.press
+                && hit.control
+                && hit.takes_input(self.active_layer)
         });
         let Some(hit) = target else {
             return;
         };
         let (rect, radii) = outline_of(hit);
         let (clip, clip_round, layer) = (hit.clip, hit.clip_round, hit.layer);
-        let alpha = if passive(hit) {
-            alpha.min(HOVER_ALPHA)
-        } else {
-            alpha
-        };
         // The layer is light on a dark fill and dark on a light one, whatever the theme: a primary
         // button is the other way round than the page it sits on.
         let under = colour_under(&self.scene, self.theme.bg, rect, layer);

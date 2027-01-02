@@ -5,7 +5,7 @@
 //! a frame follows the window, not the file.
 
 use crate::view::theme::{
-    CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD,
+    CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, HAIRLINE, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD,
     SPACE_3XL, SPACE_4XL, SPACE_LG, SPACE_MD, SPACE_XL, edges, fg_body, muted, over, t,
 };
 use std::cell::{Cell, RefCell};
@@ -43,7 +43,7 @@ const PRE_LINE_H: f32 = LINE_H_BODY;
 const PRE_MAX_H: f32 = 192.0;
 /// Height of the card around the raw text: border 2, padding 16, label 24, gap 12 and 12 below the
 /// text.
-const FRONT_CHROME_H: f32 = 2.0 + FRONT_PAD_Y * 2.0 + FRONT_LABEL_H + 12.0 + PRE_MARGIN_Y;
+const FRONT_CHROME_H: f32 = 2.0 * (HAIRLINE + FRONT_PAD_Y) + FRONT_LABEL_H + 2.0 * PRE_MARGIN_Y;
 
 /// What the cached layout was made for: the file text, the column width and the code-block wrap
 /// toggles (they change a block's height).
@@ -198,6 +198,7 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
                 row()
                     .key("md.front.toggle")
                     .role("button")
+                    .control()
                     .label(tr("editor_files.viewer.front_matter")),
             )
             .size(Size::Fixed(inner_w), Size::Fixed(FRONT_LABEL_H))
@@ -217,12 +218,7 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
     if open {
         let mut pre = col()
             .size(Size::Fixed(inner_w), Size::Fixed(pre_h))
-            .padding(edges(
-                PRE_PAD_X,
-                PRE_PAD_Y + 2.0,
-                PRE_PAD_X,
-                PRE_PAD_Y - 2.0,
-            ))
+            .padding(edges(PRE_PAD_X, PRE_PAD_Y, PRE_PAD_X, PRE_PAD_Y))
             .radius(PRE_RADIUS)
             .fill(pre_bg)
             .border(pre_border, PRE_BORDER)

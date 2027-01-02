@@ -182,6 +182,7 @@ fn sidebar_toggle(state: &State) -> El {
         })
         .center()
         .role("button")
+        .control()
         .label(tr("shell.rail.toggle_sidebar"))
         .on_press(|s: &mut State| s.toggle_sidebar())
         .child(El::icon(

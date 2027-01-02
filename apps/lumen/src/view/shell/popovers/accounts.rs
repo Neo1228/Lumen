@@ -33,6 +33,7 @@ pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
         let el = row()
             .key(format!("accounts.row.{}", account.id))
             .role("menuitemradio")
+            .control()
             .label(tr_args(
                 "shell.popovers.name_detail",
                 &[

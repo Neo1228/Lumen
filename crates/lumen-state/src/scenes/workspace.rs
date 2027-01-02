@@ -136,6 +136,7 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("pressed-row", |state| state.scene_pressed_row(true)),
     ("light-pressed-row", |state| state.scene_pressed_row(false)),
+    ("pressed-chat", |state| state.scene_pressed_chat()),
     ("export-dialog", |state| state.scene_export_dialog()),
     ("sidebar-collapsed", |state| state.scene_sidebar_collapsed()),
     ("sidebar-light", |state| {
@@ -194,6 +195,12 @@ impl State {
         self.set_theme(dark);
         self.home();
         self.host.scene_pressed = Some("session.1");
+    }
+
+    /// The transcript while the pointer is held on empty space: it is no control and stays as it is.
+    fn scene_pressed_chat(&mut self) {
+        self.home();
+        self.host.scene_pressed = Some("chat.flow");
     }
 
     pub(crate) fn scene_inbox_items(&mut self) {

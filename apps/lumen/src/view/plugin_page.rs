@@ -444,7 +444,7 @@ fn list(
             .map_or(0.0, |b| text_width_px(b, FS_CAPTION, false) + 24.0);
         let text_w = (width - 24.0 - badge_w).max(40.0);
         let mut texts = col()
-            .size(Size::Grow(1.0), Size::Fixed(ROW_H - 8.0))
+            .size(Size::Grow(1.0), Size::Fixed(ROW_H - SPACE_MD))
             .justify(Justify::Center)
             .child(line_label(
                 &fit_text(&item.title, FS_BODY, text_w, false),

@@ -1,7 +1,7 @@
 //! The user message bubble, its fold and attachment row.
 
 use super::*;
-use crate::theme_tokens::{HAIRLINE, SPACE_LG};
+use crate::theme_tokens::SPACE_LG;
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::{
     CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_LG,
@@ -26,8 +26,8 @@ pub(super) fn reply_label(head: &str) -> String {
     }
 }
 
-/// Side padding of the bubble: the text keeps clear of the painted border.
-const PAD_X: f32 = SPACE_LG + HAIRLINE;
+/// Side padding of the bubble.
+const PAD_X: f32 = SPACE_LG;
 /// The reply chip line and the gap under it.
 pub(in crate::view) const QUOTE_H: f32 = LINE_H_SMALL + SPACE_XS;
 

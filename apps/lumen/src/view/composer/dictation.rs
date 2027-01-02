@@ -71,6 +71,7 @@ pub(super) fn mic_button(state: &State) -> El {
         .center()
         .on_press(|s: &mut State| s.toggle_composer_dictation())
         .role("button")
+        .control()
         .label(label)
         .child(icon)
 }
@@ -144,6 +145,7 @@ pub(super) fn dictation_indicator(state: &State, bar_w: f32) -> El {
         .key("ctrl.dictation.cancel")
         .focusable(true)
         .role("button")
+        .control()
         .label(tr("chat.composer.dictation_cancel"))
         .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_LG)

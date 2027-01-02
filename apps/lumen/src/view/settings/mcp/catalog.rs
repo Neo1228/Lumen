@@ -2,10 +2,10 @@
 
 use super::*;
 use crate::view::theme::{
-    ALPHA_FAINT, ALPHA_SOFT, ALPHA_TINT, CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION,
-    FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD,
-    ROW_DETAIL_H, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, TEXT_PAIR_H, dim,
-    fg_body, fg_text,
+    ALPHA_FAINT, ALPHA_SOFT, ALPHA_TINT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY,
+    FS_CAPTION, FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG,
+    RADIUS_MD, ROW_DETAIL_H, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+    TEXT_PAIR_H, dim, fg_body, fg_text,
 };
 
 pub(super) fn catalog_pill(
@@ -330,7 +330,7 @@ fn catalog_search(state: &State, panel_w: f32) -> El {
             SettingsField::McpCatalogSearch,
             "settings_a.mcp.search_servers",
             search_w,
-            36.0,
+            CONTROL_LARGE,
         ))
         .child(
             crate::view::settings::fields::outline_button(

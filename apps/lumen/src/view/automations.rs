@@ -10,8 +10,8 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
-    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL, ICON_MD, LINE_H_BODY, RADIUS_SM, SPACE_LG,
-    divider, fg_text,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL, ICON_MD, RADIUS_SM, SPACE_LG, divider,
+    fg_text, reading_line,
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::{
@@ -30,8 +30,6 @@ const GROUP_H: f32 = CONTROL_LARGE;
 const RUN_ROW_H: f32 = 56.0;
 const EMPTY_H: f32 = 176.0;
 const GAP: f32 = SPACE_LG;
-/// Line height of the delete confirmation's wrapped sentence.
-const DETAIL_LINE_H: f32 = LINE_H_BODY;
 /// Height of a dialog's footer buttons.
 const FOOTER_H: f32 = CONTROL_LARGE;
 
@@ -121,6 +119,7 @@ use sidebar::editor_sidebar;
 /// Explanatory text on as many lines as `width` needs, so no language loses its ending.
 fn wrapped_text(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El, f32) {
     let lines = wrap_to_width(text, size, width, false);
+    let line_h = line_h.max(reading_line(size, lines.len()));
     let height = lines.len().max(1) as f32 * line_h;
     let mut column = col().size(Size::Fixed(width), Size::Fixed(height)).gap(0.0);
     for line in lines {

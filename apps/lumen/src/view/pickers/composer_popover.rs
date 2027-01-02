@@ -15,7 +15,7 @@ use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     ALPHA_TINT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, Elevation, FS_BODY, FS_CAPTION,
     FS_EMPHASIS, FS_SMALL, HAIRLINE, ICON_LG, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_SM,
-    ROW_DETAIL_H, dim, edges, fg_text, muted, over, yellow,
+    ROW_DETAIL_H, dim, edges, fg_text, muted, over, reading_height, reading_line, yellow,
 };
 use crate::view::widgets::{
     fixed_label, hairline, is_hovered, line_label, line_label_medium, line_label_semibold, spacer,
@@ -106,6 +106,7 @@ fn agent_rail(state: &State, h: f32) -> El {
             row()
                 .key(key)
                 .role("button")
+                .control()
                 .label(label)
                 .checked(only.as_deref() == Some(id.as_str()))
                 .size(Size::Fixed(TILE), Size::Fixed(TILE))
@@ -608,6 +609,7 @@ fn model_item(
     let mut item = row()
         .key(key)
         .role("option")
+        .control()
         .label(if model.available {
             model.label.clone()
         } else {
@@ -696,7 +698,7 @@ fn mode_panel(state: &State) -> (El, f32) {
             .unwrap_or_else(|| value.explained());
         crate::view::text::wrap_to_width(&words, FS_SMALL, text_w, false)
     };
-    let row_h = |value| MODE_ROW_H + LINE_H_SMALL * lines(value).len().saturating_sub(1) as f32;
+    let row_h = |value| MODE_ROW_H - LINE_H_SMALL + reading_height(FS_SMALL, lines(value).len());
     let h = 2.0 + 8.0 + values.iter().copied().map(row_h).sum::<f32>();
     let mut panel = surface("picker.panel", tr("permission.title"), MODE_W, h)
         .padding(Edges::all(SPACE_XS))
@@ -707,11 +709,13 @@ fn mode_panel(state: &State) -> (El, f32) {
         let hovered = is_hovered(state, &key) || state.picker().index == index;
         let name = tr(value.short_label_id());
         let desc = lines(value);
+        let line_h = reading_line(FS_SMALL, desc.len());
         // A value the administrator does not allow is dimmed and takes no press.
         let lock = state.permission_lock(value);
         let mut item = row()
             .key(key)
             .role("menuitemradio")
+            .control()
             .label(name.clone())
             .checked(current)
             .focusable(state.picker().index == index)
@@ -741,7 +745,7 @@ fn mode_panel(state: &State) -> (El, f32) {
                             FS_BODY,
                             if lock.is_some() { dim() } else { fg_text() },
                         )),
-                    |words, line| words.child(fixed_label(line, FS_SMALL, dim(), LINE_H_SMALL)),
+                    |words, line| words.child(fixed_label(line, FS_SMALL, dim(), line_h)),
                 ),
             );
         item = item.child(if current {

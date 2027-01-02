@@ -12,10 +12,9 @@ use crate::view::chat::inline::{
 };
 use crate::view::chat::metrics::{
     BLOCK_BORDER_INSET_PX, BLOCK_MARGIN_PX, BODY_LINE_HEIGHT_RATIO, CODE_MARGIN_PX, HEADING_H1_EM,
-    HEADING_H2_EM, HEADING_H3_EM, HEADING_LINE_HEIGHT_RATIO, HEADING_MARGIN_PX,
-    HEADING_WIDTH_RATIO, LANE_INSET_PX, LANE_MIN_W_PX, QUOTE_BAR_RADIUS_PX, QUOTE_BAR_W_PX,
-    QUOTE_MARGIN_PX, QUOTE_PAD_Y_PX, QUOTE_TEXT_GAP_PX, QUOTE_TEXT_INSET_PX,
-    QUOTE_VERTICAL_INSET_PX,
+    HEADING_H2_EM, HEADING_H3_EM, HEADING_MARGIN_PX, HEADING_WIDTH_RATIO, LANE_INSET_PX,
+    LANE_MIN_W_PX, QUOTE_BAR_RADIUS_PX, QUOTE_BAR_W_PX, QUOTE_MARGIN_PX, QUOTE_PAD_Y_PX,
+    QUOTE_TEXT_GAP_PX, QUOTE_TEXT_INSET_PX, QUOTE_VERTICAL_INSET_PX,
 };
 use crate::view::chat::select::{self, Aligner, LineMeta};
 use crate::view::chat::table::table_items;
@@ -493,7 +492,7 @@ fn heading_items(
     } else {
         let size = body_size * size_em;
         let height = if tight {
-            (size * HEADING_LINE_HEIGHT_RATIO).round()
+            lumen_framework::scale::line_height(size.round())
         } else {
             ctx.line_h
         };

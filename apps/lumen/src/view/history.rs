@@ -433,6 +433,7 @@ fn select_box(
             press,
         )
         .role("checkbox")
+        .control()
         .checked(selected)
 }
 

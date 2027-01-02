@@ -262,6 +262,7 @@ pub(super) fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEn
     row()
         .key(format!("skills.item.{index}"))
         .role("listitem")
+        .control()
         .focusable(true)
         .label(tr_args(
             "skills.row_aria",

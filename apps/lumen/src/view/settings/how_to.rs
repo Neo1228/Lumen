@@ -4,8 +4,8 @@
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::theme::{
-    FS_CAPTION, FS_EMPHASIS, FS_SMALL, LINE_H_SMALL, RADIUS_PILL, SPACE_LG, SPACE_XL, SPACE_XS,
-    fg_text, muted, over, wash,
+    FS_CAPTION, FS_EMPHASIS, FS_SMALL, RADIUS_PILL, SPACE_LG, SPACE_XL, SPACE_XS, fg_text, muted,
+    over, reading_height, reading_line, wash,
 };
 use crate::view::widgets::{fixed_label, fixed_label_medium, line_label_semibold};
 
@@ -13,7 +13,6 @@ const BADGE_PX: f32 = 24.0;
 const STEP_GAP_PX: f32 = SPACE_LG;
 const BODY_PAD_PX: f32 = SPACE_XL;
 const TITLE_H_PX: f32 = 20.0;
-const DESC_H_PX: f32 = LINE_H_SMALL;
 
 /// `color` at `percent` of its own opacity, composited over `base`.
 fn faded(color: Color, percent: u32, base: Color) -> Color {
@@ -26,7 +25,7 @@ fn step(number: usize, title: &str, desc: &str, text_w: f32) -> (El, f32) {
     let title_lines = crate::view::text::wrap_to_width(&tr(title), FS_EMPHASIS, text_w, true);
     let lines = crate::view::text::wrap_help(&desc, FS_SMALL, text_w);
     let title_h = TITLE_H_PX * title_lines.len().max(1) as f32;
-    let desc_h = DESC_H_PX * lines.len().max(1) as f32;
+    let desc_h = reading_height(FS_SMALL, lines.len());
     let text_h = title_h + SPACE_XS + desc_h;
     let mut title_col = col().size(Size::Fixed(text_w), Size::Fixed(title_h));
     for line in &title_lines {
@@ -35,8 +34,9 @@ fn step(number: usize, title: &str, desc: &str, text_w: f32) -> (El, f32) {
     // Wrapped description lines stack at the line height: the gap belongs between the title
     // and the description only, not between lines of the same paragraph.
     let mut desc_col = col().size(Size::Fixed(text_w), Size::Fixed(desc_h));
+    let line_h = reading_line(FS_SMALL, lines.len());
     for line in &lines {
-        desc_col = desc_col.child(fixed_label(line, FS_SMALL, muted(), DESC_H_PX));
+        desc_col = desc_col.child(fixed_label(line, FS_SMALL, muted(), line_h));
     }
     let text = col()
         .size(Size::Grow(1.0), Size::Fixed(text_h))

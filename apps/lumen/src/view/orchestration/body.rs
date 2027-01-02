@@ -14,9 +14,9 @@ use crate::state::{
 };
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, wrap_to_width};
+use crate::view::text::fit_text;
 use crate::view::theme::{
-    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, ICON_SM,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, ICON_SM,
     LINE_H_SMALL, SPACE_MD, fg_text, muted, yellow,
 };
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
@@ -152,10 +152,10 @@ fn agent_kinds(state: &State, width: f32) -> (El, f32) {
         );
         height += row_h + 8.0;
     }
-    for line in wrap_to_width(&tr("surfaces.kind.note"), FS_SMALL, width - 8.0, false) {
-        blocks.push(fixed_label(&line, FS_SMALL, muted(), LINE_H_SMALL));
-        height += LINE_H_SMALL + SPACE_MD;
-    }
+    let note = tr("surfaces.kind.note");
+    let (note, note_h) = paragraph(&note, FS_SMALL, muted(), width - 8.0, LINE_H_SMALL);
+    blocks.push(note);
+    height += note_h + SPACE_MD;
     let block = col()
         .key("orchestration.kinds")
         .size(Size::Fixed(width), Size::Fixed(height))
@@ -256,12 +256,12 @@ fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
     let beside = width - actions_w;
     let below = beside < width * 0.55;
     let heading_w = if below { width } else { beside - SPACE_MD };
-    let goal = fit_text(&run.meta.goal, FS_EMPHASIS, heading_w, true);
+    let goal = fit_text(&run.meta.goal, FS_TITLE, heading_w, true);
     let mut heading = row()
         .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(line_label_semibold(&goal, FS_EMPHASIS, fg_text()))
+        .child(line_label_semibold(&goal, FS_TITLE, fg_text()))
         .child(spacer());
     let buttons: Vec<El> = actions.into_iter().map(|(button, _)| button).collect();
     if below {

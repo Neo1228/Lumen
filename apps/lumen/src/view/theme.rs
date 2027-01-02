@@ -248,7 +248,8 @@ pub(super) const PICKER_ROW_H: f32 = CONTROL_LARGE;
 pub(super) const PICKER_ROW_GAP: f32 = 0.0;
 
 /// Padding 24, header 24, hairline 1 and the 2px gaps around it.
-pub(super) const PICKER_CHROME_H: f32 = 2.0 * SPACE_LG + CONTROL_COMPACT + 1.0 + 2.0 * SPACE_2XS;
+pub(super) const PICKER_CHROME_H: f32 =
+    2.0 * SPACE_LG + CONTROL_COMPACT + HAIRLINE + 2.0 * SPACE_2XS;
 
 /// The 1px shell-card / rail edge: the sidebar border over the shell frame.
 pub(super) fn frame_divider() -> Color {
@@ -276,7 +277,7 @@ pub(super) use lumen_framework::scale::{
     LINE_H_DISPLAY, LINE_H_SMALL, LINE_H_TITLE, PROSE_MAX_W, RADIUS_LG, RADIUS_MD, RADIUS_NONE,
     RADIUS_PILL, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, ROW_H, SPACE_2XL, SPACE_2XS, SPACE_3XL,
     SPACE_4XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, TARGET_MIN, TEXT_PAIR_H,
-    help_measure, prose_measure,
+    help_measure, prose_measure, reading_height, reading_line,
 };
 
 /// A step of the type hierarchy: size, line box and weight.

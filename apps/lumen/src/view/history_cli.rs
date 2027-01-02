@@ -42,6 +42,7 @@ pub(super) fn mode_row(state: &State, width: f32) -> El {
                 !cli,
             )
             .role("radio")
+            .control()
             .checked(!cli)
             .on_press(|s: &mut State| s.set_history_cli_mode(false)),
         )
@@ -54,6 +55,7 @@ pub(super) fn mode_row(state: &State, width: f32) -> El {
                 cli,
             )
             .role("radio")
+            .control()
             .checked(cli)
             .on_press(|s: &mut State| s.set_history_cli_mode(true)),
         )

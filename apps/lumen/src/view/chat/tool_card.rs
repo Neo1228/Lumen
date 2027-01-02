@@ -260,6 +260,7 @@ fn search_results(state: &State, parsed: &Parsed, card_w: f32, key: &str) -> (f3
             row()
                 .key(row_key)
                 .role("link")
+                .control()
                 .label(url.clone())
                 .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL))
                 .on_press(move |s: &mut State| s.open_chat_link(&link))

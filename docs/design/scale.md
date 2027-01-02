@@ -7,24 +7,28 @@ Tokens live in `crates/ui/src/scale.rs` (`lumen_ui::scale`); the views read them
 | Kind | Values (px) | Source |
 | --- | --- | --- |
 | Text | 11, 12, 13, 14, 18, 24; Hangul drawn at 12 or more | Fluent 2 and Primer type ramps; WCAG 1.4.4 |
-| Line height | 16, 16, 20, 20, 24, 32 in the same order; code 12 on 16; a document preview at 1.6 | 1.25-1.45 for controls, 1.45-1.6 for reading |
+| Line height | 16, 16, 20, 20, 24, 32 in the same order; 18 for 12 px text that wraps; code 12 on 16; a document preview at 1.6 | 1.25-1.45 for controls, 1.45-1.6 for reading |
 | Weight | 400, 500, 600; the wordmark and emphasis in Markdown use 700 | |
 | Spacing | 2, 4, 6, 8, 12, 16, 20, 24, 32 | Fluent 2, Primer |
 | Radius | 4, 6, 8, 12 (popovers, dialogs, composer), pill; nested = outer minus gap, at least 4 | |
 | Icon | 12 (11 px text), 14 (12, 13), 16 (13, 14), 20 (18) | |
 | Control height | 24, 28, 32; 20 only inside a control; pointer target at least 24 | WCAG 2.5.8 |
-| Row | 24, 28 or 32 for one line, 44 for two lines; 56 for a settings row | |
+| Row | 24, 28 or 32 for one line, 44 for two lines; a session in the sidebar 32, as navigation; 56 for a settings row | |
 | Line length | help and dialogs 448 px at 12 px text, chat 600 px at 13 px text | WCAG 1.4.8 |
 
 Two lines that belong together (title and detail) have no gap: the line boxes carry the air. Borders are painted inside a box and take no layout space.
 
+### Reading lines
+
+Wrapped text needs more air than a label (1.45 to 1.6, WCAG 1.4.12 asks that 1.5 works). 11 on 16 and 13 on 20 are inside that range; 12 on 16 is 1.33. Wrapped 12 px text therefore has a line of 18 (1.5). 20 would keep the 4 px grid but is 1.67, outside the range; with 18 an even number of lines is still on the grid. One line keeps 16, so a row with a short description has the height of its neighbours. `reading_line` and `reading_height` decide by the number of lines. Text of 14 px keeps 20 (1.43): it is used for titles and page subtitles of a line or two.
+
 ### Line length
 
-The caps grow with the text size (`help_measure`, `prose_measure`). Measured with the bundled faces: help holds 79 Latin or 40 Hangul characters, chat 98 Latin or 50 Hangul. Code, tables and document previews use the full column. `wrap_help` also avoids a last line of one word when a slightly narrower column does so without another line.
+The caps grow with the text size (`help_measure`, `prose_measure`). Measured with the bundled faces: help holds 79 Latin or 40 Hangul characters, chat 98 Latin or 50 Hangul. Code, tables and document previews use the full column. `wrap_help` also avoids a last line of one word when a slightly narrower column does so without another line. Japanese and Chinese lines are filled between characters, since those scripts have no spaces; Korean breaks at its spaces.
 
 ## States
 
-Each state is defined once; a view picks a component and does not paint its own.
+Each state is defined once; a view picks a component and does not paint its own. Hover and press answer only on a control: `El::control()`, which `button()` and the shared widgets set. A pane, a dialog, a menu surface, a scrim or a field takes presses too, to move the focus or to close something, and shows nothing. That is the default. `pressables.rs` holds every press target of every scene against it: a control role without the mark fails, and so does a container with it.
 
 | State | Look | Defined in |
 | --- | --- | --- |
@@ -34,11 +38,13 @@ Each state is defined once; a view picks a component and does not paint its own.
 | Disabled | `Pressable` dims the control and takes its handler | `view/widgets/press.rs` |
 | Selected | `selected` fill and, where the role has one, the checked or selected state for assistive technology | `view/theme.rs` |
 
-Text fields and passive roles do not show a pressed layer. The scenes `pressed-button`, `pressed-row` and their `light-` variants draw the state.
+The scenes `pressed-button`, `pressed-row` and their `light-` variants draw the state; `pressed-chat` holds the pointer on the empty transcript, which stays as it is.
 
 ## Guard
 
-`apps/lumen/src/view/tests/token_guard.rs` fails on a size outside the scale: text, spacing, radius, icon, height and line-height literals, and constants whose name says they are one (`_H`, `GAP`, `PAD`). Composed heights of 44 or more must sit on the 4 px grid. There is no baseline: the count of violations is zero. `layout_allow.txt` and `token_ratchet.txt` only shrink.
+`apps/lumen/src/view/tests/token_sizes.rs` scans all view code, the shared widgets included, and fails on a size outside the scale. Each kind has its own list: text, line, space, radius, icon and height. The scanner evaluates numbers, tokens and simple sums and products of them (`SPACE_MD + 1.0`), follows constants and `let` values of any name into the call that uses them, looks into both arms of an `if`, and reads struct fields named after a size. A sum of tokens alone is a composition and may be any height; heights of 44 or more that hold a number must sit on the 4 px grid. It reports nothing today and has no baseline.
+
+It does not see a value that passes through a function, a name from another view file, or a width. Two tests measure the drawn result instead: `layout_geometry.rs` (gaps and insets) and `fit_audit.rs` (text sizes). `layout_allow.txt` and `token_ratchet.txt` only shrink.
 
 Exceptions, each marked `token-ignore` with its reason or listed in the guard:
 
@@ -46,28 +52,28 @@ Exceptions, each marked `token-ignore` with its reason or listed in the guard:
 | --- | --- | --- |
 | `widgets/segmented.rs` | 3 | the ring around a switch thumb: a 20 track less a 14 thumb, halved |
 | `widgets/marks.rs` | 11, 3 | a glyph of nine dots, drawn from boxes |
-| `settings/surface_tiles.rs`, `shell/pet.rs` | any | miniature drawings of the app and the pet, not interface text |
+| `settings/surface_tiles.rs`, `shell/pet.rs` | any | miniature drawings of the app and the pet; text of 10 px is accepted only under the keys of the miniatures |
+| `chat/landing.rs` | 80 | the logo |
+| `shell/metrics.rs` | 44 | room for the macOS window buttons |
 | window header and tab strip | 36 | the macOS window buttons are centred on it |
 | window buttons | 12 | the size the platform draws |
-| spacing of 1 | 1 | hairlines and separators |
-| `chat/landing.rs` | 80 | the logo |
+| `HAIRLINE` | 1 | rules and borders |
+| composer field | 7 | 6 and the 1 px border of its card |
 
 ## Before and after
 
-Uses in the source, test code excluded: distinct values, then each value with its number of uses. Before is main at `866e1227f`.
+Distinct values in the source, test code excluded, each with its number of uses. Before is main at `866e1227f`. Both columns come from one counter that reads the arguments of the calls that set a size and resolves constants; a value from a function or a local variable is not counted.
 
 | Kind | Before | After |
 | --- | --- | --- |
-| text size | 19: 9 (8), 9.5 (1), 10 (93), 10.5 (2), 10.8 (2), 11 (558), 11.5 (195), 12 (988), 12.5 (80), 13 (399), 14 (74), 15 (2), 16 (5), 18 (38), 20 (3), 22 (1), 24 (2), 26 (1), 28 (2) | 11: 9 (8), 9.5 (1), 10 (11), 10.5 (2), 10.8 (2), 11 (557), 12 (1116), 13 (348), 14 (89), 18 (41), 24 (6) |
-| line height | 21: 1.25 (1), 1.35 (1), 1.5 (1), 1.7 (1), 12 (2), 13 (1), 14 (37), 15 (50), 16 (355), 16.5 (1), 17 (44), 17.875 (1), 18 (152), 18.5 (1), 19 (5), 20 (77), 21 (1), 22 (2), 24 (6), 28 (1), 32 (2) | 13: 1.25 (1), 1.35 (1), 1.5 (1), 1.6 (1), 12 (2), 13 (1), 14 (7), 15 (1), 16 (1384), 20 (522), 24 (8), 28 (1), 32 (3) |
-| weight | 4: bold (11), medium (224), regular (21), semibold (101) | 4: bold (11), medium (224), regular (21), semibold (100) |
-| gap | 17: -4 (1), 1 (19), 2 (66), 3 (9), 4 (186), 5 (4), 6 (205), 7 (2), 8 (343), 10 (59), 12 (57), 14 (8), 16 (9), 20 (1), 24 (1), 28 (1), 32 (1) | 11: -4 (1), 1 (7), 2 (29), 4 (265), 6 (168), 8 (409), 12 (66), 16 (17), 20 (1), 24 (2), 32 (1) |
-| padding | 22: 1 (39), 2 (55), 3 (10), 4 (173), 5 (12), 6 (122), 7 (7), 8 (382), 9 (7), 10 (140), 11 (4), 12 (218), 13 (4), 14 (32), 15 (2), 16 (71), 18 (6), 20 (41), 22 (4), 24 (21), 28 (5), 32 (1) | 11: 1 (38), 2 (52), 3 (2), 4 (201), 6 (112), 8 (541), 12 (267), 16 (80), 20 (41), 24 (32), 32 (1) |
-| radius | 14: 1 (2), 1.5 (1), 2 (25), 3 (38), 4 (70), 6 (200), 8 (333), 9 (1), 10 (84), 11 (1), 12 (11), 14 (6), 18 (4), 24 (1) | 4: 4 (137), 6 (200), 8 (415), 12 (24) |
-| icon size | 13: 8 (3), 10 (34), 11 (7), 12 (192), 13 (15), 14 (319), 15 (4), 16 (105), 18 (6), 20 (29), 24 (3), 32 (2), 80 (1) | 5: 12 (303), 14 (424), 16 (156), 20 (46), 80 (1) |
-| control/row height | 46: 16 (418), 17 (32), 18 (151), 18.5 (1), 19 (5), 20 (173), 21 (4), 22 (49), 23 (2), 24 (326), 25 (6), 26 (99), 27 (5), 28 (217), 30 (56), 32 (169), 33 (1), 34 (56), 35 (5), 36 (68), 37 (3), 38 (23), 39 (1), 40 (38), 41 (5), 42 (6), 44 (39), 45 (5), 46 (10), 48 (16), 49 (1), 50 (2), 51 (5), 52 (25), 54 (11), 56 (15), 57 (3), 58 (8), 59 (1), 60 (14), 61 (1), 62 (4), 64 (10), 68 (10), 70 (5), 72 (2) | 19: 16 (668), 17 (1), 20 (228), 22 (4), 24 (460), 27 (1), 28 (269), 30 (1), 32 (297), 40 (1), 44 (102), 45 (1), 48 (23), 52 (19), 56 (33), 60 (14), 64 (14), 68 (11), 72 (7) |
-| border width | 4: 1 (367), 1.5 (6), 2 (6), 3 (2) | 4: 1 (367), 1.5 (6), 2 (6), 3 (2) |
+| text size | 19: 9 (8), 9.5 (1), 10 (121), 10.5 (2), 10.8 (2), 11 (608), 11.5 (200), 12 (1044), 12.5 (118), 13 (460), 14 (91), 15 (7), 16 (6), 18 (42), 20 (6), 22 (1), 24 (4), 26 (1), 28 (2) | 11: 9 (8), 9.5 (1), 10 (11), 10.5 (2), 10.8 (2), 11 (725), 12 (1353), 13 (461), 14 (100), 18 (52), 24 (8) |
+| line height of a label | 17: 12 (2), 13 (1), 14 (15), 15 (51), 16 (272), 16.5 (1), 17 (63), 17.875 (1), 18 (129), 19 (3), 20 (79), 21 (3), 22 (6), 24 (3), 26 (1), 28 (3), 32 (3) | 8: 12 (2), 13 (1), 14 (7), 15 (1), 16 (160), 20 (73), 24 (1), 32 (3) |
+| gap | 17: -4 (1), 1 (19), 2 (69), 3 (9), 4 (187), 5 (4), 6 (205), 7 (2), 8 (350), 10 (65), 12 (58), 14 (8), 16 (9), 20 (1), 24 (1), 28 (1), 32 (1) | 11: -4 (1), 1 (7), 2 (32), 4 (265), 6 (168), 8 (422), 12 (67), 16 (17), 20 (1), 24 (2), 32 (1) |
+| padding | 31: 1 (40), 2 (56), 3 (10), 4 (173), 5 (18), 6 (127), 7 (12), 8 (384), 9 (8), 10 (140), 11 (4), 12 (238), 13 (9), 14 (34), 15 (4), 16 (72), 17 (1), 18 (6), 19 (1), 20 (42), 21 (3), 22 (4), 24 (21), 25 (1), 28 (5), 30 (1), 32 (2), 36 (1), 40 (1), 44 (1), 64 (1) | 20: 1 (39), 2 (53), 3 (2), 4 (203), 6 (117), 7 (1), 8 (547), 9 (1), 12 (289), 13 (1), 16 (80), 17 (1), 20 (45), 24 (32), 28 (1), 32 (2), 36 (1), 40 (1), 44 (1), 64 (1) |
+| radius | 15: 1 (3), 1.5 (1), 2 (25), 3 (38), 4 (70), 6 (201), 7 (2), 8 (333), 10 (85), 11 (3), 12 (12), 14 (7), 18 (4), 24 (1), 999 (4) | 5: 4 (138), 6 (201), 8 (414), 12 (26), 999 (13) |
+| icon size | 13: 8 (3), 10 (16), 12 (88), 13 (1), 14 (164), 15 (1), 16 (50), 18 (4), 20 (13), 24 (1), 32 (1), 34 (2), 80 (1) | 6: 12 (107), 14 (164), 16 (56), 20 (15), 32 (2), 80 (1) |
+| control, row or line height, 16 to 72 | 47: 16 (464), 17 (53), 18 (163), 18.5 (2), 19 (8), 19.5 (1), 20 (175), 21 (5), 22 (39), 23 (2), 24 (282), 25 (4), 26 (79), 27 (5), 28 (167), 30 (46), 31 (1), 32 (125), 33 (3), 34 (41), 35 (10), 36 (50), 37 (3), 38 (17), 39 (3), 40 (35), 41 (2), 42 (3), 44 (32), 45 (3), 46 (6), 48 (12), 50 (1), 51 (4), 52 (17), 53 (2), 54 (6), 56 (13), 57 (1), 58 (5), 60 (11), 62 (2), 64 (7), 68 (7), 70 (4), 71 (1), 72 (2) | 28: 16 (699), 17 (1), 20 (243), 22 (3), 24 (381), 26 (1), 27 (2), 28 (211), 30 (2), 31 (4), 32 (220), 33 (1), 36 (29), 38 (1), 40 (6), 42 (2), 43 (2), 44 (73), 45 (1), 48 (18), 51 (1), 52 (21), 55 (1), 56 (22), 60 (10), 64 (10), 68 (11), 72 (6) |
 
-The values left in "text size", "line height" and "control/row height" that are not on the scale (9 to 10.8, 12 to 15, 17, 22, 27, 30, 45) are in the drawings above, are the thumb of the effort slider (22, `pickers/model_footer.rs`), or are sums of a step and a hairline (45 is a 44 row and its separator). Ratios in "line height" multiply the text size.
+Values after the change that are not on the scale are in the exceptions above, or are sums of steps and a hairline: a 32 bar less its 1 px rule is 31, and a 12 padding beside a 1 px border is 13.
 
-In the rendered scenes 95.1 % of the vertical gaps between boxes (8776 of 9231) are multiples of 4 px; before it was 78.0 % (7751 of 9941).
+In the rendered scenes 95.1 % of the vertical gaps between boxes (8776 of 9231) are multiples of 4 px; before it was 78.0 % (7751 of 9941). This was measured before wrapped 12 px text went from 16 to 18 px lines, which takes an odd number of lines off the grid by 2 px.

@@ -462,10 +462,9 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let inner = panel_w - 2.0 * PAD - 2.0;
     let title = crate::view::i18n::tr("terminal_browser.remote.askpass_title");
     // The whole question shows: a host key prompt ends with the fingerprint to compare.
-    let lines = crate::view::text::wrap_help(&question.prompt, FS_SMALL, inner);
-    let shown = lines.len().clamp(1, 10);
-    let line_h = LINE_H_SMALL;
-    let text_h = CONTROL_COMPACT + SPACE_XS + line_h * shown as f32;
+    let (words, words_h) =
+        crate::view::widgets::clamped_paragraph(&question.prompt, FS_SMALL, muted(), inner, 10);
+    let text_h = CONTROL_COMPACT + SPACE_XS + words_h;
     let text = col()
         .size(Size::Fixed(inner), Size::Fixed(text_h))
         .gap(SPACE_XS)
@@ -474,12 +473,7 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
                 .semibold()
                 .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT)),
         )
-        .child(
-            El::text(question.prompt.clone(), FS_SMALL, muted())
-                .wrap()
-                .max_lines(shown as u16)
-                .size(Size::Fixed(inner), Size::Fixed(line_h * shown as f32)),
-        );
+        .child(words);
     let input = field(
         state,
         "remote.askpass.input",

@@ -88,7 +88,7 @@ pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_p
                 SettingsField::InboxSearch,
                 "settings_a.inbox.search_placeholder",
                 content_w.max(120.0),
-                36.0,
+                CONTROL_LARGE,
             )),
     );
     let entries = matching_entries(state, &query);

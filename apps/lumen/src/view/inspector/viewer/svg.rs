@@ -3,7 +3,8 @@
 use super::*;
 use crate::state::SvgSnapshot;
 use crate::view::theme::{
-    CONTROL_LARGE, FS_CAPTION, LINE_H_SMALL, RADIUS_XS, SPACE_MD, SPACE_XS, fg_text, muted,
+    CONTROL_LARGE, FS_CAPTION, HAIRLINE, LINE_H_SMALL, RADIUS_XS, SPACE_MD, SPACE_XS, fg_text,
+    muted,
 };
 
 /// Largest magnification of an SVG document.
@@ -123,7 +124,7 @@ fn picture(
     let zoom = view.zoom;
     let tools = row()
         .key("viewer.svg.tools")
-        .size(Size::Grow(1.0), Size::Fixed(BAR_H - 1.0))
+        .size(Size::Grow(1.0), Size::Fixed(BAR_H - HAIRLINE))
         .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)

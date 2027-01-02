@@ -64,6 +64,8 @@ pub struct HitTarget {
     /// Inside a region that floats over the page without blocking it (a notification stack).
     /// See [`crate::El::modeless`].
     pub modeless: bool,
+    /// Answers the pointer with a hover and a pressed layer. See [`crate::El::control`].
+    pub control: bool,
 }
 
 impl HitTarget {

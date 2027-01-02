@@ -63,6 +63,10 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("chat-empty", |state| state.scene_chat_empty()),
     ("chat-rich", |state| state.scene_chat_rich()),
     ("chat-md", |state| state.scene_chat_md()),
+    ("ko-chat-text", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_chat_korean();
+    }),
     ("chat-rollup", |state| state.scene_chat_rollup()),
     ("chat-busy", |state| state.scene_chat_busy()),
     ("chat-model-popover", |state| {

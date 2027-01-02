@@ -180,6 +180,7 @@ impl<'a> MenuItem<'a> {
         }
         let mut el = row()
             .key(self.key)
+            .control()
             .role(if self.checked {
                 "menuitemcheckbox"
             } else {

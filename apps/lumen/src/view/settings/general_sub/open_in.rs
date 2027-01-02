@@ -16,7 +16,8 @@ use crate::view::settings::rows::{SettingsCols, anchored, settings_group_marker}
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     CONTROL_INNER, FS_BODY, FS_CAPTION, ICON_LG, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD,
-    RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, control_border, edges, fg_text, muted, wash,
+    RADIUS_SM, SPACE_4XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, control_border, edges, fg_text,
+    muted, reading_height, wash,
 };
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, is_hovered, line_label, line_label_medium, spacer,
@@ -113,7 +114,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     let desc = tr("Choose the programs a workspace can be opened in.");
     let head_text_w = (width - add_w - 12.0).max(120.0);
     let desc_lines = hint_lines(&desc, head_text_w);
-    let head_h = TITLE_LINE_H_PX + desc_lines.len() as f32 * DESC_LINE_H_PX;
+    let head_h = TITLE_LINE_H_PX + reading_height(DESC_FS_PX, desc_lines.len());
     let head = row()
         .size(
             Size::Grow(1.0),
@@ -243,7 +244,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     }
     if let Some(error) = state.settings_ui().pages_error() {
         let lines = hint_lines_for_error(error, width);
-        let h = lines.len() as f32 * DESC_LINE_H_PX + PAD_Y * 2.0;
+        let h = reading_height(DESC_FS_PX, lines.len()) + PAD_Y * 2.0;
         out.push(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(h))
@@ -352,7 +353,7 @@ fn app_row(
     block = block.child(line);
     if editing {
         let preset = open_in::preset_of(app).is_some();
-        let indent = 40.0;
+        let indent = SPACE_4XL;
         let inner_w = width - indent;
         let two = !preset && inner_w >= 420.0;
         let col_w = if two { (inner_w - 8.0) / 2.0 } else { inner_w };

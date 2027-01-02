@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::state::{DOCUMENT_MEMORY_MIB, DOCUMENT_SECONDS, DocumentBitmap, DocumentError};
-use crate::view::theme::{CONTROL_COMPACT, FS_CAPTION, FS_SMALL, SPACE_MD, muted};
+use crate::view::theme::{CONTROL_COMPACT, FS_CAPTION, FS_SMALL, SPACE_MD, muted, reading_line};
 
 pub(in crate::view) fn document_error_text(error: DocumentError) -> String {
     match error {
@@ -35,8 +35,9 @@ pub(super) fn held_document(state: &State, width: f32, body_h: f32) -> El {
         false,
     );
     let mut text = col().align(Align::Center).fit_content();
+    let line_h = reading_line(FS_SMALL, lines.len());
     for line in lines {
-        text = text.child(El::text(line, FS_SMALL, muted()).fit_content());
+        text = text.child(El::text(line, FS_SMALL, muted()).size(Size::Auto, Size::Fixed(line_h)));
     }
     col()
         .key("viewer.document.held")

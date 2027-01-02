@@ -317,7 +317,7 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
             SettingsField::AccountSearch,
             "settings_a.accounts.search_placeholder",
             cols.content_w,
-            36.0,
+            CONTROL_LARGE,
         ));
     out.push(anchored(state, kp, "accounts-search", search_row));
     let active_note = tr_args(

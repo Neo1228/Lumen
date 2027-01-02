@@ -443,6 +443,7 @@ impl Ctx<'_> {
         if let Some(line) = line.filter(|_| !self.readonly) {
             shell = shell
                 .role("button")
+                .control()
                 .on_press(move |s: &mut State| s.diff_select_line(line));
         }
         shell

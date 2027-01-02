@@ -78,6 +78,7 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
             row()
                 .key(key)
                 .role("tab")
+                .control()
                 .label({
                     let mut text = tab.title.clone();
                     if tab.dirty {
@@ -137,7 +138,7 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
                         &[("title", Arg::Str(&tab.title))],
                     ),
                 )
-                .frame(row().key(close_key).role("button").label(tr_args(
+                .frame(row().key(close_key).role("button").control().label(tr_args(
                     "inspector.tabs.close_tab",
                     &[("title", Arg::Str(&tab.title))],
                 )))
@@ -332,10 +333,16 @@ fn pane_head(
         key.to_owned(),
         tr_args("inspector.tabs.focus_pane", &[("title", Arg::Str(title))]),
     )
-    .frame(row().key(key.to_owned()).role("button").label(tr_args(
-        "inspector.tabs.focus_pane",
-        &[("title", Arg::Str(title))],
-    )))
+    .frame(
+        row()
+            .key(key.to_owned())
+            .role("button")
+            .control()
+            .label(tr_args(
+                "inspector.tabs.focus_pane",
+                &[("title", Arg::Str(title))],
+            )),
+    )
     .size(Size::Grow(1.0), Size::Fixed(PANE_HEAD_H))
     .padding(Edges::xy(SPACE_MD, 0.0))
     .gap(SPACE_XS)
@@ -369,11 +376,17 @@ fn pane_head(
                     tr("inspector.tabs.turn_scroll_sync_on")
                 },
             )
-            .frame(row().key("split.sync").role("button").label(if sync_on {
-                tr("inspector.tabs.scroll_sync_on")
-            } else {
-                tr("inspector.tabs.scroll_sync_off")
-            }))
+            .frame(
+                row()
+                    .key("split.sync")
+                    .role("button")
+                    .control()
+                    .label(if sync_on {
+                        tr("inspector.tabs.scroll_sync_on")
+                    } else {
+                        tr("inspector.tabs.scroll_sync_off")
+                    }),
+            )
             .size(Size::Fixed(34.0), Size::Fixed(TARGET_MIN))
             .center()
             .child(
@@ -485,6 +498,7 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
             row()
                 .key(format!("symbol.row.{index}"))
                 .role("option")
+                .control()
                 .label(tr_args(
                     "inspector.tabs.symbol_row_aria",
                     &[

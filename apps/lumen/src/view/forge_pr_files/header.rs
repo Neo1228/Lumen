@@ -2,9 +2,9 @@
 
 use super::*;
 use crate::view::theme::{
-    CONTROL, CONTROL_COMPACT, CONTROL_INNER, FS_SMALL, ICON_LG, ICON_MD, ICON_SM, LINE_H_SMALL,
-    RADIUS_MD, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM,
-    SPACE_XS, canvas, edges, fg_text, green, over, red,
+    CONTROL, CONTROL_COMPACT, CONTROL_INNER, FS_SMALL, HAIRLINE, ICON_LG, ICON_MD, ICON_SM,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, SPACE_3XL, SPACE_LG, SPACE_MD,
+    SPACE_SM, SPACE_XS, canvas, edges, fg_text, green, over, red,
 };
 
 pub(super) fn status_kind(status: &str) -> ScmKind {
@@ -141,6 +141,7 @@ pub(super) fn file_header(
             .build(
                 row()
                     .role("checkbox")
+                    .control()
                     .checked(viewed)
                     .size(
                         Size::Fixed(14.0 + if wide { 6.0 + viewed_w } else { 0.0 }),
@@ -362,7 +363,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         0.0
     };
     let mut bar = row()
-        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H - 1.0))
+        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H - HAIRLINE))
         .padding(edges(SPACE_3XL, 0.0, SPACE_3XL, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center);
@@ -420,14 +421,11 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         ("unified", tr("forge.pr.files.unified"), DiffLayout::Inline),
         ("split", tr("forge.pr.files.split"), DiffLayout::Split),
     ];
-    let mut seg_w = 0.0_f32;
     let widths: Vec<f32> = defs
         .iter()
         .map(|(_, text, _)| text_width(text, FS_SMALL, true).ceil() + 1.0 + 14.0)
         .collect();
-    for w in &widths {
-        seg_w += *w;
-    }
+    let seg_w: f32 = widths.iter().sum();
     let mut group = row()
         .size(Size::Fixed(seg_w), Size::Fixed(CONTROL))
         .fill(canvas())
@@ -460,6 +458,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
                     row()
                         .checked(active)
                         .role("radio")
+                        .control()
                         .size(
                             Size::Fixed((seg_w_one - if i > 0 { 1.0 } else { 0.0 }).max(20.0)),
                             Size::Fixed(CONTROL_COMPACT),

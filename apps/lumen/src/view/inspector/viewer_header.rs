@@ -2,8 +2,8 @@
 
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL,
-    ICON_MD, LINE_H_SMALL, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, accent, divider,
-    edges, muted, over, sidebar_surface,
+    HAIRLINE, ICON_MD, LINE_H_SMALL, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, accent,
+    divider, edges, muted, over, sidebar_surface,
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use std::fmt::Write as _;
@@ -128,7 +128,7 @@ pub(in crate::view) fn centre_viewer_footer(state: &State, width: f32) -> El {
         .child(hairline(divider(), 1.0))
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(CENTRE_FOOTER_H - 1.0))
+                .size(Size::Grow(1.0), Size::Fixed(CENTRE_FOOTER_H - HAIRLINE))
                 .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(viewer_meta_row(state, &meta, false, false, None)),
@@ -239,7 +239,7 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
             .gap(0.0)
             .child(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(CENTRE_HEADER_H - 1.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CENTRE_HEADER_H - HAIRLINE))
                     .fill(t().surface)
                     .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
                     .align(Align::Center)

@@ -196,14 +196,15 @@ fn plugin_toolbar(state: &State, content_w: f32, kp: &str) -> El {
     tab_group.style.width = Size::Fixed(tab_group_w);
     filter_row = filter_row.child(tab_group);
     // The toolbar ends on the same edge as the cards below, 42px past their content.
-    let plugin_search_w = (content_w + 42.0 - tab_group_w - 36.0 - 16.0).clamp(140.0, 900.0);
+    let plugin_search_w =
+        (content_w + 42.0 - tab_group_w - CONTROL_LARGE - 16.0).clamp(140.0, 900.0);
     filter_row = filter_row.child(crate::view::settings::fields::search_field(
         state,
         kp,
         SettingsField::PluginSearch,
         "settings.search_plugins",
         plugin_search_w,
-        36.0,
+        CONTROL_LARGE,
     ));
     let refresh_key = format!("{kp}settings.plugins.refresh");
     let refresh_hovered = crate::view::widgets::is_hovered(state, &refresh_key);
@@ -215,7 +216,7 @@ fn plugin_toolbar(state: &State, content_w: f32, kp: &str) -> El {
                 &tr("agents.refresh"),
                 icons::svg(AppIcon::Refresh),
             )
-            .size(36.0)
+            .size(CONTROL_LARGE)
             .icon_size(ICON_LG)
             .ink(crate::view::theme::muted())
             .fill(if refresh_hovered {

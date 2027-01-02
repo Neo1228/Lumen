@@ -5,7 +5,7 @@ use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::text::monogram;
 use crate::view::theme::{
     ALPHA_HOVER, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY,
-    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, fg_text, muted,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, fg_text, muted, reading_height, reading_line,
 };
 use crate::view::widgets::line_label;
 
@@ -51,9 +51,16 @@ pub(super) fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -
     let words = lines.iter().fold(
         col().size(
             Size::Fixed(text_w),
-            Size::Fixed(16.0 * lines.len().max(1) as f32),
+            Size::Fixed(reading_height(FS_SMALL, lines.len())),
         ),
-        |words, line| words.child(fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL)),
+        |words, line| {
+            words.child(fixed_label(
+                line,
+                FS_SMALL,
+                muted(),
+                reading_line(FS_SMALL, lines.len()),
+            ))
+        },
     );
     let action = if searching {
         clear_search_button(state, "workspaces.clear_search")
@@ -436,6 +443,7 @@ pub(super) fn note_row(
     if let Some(action) = action {
         note = note
             .role("button")
+            .control()
             .label(text.to_owned())
             .focusable(true)
             .on_press(move |s: &mut State| action(s))

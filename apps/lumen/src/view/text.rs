@@ -254,6 +254,52 @@ pub(super) fn mono_width_family(text: &str, size: f32, family: Option<&str>) -> 
     }
 }
 
+/// Kana and Han, which are written without spaces and may break between any two characters.
+/// Hangul has spaces and breaks at them.
+fn ideographic(c: char) -> bool {
+    matches!(c, '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ff60}')
+}
+
+/// Closing punctuation, the long-vowel mark and small kana, which never start a line.
+#[rustfmt::skip]
+fn not_first(c: char) -> bool {
+    matches!(c, '、' | '。' | '，' | '．' | '・' | '：' | '；' | '！' | '？' | '」' | '』' | '）' | '】'
+        | '》' | '〉' | '〕' | 'ー' | 'ぁ' | 'ぃ' | 'ぅ' | 'ぇ' | 'ぉ' | 'っ' | 'ゃ' | 'ゅ' | 'ょ'
+        | 'ァ' | 'ィ' | 'ゥ' | 'ェ' | 'ォ' | 'ッ' | 'ャ' | 'ュ' | 'ョ' | '々')
+}
+
+/// Break `text`, which is too wide and fitted up to `from`, between ideographic characters, so that
+/// every line is filled: pushes the full lines and returns the rest. A Latin word stays whole when
+/// it fits a line, and no line starts with closing punctuation.
+fn fill_ideographic(
+    text: String,
+    from: usize,
+    limit: f32,
+    (size, bold): (f32, bool),
+    lines: &mut Vec<String>,
+) -> String {
+    let (mut start, mut last_break) = (0, (from > 0).then_some(from));
+    let mut before: Option<char> = None;
+    for (at, c) in text.char_indices() {
+        let may_break =
+            before.is_some_and(|b| (ideographic(b) || ideographic(c) || b == ' ') && !not_first(c));
+        if at > from && may_break {
+            last_break = Some(at);
+        }
+        let end = at + c.len_utf8();
+        if end > from && text_width(text[start..end].trim(), size, bold) > limit {
+            // Without a place to break, the word itself is cut.
+            let cut = last_break.take().filter(|cut| *cut > start).unwrap_or(at);
+            if cut > start {
+                lines.push(text[start..cut].trim().to_owned());
+                start = cut;
+            }
+        }
+        before = Some(c);
+    }
+    text[start..].trim().to_owned()
+}
+
 /// [`wrap_to_width`] for help and dialog text: no line is longer than reading allows, however wide
 /// the page is.
 pub(super) fn wrap_help(text: &str, size: f32, width: f32) -> Vec<String> {
@@ -272,9 +318,10 @@ pub(super) fn wrap_settled(text: &str, size: f32, measure: f32) -> Vec<String> {
     // down to it, as long as the text needs no further line.
     let lonely = |lines: &[String]| {
         lines.len() > 1
-            && lines
-                .last()
-                .is_some_and(|last| last.split_whitespace().count() == 1)
+            && lines.last().is_some_and(|last| {
+                last.split_whitespace().count() == 1
+                    && (!last.contains(ideographic) || last.chars().count() <= 4)
+            })
     };
     if !lonely(&lines) {
         return lines;
@@ -304,6 +351,10 @@ pub(super) fn wrap_to_width(text: &str, size: f32, width: f32, bold: bool) -> Ve
             }
             current.push_str(word);
             if text_width(&current, size, bold) <= limit {
+                continue;
+            }
+            if word.contains(ideographic) {
+                current = fill_ideographic(current, mark, limit, (size, bold), &mut lines);
                 continue;
             }
             current.truncate(mark);
@@ -649,5 +700,45 @@ mod duration_tests {
             lumen_framework::render::measure_text_weight(&cut, 14.0, false, weight) <= width - 1.0,
             "{cut}"
         );
+    }
+}
+
+#[cfg(test)]
+mod wrap_tests {
+    use super::*;
+
+    /// A Japanese sentence has few spaces: its lines are filled, Latin words stay whole and no
+    /// line starts with a comma or a full stop.
+    #[test]
+    fn japanese_text_fills_its_lines() {
+        let text = "新しい zsh、bash、fish、PowerShell ターミナルでプロンプトとコマンドをマークします。シェルの設定ファイルは変更しません。";
+        for width in [120.0, 200.0, 300.0, 448.0] {
+            let lines = wrap_to_width(text, 12.0, width, false);
+            let joined: String = lines.concat().split_whitespace().collect();
+            let whole: String = text.split_whitespace().collect();
+            assert_eq!(joined, whole);
+            assert!(
+                lines.iter().any(|line| line.contains("PowerShell")),
+                "{lines:?}"
+            );
+            for line in &lines {
+                assert!(text_width(line, 12.0, false) <= width, "{width}: {line}");
+                assert!(!line.starts_with(['、', '。']), "{width}: {line}");
+            }
+            // Full up to one Latin word.
+            for line in &lines[..lines.len() - 1] {
+                assert!(
+                    text_width(line, 12.0, false) > width - 75.0,
+                    "{width}: {line}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn korean_text_breaks_at_its_spaces() {
+        let text = "문제를 키우는 작은 결함이 두 가지 더 있습니다.";
+        let lines = wrap_to_width(text, 12.0, 110.0, false);
+        assert_eq!(lines.join(" "), text);
     }
 }

@@ -65,7 +65,7 @@ pub(super) fn board_view(
         }
     }
     state.kanban_reset(Board::Projects);
-    let col_gap = 10.0;
+    let col_gap = SPACE_LG;
     let inner = (main_w - GUTTER * 2.0).max(200.0);
     let n = columns.len().max(1) as f32;
     let col_w = ((inner - col_gap * (n - 1.0)) / n).clamp(130.0, 280.0);

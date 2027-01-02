@@ -80,6 +80,7 @@ pub(super) fn resources_panel(state: &State, width: f32, height: f32) -> El {
                 El::text(stop.clone(), FS_CAPTION, red())
                     .key(key)
                     .role("button")
+                    .control()
                     .label(stop)
                     .focusable(true)
                     .on_press(move |s: &mut State| s.stop_terminal_process(pid))

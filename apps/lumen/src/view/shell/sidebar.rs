@@ -17,7 +17,7 @@ use crate::view::text::{fit_text, fit_text_weight, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION,
     FS_SMALL, ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, edges,
-    fg_text, muted, sidebar_surface, wash,
+    fg_text, muted, reading_height, reading_line, sidebar_surface, wash,
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
@@ -675,7 +675,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
     let sessions_label = tr("shell.sidebar.sessions");
     let mut out = vec![
         row()
-            .size(Size::Grow(1.0), Size::Fixed(4.0 + SECTION_HEAD_H))
+            .size(Size::Grow(1.0), Size::Fixed(SPACE_XS + SECTION_HEAD_H))
             .padding(edges(SIDEBAR_INSET, SPACE_XS, SIDEBAR_INSET, 0.0))
             .child(section_head(
                 state,
@@ -701,16 +701,16 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
             false,
         );
         let action_h = if has_clear { CONTROL } else { 0.0 };
-        let height = (LINE_H_SMALL * lines.len().max(1) as f32 + action_h + 2.0 * SPACE_SM)
-            .max(CONTROL_LARGE);
+        let height =
+            (reading_height(FS_SMALL, lines.len()) + action_h + 2.0 * SPACE_SM).max(CONTROL_LARGE);
         let mut empty = col()
             .size(Size::Grow(1.0), Size::Fixed(height))
             .padding(Edges::xy(SPACE_MD, SPACE_SM))
             .justify(Justify::Center);
+        let line_h = reading_line(FS_SMALL, lines.len());
         for line in lines {
             empty = empty.child(
-                El::text(line, FS_SMALL, muted())
-                    .size(Size::Fixed(budget), Size::Fixed(LINE_H_SMALL)),
+                El::text(line, FS_SMALL, muted()).size(Size::Fixed(budget), Size::Fixed(line_h)),
             );
         }
         if has_clear {

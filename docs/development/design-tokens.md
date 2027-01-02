@@ -77,7 +77,7 @@ States: `state_hover()`, `state_selected()`, `disabled(color)` (half opacity) an
 
 ## Guard
 
-`apps/lumen/src/view/tests/token_guard.rs` counts raw colours, radii, font and icon sizes, spacing, motion and shadow literals and private widget copies. The counts in `token_ratchet.txt` may only fall. Mark a justified exception with `// token-ignore: <reason>`. After a cleanup, lower the baseline:
+`apps/lumen/src/view/tests/token_guard.rs` counts raw colours, radii, font and icon sizes, spacing, motion and shadow literals and private widget copies. `token_sizes.rs` beside it checks the value of every size against the scale and has no baseline. The counts in `token_ratchet.txt` may only fall. Mark a justified exception with `// token-ignore: <reason>`. After a cleanup, lower the baseline:
 
 ```sh
 UPDATE_TOKEN_RATCHET=1 cargo test -p lumen token_guard

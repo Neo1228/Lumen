@@ -3,8 +3,8 @@
 //! one makes it the terminal's colour scheme, and the first card returns to the named palette.
 
 use crate::view::theme::{
-    ALPHA_ROW_HOVER, FS_CAPTION, FS_SMALL, LINE_H_SMALL, RADIUS_SM, RADIUS_XS, SPACE_LG, SPACE_MD,
-    SPACE_SM, SPACE_XS, accent, divider, fg_text, muted, over, t,
+    ALPHA_ROW_HOVER, FS_CAPTION, FS_SMALL, HAIRLINE, LINE_H_SMALL, RADIUS_SM, RADIUS_XS, SPACE_LG,
+    SPACE_MD, SPACE_SM, SPACE_XS, accent, divider, fg_text, muted, over, t,
 };
 use lumen_framework::{Align, Color, Edges, El, Size, col, row};
 use lumen_terminal::terminal::theme_library::BundledScheme;
@@ -75,7 +75,10 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
     .child(swatch)
     .child(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(CARD_H - SWATCH_H - 2.0))
+            .size(
+                Size::Grow(1.0),
+                Size::Fixed(CARD_H - SWATCH_H - 2.0 * HAIRLINE),
+            )
             .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
             .child(

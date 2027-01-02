@@ -30,7 +30,6 @@ pub(super) const HEADING_MARGIN_PX: f32 = SPACE_MD;
 pub(super) const HEADING_H1_EM: f32 = FS_TITLE / FS_BODY;
 pub(super) const HEADING_H2_EM: f32 = FS_EMPHASIS / FS_BODY;
 pub(super) const HEADING_H3_EM: f32 = 1.0;
-pub(super) const HEADING_LINE_HEIGHT_RATIO: f32 = 1.25;
 /// Heading wraps slightly narrower than the lane.
 pub(super) const HEADING_WIDTH_RATIO: f32 = 0.88;
 
@@ -193,6 +192,7 @@ pub(super) fn turn_usage(state: &State, msg: &Msg, key: String, shown: bool) -> 
         .ellipsis()
         .key(key)
         .role("button")
+        .control()
         .label(full)
         .checked(expanded)
         .focusable(true)

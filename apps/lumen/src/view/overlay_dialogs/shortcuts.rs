@@ -4,7 +4,7 @@ use super::*;
 use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
 use crate::view::theme::{
     ALPHA_HOVER, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
-    RADIUS_MD, RADIUS_NONE, RADIUS_SM, accent, accent_ink, fg_body,
+    RADIUS_MD, RADIUS_NONE, RADIUS_SM, accent, accent_ink, fg_body, reading_height, reading_line,
 };
 use crate::view::widgets::line_label_semibold;
 
@@ -249,8 +249,9 @@ fn shortcut_list(
             let h = if *heading {
                 heading_h
             } else {
-                row_h + 16.0 * names.len().saturating_sub(1) as f32
+                row_h - LINE_H_SMALL + reading_height(FS_SMALL, names.len())
             };
+            let line_h = reading_line(FS_SMALL, names.len());
             if y + h > list_h {
                 break;
             }
@@ -293,7 +294,7 @@ fn shortcut_list(
                             |column, line| {
                                 column.child(
                                     El::text(line, FS_SMALL, fg_body())
-                                        .size(Size::Fixed(title_w), Size::Fixed(LINE_H_SMALL)),
+                                        .size(Size::Fixed(title_w), Size::Fixed(line_h)),
                                 )
                             },
                         ))

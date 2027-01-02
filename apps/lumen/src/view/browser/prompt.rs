@@ -3,8 +3,8 @@
 use super::*;
 use crate::theme_tokens::SPACE_LG;
 use crate::view::theme::{
-    CONTROL, FS_BODY, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_MD, edges,
-    fg_body, muted, red,
+    CONTROL, FS_BODY, FS_SMALL, LINE_H_BODY, RADIUS_MD, RADIUS_SM, SPACE_MD, edges, fg_body, muted,
+    red,
 };
 
 pub(super) fn action_button_width(label: &str) -> f32 {
@@ -61,23 +61,25 @@ pub(super) fn browser_prompt_layer(
     let title_lines = crate::view::text::wrap_to_width(&title, FS_BODY, inner_w, false)
         .len()
         .clamp(1, 2);
-    let body_lines = crate::view::text::wrap_to_width(&body, FS_SMALL, inner_w, false)
-        .len()
-        .max(1);
+    let words = |text: &str, color: Color, max: usize| {
+        crate::view::widgets::clamped_paragraph(text, FS_SMALL, color, inner_w, max)
+    };
+    let (retry, retry_h) = words(&tr("terminal_browser.prompt.auth_retry"), red(), 2);
+    let (realm, realm_h) = words(&prompt.message, muted(), 2);
     let measure = |gap: f32, pad: f32, body_max: usize, realm: bool| {
         let mut heights = vec![
             LINE_H_BODY * title_lines as f32,
-            LINE_H_SMALL * body_lines.min(body_max).max(1) as f32,
+            words(&body, fg_body(), body_max).1,
             28.0, // buttons
         ];
         match prompt.kind {
             PagePromptKind::HttpAuth { retry } => {
                 heights.extend([28.0, 28.0]);
                 if retry {
-                    heights.push(LINE_H_SMALL);
+                    heights.push(retry_h);
                 }
                 if realm && !prompt.message.is_empty() {
-                    heights.push(LINE_H_SMALL);
+                    heights.push(realm_h);
                 }
             }
             PagePromptKind::Prompt => heights.push(28.0),
@@ -117,32 +119,15 @@ pub(super) fn browser_prompt_layer(
                 .max_lines(2)
                 .size_px(inner_w, LINE_H_BODY * title_lines as f32),
         )
-        .child(
-            El::text(body, FS_SMALL, fg_body())
-                .wrap()
-                .max_lines(body_max as u16)
-                .size_px(
-                    inner_w,
-                    LINE_H_SMALL * body_lines.min(body_max).max(1) as f32,
-                ),
-        );
+        .child(words(&body, fg_body(), body_max).0);
     if let PagePromptKind::HttpAuth { retry: true } = prompt.kind {
-        card = card.child(
-            El::text(tr("terminal_browser.prompt.auth_retry"), FS_SMALL, red())
-                .wrap()
-                .size(Size::Fixed(inner_w), Size::Auto),
-        );
+        card = card.child(retry);
     }
     if show_realm
         && matches!(prompt.kind, PagePromptKind::HttpAuth { .. })
         && !prompt.message.is_empty()
     {
-        card = card.child(
-            El::text(prompt.message.clone(), FS_SMALL, muted())
-                .wrap()
-                .max_lines(2)
-                .size(Size::Fixed(inner_w), Size::Auto),
-        );
+        card = card.child(realm);
     }
     match prompt.kind {
         PagePromptKind::Prompt => {

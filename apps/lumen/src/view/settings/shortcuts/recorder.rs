@@ -13,8 +13,6 @@ pub(super) const RECORDER_H: f32 = CONTROL;
 
 pub(super) const CONTROL_GAP: f32 = SPACE_SM;
 
-pub(super) const HINT_LINE_H: f32 = LINE_H_SMALL;
-
 // ---- row ---------------------------------------------------------------------------------
 
 pub(super) fn caps_width(parts: &[String]) -> f32 {

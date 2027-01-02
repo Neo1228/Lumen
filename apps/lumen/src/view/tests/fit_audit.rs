@@ -25,8 +25,7 @@ use lumen_framework::{FontWeight, HitTarget, Rect};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Font sizes accepted by the interface type scale.
-/// The type scale; 10 px appears only in miniature drawings of the app.
-const TYPE_SCALE: &[f32] = &[10.0, 11.0, 12.0, 13.0, 14.0, 18.0, 24.0];
+const TYPE_SCALE: &[f32] = &[11.0, 12.0, 13.0, 14.0, 18.0, 24.0];
 
 /// Inset values that sit off the 4/8 px rhythm when they appear as a direct parent-to-child step.
 const ODD_INSETS: &[f32] = &[
@@ -523,9 +522,15 @@ pub(super) fn audit_runtime(
                 ),
             );
         }
-        if !TYPE_SCALE
-            .iter()
-            .any(|allowed| (allowed - size).abs() < 0.05)
+        // 10 px is the text of the miniature windows of Settings > Agents, and of nothing else.
+        // Scrolled out of the window, the miniature is not drawn and has no key.
+        let hidden = text.rect.y + text.rect.h <= 0.0;
+        let miniature =
+            (size - 10.0).abs() < 0.05 && (hidden || key.contains("settings.agents.surface."));
+        if !miniature
+            && !TYPE_SCALE
+                .iter()
+                .any(|allowed| (allowed - size).abs() < 0.05)
         {
             push(
                 "font-size",
@@ -644,7 +649,12 @@ pub(super) fn audit_runtime(
         let has_icon = scene.icons.iter().any(|icon| {
             let ix = icon.rect.x + icon.rect.w * 0.5;
             let iy = icon.rect.y + icon.rect.h * 0.5;
-            icon.layer == hit.layer && contains_point(hit.rect, ix, iy) && icon.rect.w >= 6.0
+            // An icon scrolled out of its pane is not drawn over what lies there.
+            let drawn = icon.clip.is_none_or(|clip| contains_point(clip, ix, iy));
+            icon.layer == hit.layer
+                && drawn
+                && contains_point(hit.rect, ix, iy)
+                && icon.rect.w >= 6.0
         });
         let has_text = scene.texts.iter().any(|text| {
             !text.content.trim().is_empty()

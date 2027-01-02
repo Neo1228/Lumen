@@ -3,9 +3,9 @@
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::theme::{
-    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, ICON_SM, LINE_H_SMALL,
-    RADIUS_MD, RADIUS_XS, ROW_DETAIL_H, SPACE_XL, TEXT_PAIR_H, control_border, edges, fg_text,
-    muted, select_fill,
+    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_XS, ROW_DETAIL_H, SPACE_XL, control_border, edges, fg_text,
+    muted, reading_height, reading_line, select_fill,
 };
 use crate::view::widgets::chip::Chip;
 use crate::view::widgets::{line_label, line_label_medium};
@@ -243,10 +243,8 @@ pub(super) fn row_summary(template: &'static Template, text_w: f32) -> Vec<Strin
 }
 
 pub(super) fn row_height(template: &'static Template, w: f32) -> f32 {
-    let extra = row_summary(template, row_text_width(w))
-        .len()
-        .saturating_sub(1);
-    ROW_H + extra as f32 * LINE_H_SMALL
+    let lines = row_summary(template, row_text_width(w)).len();
+    ROW_H - LINE_H_SMALL + reading_height(FS_SMALL, lines)
 }
 
 pub(super) fn template_row(
@@ -303,14 +301,15 @@ pub(super) fn template_row(
                 .child(avatar(template.id, &title, 32.0))
                 .child({
                     let lines = row_summary(template, text_w);
-                    let extra = lines.len().saturating_sub(1) as f32 * LINE_H_SMALL;
+                    let words_h = LINE_H_BODY + reading_height(FS_SMALL, lines.len());
+                    let line_h = reading_line(FS_SMALL, lines.len());
                     let mut text = col()
-                        .size(Size::Fixed(text_w), Size::Fixed(TEXT_PAIR_H + extra))
+                        .size(Size::Fixed(text_w), Size::Fixed(words_h))
                         .justify(Justify::Center)
                         .gap(0.0)
                         .child(title_row);
                     for line in &lines {
-                        text = text.child(fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL));
+                        text = text.child(fixed_label(line, FS_SMALL, muted(), line_h));
                     }
                     text
                 }),

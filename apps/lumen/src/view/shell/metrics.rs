@@ -7,7 +7,7 @@ use crate::view::theme::{CONTROL_COMPACT, ICON_LG, ICON_MD, SPACE_MD, SPACE_XS};
 pub(super) const HEADER_COMPACT_BELOW_PX: f32 = 620.0;
 pub(super) const HEADER_PAD_LEFT_PX: f32 = SPACE_MD;
 pub(super) const HEADER_GAP_PX: f32 = SPACE_MD;
-pub(super) const HEADER_TRAFFIC_INSET_PX: f32 = 44.0;
+pub(super) const HEADER_TRAFFIC_INSET_PX: f32 = 44.0; // token-ignore: clears the window buttons of macOS
 pub(super) const HEADER_CONTROLS_INSET_PX: f32 = crate::view::theme::WINDOW_CONTROLS_W;
 pub(super) const HEADER_CHIP_ICON_PX: f32 = ICON_MD;
 pub(super) const HEADER_CHIP_GAP_PX: f32 = SPACE_XS;

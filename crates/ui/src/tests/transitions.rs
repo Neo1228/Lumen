@@ -16,6 +16,7 @@ fn view(_: &State, _: &mut Cx<State>) -> El {
             .focusable(true)
             .size_px(100.0, 40.0)
             .absolute(10.0, 10.0)
+            .control()
             .on_press(|_: &mut State| {}),
     )
 }
@@ -184,6 +185,7 @@ fn filled(_: &State, _: &mut Cx<State>) -> El {
             .size_px(100.0, 40.0)
             .absolute(10.0, y)
             .fill(crate::geometry::Color::rgb(level, level, level))
+            .control()
             .on_press(|_: &mut State| {})
     };
     col()
@@ -222,4 +224,25 @@ fn a_held_button_stands_out_from_its_own_fill() {
             );
         }
     }
+}
+
+/// A container takes presses to move the focus; only a control answers with a layer.
+#[test]
+fn a_held_container_shows_no_layer() {
+    fn pane(_: &State, _: &mut Cx<State>) -> El {
+        col().w_full().h_full().child(
+            el().key("btn")
+                .role("group")
+                .size_px(100.0, 40.0)
+                .absolute(10.0, 10.0)
+                .on_press(|_: &mut State| {}),
+        )
+    }
+    let mut rt = Runtime::new(State, pane, (300.0, 200.0), Env::default());
+    rt.frame(0.0);
+    let resting = rt.scene().rects.len();
+    assert!(rt.press_key("btn"));
+    rt.frame(0.0);
+    rt.frame(1.0);
+    assert_eq!(rt.scene().rects.len(), resting);
 }

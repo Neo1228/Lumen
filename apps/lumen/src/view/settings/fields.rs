@@ -11,7 +11,7 @@ use crate::view::settings::rows::page_content_w;
 use crate::view::text::text_width_px;
 use crate::view::theme::{
     CONTROL_LARGE, Elevation, FS_EMPHASIS, FS_SMALL, ICON_MD, ICON_XL, RADIUS_MD, SPACE_LG,
-    control_border, dim, fg_text, muted, wash,
+    control_border, dim, fg_text, muted, reading_height, reading_line, wash,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -254,14 +254,14 @@ pub(in crate::view) fn muted_line(text: String, budget: f32) -> El {
     // Wraps instead of cutting: a note or an error is read whole. It sits on the card's own
     // inset, in line with the row titles above it.
     let lines = crate::view::text::wrap_help(&text, DESC_FS_PX, budget.max(80.0));
-    let height = lines.len().max(1) as f32 * DESC_LINE_H_PX + 20.0;
+    let height = reading_height(DESC_FS_PX, lines.len()) + 20.0;
     let mut block = col()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .justify(Justify::Center);
+    let line_h = reading_line(DESC_FS_PX, lines.len());
     for line in lines {
-        block = block.child(
-            El::text(line, DESC_FS_PX, muted()).size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX)),
-        );
+        block = block
+            .child(El::text(line, DESC_FS_PX, muted()).size(Size::Grow(1.0), Size::Fixed(line_h)));
     }
     block
 }

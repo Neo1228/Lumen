@@ -3,7 +3,7 @@
 use super::*;
 use crate::view::theme::{
     CONTROL, FS_CAPTION, FS_SMALL, RADIUS_MD, SPACE_LG, SPACE_SM, cyan, edges, fg_text, green,
-    muted, red, yellow,
+    muted, reading_line, red, yellow,
 };
 
 /// Inner side padding of the kind badge.
@@ -106,9 +106,11 @@ pub(super) fn review_block(
     let mut rows: Vec<El> = Vec::new();
     let mut height = 0.0_f32;
     let mut prose = |rows: &mut Vec<El>, text: &str, color: Color| {
-        for part in wrap_to_width(text, FS_SMALL, inner, false) {
-            rows.push(fixed_label(&part, FS_SMALL, color, LINE));
-            height += LINE;
+        let parts = wrap_to_width(text, FS_SMALL, inner, false);
+        let line_h = reading_line(FS_SMALL, parts.len());
+        for part in parts {
+            rows.push(fixed_label(&part, FS_SMALL, color, line_h));
+            height += line_h;
         }
     };
     if review.changed {
@@ -172,9 +174,11 @@ pub(super) fn review_block(
             "sidebar_home.pins.omitted",
             &[("n", Arg::Usize(review.omitted))],
         );
-        for part in wrap_to_width(&note, FS_SMALL, inner, false) {
-            rows.push(fixed_label(&part, FS_SMALL, yellow(), LINE));
-            height += LINE;
+        let parts = wrap_to_width(&note, FS_SMALL, inner, false);
+        let line_h = reading_line(FS_SMALL, parts.len());
+        for part in parts {
+            rows.push(fixed_label(&part, FS_SMALL, yellow(), line_h));
+            height += line_h;
         }
     }
     // The skill's row closes the review; only approval needs a button here.

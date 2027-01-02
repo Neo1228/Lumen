@@ -775,6 +775,7 @@ fn match_row(
     let mut body = col()
         .key(key)
         .role("button")
+        .control()
         .label(label)
         .focusable(true)
         .size(Size::Fixed(width), Size::Fixed(height))

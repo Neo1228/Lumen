@@ -124,6 +124,7 @@ pub(super) fn tab_button(
     crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned()).build(
         col()
             .role("tab")
+            .control()
             .selected(active)
             .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
             .child(content)

@@ -37,9 +37,9 @@ pub(super) use buttons::{
 pub(super) use cards::prompt_card;
 pub(super) use forms::{SEARCH_BOX_H, input_frame, search_box, search_frame};
 pub(super) use labels::{
-    badge_pill, badge_pill_glyph, badge_pill_sized, badge_pill_width, fitted_line, fixed_label,
-    fixed_label_medium, fixed_label_semibold, keycap, line_label, line_label_medium,
-    line_label_semibold, paragraph, sized_label, text_line,
+    badge_pill, badge_pill_glyph, badge_pill_sized, badge_pill_width, clamped_paragraph,
+    fitted_line, fixed_label, fixed_label_medium, fixed_label_semibold, keycap, line_label,
+    line_label_medium, line_label_semibold, paragraph, sized_label, text_line,
 };
 pub(super) use marks::{dashed_outline, dot, worker_dock_dot_grid};
 pub(super) use overlay::{
@@ -85,7 +85,11 @@ impl ElExt for El {
     }
 
     fn button(self, key: impl Into<String>, label: impl Into<String>) -> Self {
-        self.key(key).role("button").label(label).focusable(true)
+        self.key(key)
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .control()
     }
 
     fn hover_wash(self, state: &State) -> Self {

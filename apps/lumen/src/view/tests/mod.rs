@@ -80,6 +80,7 @@ mod table;
 mod tailscale;
 mod test_explorer;
 mod token_guard;
+mod token_sizes;
 mod transcript;
 mod viewer_large;
 mod wording;

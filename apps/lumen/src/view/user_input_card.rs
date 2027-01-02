@@ -12,7 +12,7 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, LINE_H_BODY, LINE_H_SMALL,
-    RADIUS_MD, edges, fg_text, muted, over, t,
+    RADIUS_MD, edges, fg_text, muted, over, reading_height, reading_line, t,
 };
 use crate::view::widgets::{fixed_label, line_label_semibold};
 use lumen_core::visible::reveal_prose;
@@ -81,7 +81,7 @@ pub(super) fn metrics(state: &State, id: u64, chat_w: f32, more: bool) -> (f32, 
     };
     let context = context_block(state, id, inner, false);
     let secret_h = content.secret.as_ref().map_or(0.0, |(_, note)| {
-        8.0 + FIELD_H + 6.0 + note.len() as f32 * NOTE_H
+        8.0 + FIELD_H + 6.0 + reading_height(FS_SMALL, note.len())
     });
     // Border, 12px above and below, header, gap, context, text, field, [more waiting], gap,
     // buttons.
@@ -155,8 +155,9 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
             .child(row().size(Size::Grow(1.0), Size::Fixed(8.0)))
             .child(field)
             .child(row().size(Size::Grow(1.0), Size::Fixed(6.0)));
+        let line_h = reading_line(FS_SMALL, note.len());
         for line in note {
-            body = body.child(fixed_label(line, FS_SMALL, muted(), NOTE_H));
+            body = body.child(fixed_label(line, FS_SMALL, muted(), line_h));
         }
     }
     if !more.is_empty() {

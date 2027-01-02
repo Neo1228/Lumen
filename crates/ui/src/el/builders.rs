@@ -568,6 +568,14 @@ impl El {
         self
     }
 
+    /// Mark as a control: a button, row, tab, menu item or link that does something when pressed.
+    /// The runtime answers the pointer on it with a hover and a pressed layer. Containers and
+    /// fields whose press only moves the focus or closes what is open stay unmarked.
+    pub fn control(mut self) -> Self {
+        self.style.control = true;
+        self
+    }
+
     /// Draw the focus ring and hover tint as a pill inset `x`, `y` px from the box: for a
     /// hit target larger than its visual, such as a thin step bar.
     pub fn outline_inset(mut self, x: f32, y: f32) -> Self {

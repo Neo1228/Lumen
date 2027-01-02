@@ -2,6 +2,7 @@
 //! browser data.
 
 use crate::view::widgets::fitted_line;
+use crate::view::widgets::fixed_label;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -14,6 +15,7 @@ use crate::view::text::{text_width_px, wrap_to_width};
 use crate::view::theme::{
     CONTROL, CONTROL_LARGE, Elevation, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
     RADIUS_MD, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, fg_text, muted, over,
+    reading_height, reading_line,
 };
 use crate::view::widgets::DialogScaffold;
 
@@ -180,11 +182,12 @@ pub(in crate::view) fn clear_confirm(
     });
     let inner = CONFIRM_W - 40.0;
     let body = wrap_to_width(&tr("shell_ux.browser.clear_body"), FS_SMALL, inner, false);
-    let body_h = body.len() as f32 * LINE_H_SMALL;
+    let body_h = reading_height(FS_SMALL, body.len());
     let panel_h = 2.0 * SPACE_2XL + LINE_H_BODY + SPACE_MD + body_h + SPACE_XL + CONTROL;
     let mut text = col().size(Size::Fixed(inner), Size::Fixed(body_h));
+    let line_h = reading_line(FS_SMALL, body.len());
     for part in body {
-        text = text.child(line(&part, FS_SMALL, muted(), inner));
+        text = text.child(fixed_label(&part, FS_SMALL, muted(), line_h));
     }
     let panel = col()
         .key("browser.clear.dialog")

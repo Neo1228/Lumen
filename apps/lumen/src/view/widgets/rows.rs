@@ -63,6 +63,7 @@ pub(in crate::view) fn meta_toggle(
     let mut row_el = row()
         .key(key)
         .role("button")
+        .control()
         .label(label)
         .checked(expanded)
         .focusable(true)
@@ -121,6 +122,7 @@ pub(in crate::view) fn choice_row<F: Fn(&mut State) + 'static>(
     let item = row()
         .key(key)
         .role("option")
+        .control()
         .label(label.clone())
         .selected(selected)
         // Roving focus: `hovered` is the keyboard-active row, the only one in the focus order.

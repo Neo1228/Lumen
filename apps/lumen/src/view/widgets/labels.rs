@@ -3,7 +3,7 @@
 use super::keys;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ICON_SM, RADIUS_XS};
+use crate::view::theme::{ICON_SM, RADIUS_XS, reading_height, reading_line};
 
 /// Quick Open footer keycap: a pill in the muted tone with 11px medium text.
 pub(in crate::view) fn keycap(key: &str) -> El {
@@ -36,12 +36,38 @@ pub(in crate::view) fn paragraph(
     line_h: f32,
 ) -> (El, f32) {
     let lines = wrap_to_width(text, size, width, false);
+    let line_h = line_h.max(reading_line(size, lines.len()));
     let height = lines.len() as f32 * line_h;
     let mut block = col().size(Size::Fixed(width), Size::Fixed(height));
     for line in lines {
         let w = (text_width_px(&line, size, false) + 1.0).min(width);
         block = block.child(El::text(line, size, color).size(Size::Fixed(w), Size::Fixed(line_h)));
     }
+    (block, height)
+}
+
+/// [`paragraph`] of help text cut to `max` lines, the last one ending in an ellipsis.
+pub(in crate::view) fn clamped_paragraph(
+    text: &str,
+    size: f32,
+    color: Color,
+    width: f32,
+    max: usize,
+) -> (El, f32) {
+    let mut lines = wrap_to_width(text, size, width, false);
+    if lines.len() > max {
+        let rest = lines.split_off(max.saturating_sub(1)).join(" ");
+        lines.push(fit_text(&rest, size, width, false));
+    }
+    let (height, line_h) = (
+        reading_height(size, lines.len()),
+        reading_line(size, lines.len()),
+    );
+    let block = col().size_px(width, height).children(
+        lines
+            .iter()
+            .map(|line| fixed_label(line, size, color, line_h)),
+    );
     (block, height)
 }
 

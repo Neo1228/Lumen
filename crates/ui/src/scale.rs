@@ -20,6 +20,9 @@ pub const FS_DISPLAY: f32 = 24.0;
 pub const LINE_H_SMALL: f32 = 16.0;
 /// Line box of [`FS_BODY`] and [`FS_EMPHASIS`].
 pub const LINE_H_BODY: f32 = 20.0;
+/// Line of 12 px text that wraps: 1.5, inside the 1.45 to 1.6 of reading text. 16 (1.33) is for a
+/// single line and 20 (1.67) is too loose. An even number of lines stays on the 4 px grid.
+pub const LINE_H_READING: f32 = 18.0;
 /// Line box of [`FS_TITLE`].
 pub const LINE_H_TITLE: f32 = 24.0;
 /// Line box of [`FS_DISPLAY`].
@@ -41,6 +44,23 @@ pub fn drawn_size(content: &str, size: f32) -> f32 {
 pub const FS_CODE: f32 = 12.0;
 /// Row of a code line.
 pub const LINE_H_CODE: f32 = 16.0;
+
+/// Line of a paragraph of `lines` lines drawn at `size`: wrapped 12 px text needs more air than a
+/// label, the other sizes are inside the reading range on their own line.
+#[must_use]
+pub fn reading_line(size: f32, lines: usize) -> f32 {
+    if lines > 1 && (size - FS_SMALL).abs() < f32::EPSILON {
+        LINE_H_READING
+    } else {
+        line_height(size)
+    }
+}
+
+/// Height of that paragraph; an empty one keeps one line.
+#[must_use]
+pub fn reading_height(size: f32, lines: usize) -> f32 {
+    lines.max(1) as f32 * reading_line(size, lines)
+}
 
 /// Line box of text drawn at `size`. Sizes outside the scale (terminal, editor font, zoomed
 /// previews) keep a proportional box.
@@ -162,4 +182,21 @@ pub fn help_measure(size: f32) -> f32 {
 #[must_use]
 pub fn prose_measure(size: f32) -> f32 {
     (PROSE_MAX_W * size / FS_BODY).round()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reading text stays between 1.45 and 1.6; 14 px text has the 20 px line of its label.
+    #[test]
+    fn wrapped_text_has_a_reading_line() {
+        for size in [FS_CAPTION, FS_SMALL, FS_BODY] {
+            let ratio = reading_line(size, 3) / size;
+            assert!((1.45..=1.6).contains(&ratio), "{size} px: {ratio}");
+        }
+        assert_eq!(reading_line(FS_SMALL, 1), LINE_H_SMALL);
+        assert_eq!(reading_height(FS_SMALL, 2), 36.0);
+        assert_eq!(reading_height(FS_SMALL, 0), LINE_H_SMALL);
+    }
 }

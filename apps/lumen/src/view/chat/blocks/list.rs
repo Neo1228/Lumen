@@ -28,7 +28,7 @@ fn task_item(item: &str) -> Option<(bool, &str)> {
 
 /// The read-only checkbox standing in for a task item's list marker.
 fn task_marker(done: bool, inset: f32, line_h: f32) -> El {
-    const BOX: f32 = 13.0;
+    const BOX: f32 = ICON_SM;
     let mut square = row()
         .size(Size::Fixed(BOX), Size::Fixed(BOX))
         .radius(RADIUS_XS)

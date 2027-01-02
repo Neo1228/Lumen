@@ -148,6 +148,7 @@ pub(in crate::view) fn mention_popup(
         let mut line = row()
             .key(key)
             .role("option")
+            .control()
             .label(item.path.clone())
             .checked(is_selected)
             .size_px(inner_w, ROW_H)

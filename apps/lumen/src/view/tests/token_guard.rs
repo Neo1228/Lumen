@@ -48,11 +48,11 @@ const WIDGET_FNS: [&str; 10] = [
     "chip",
 ];
 
-fn view_root() -> PathBuf {
+pub(super) fn view_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src/view")
 }
 
-fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+pub(super) fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -74,7 +74,7 @@ fn exempt(rel: &str) -> bool {
 }
 
 /// Non-test, non-comment, non-ignored source lines of a file.
-fn active_lines(source: &str) -> Vec<&str> {
+pub(super) fn active_lines(source: &str) -> Vec<&str> {
     let mut lines = Vec::new();
     // Indentation of the `#[cfg(test)]` item being skipped, if any.
     let mut skipping: Option<usize> = None;
@@ -160,7 +160,7 @@ fn count_pattern(lines: &[&str], pattern: &str, accept: impl Fn(&str) -> bool) -
 
 /// The arguments of a call whose opening paren precedes `text`: split at top-level commas, up to
 /// the closing paren (or the end of the text).
-fn top_level_args(text: &str) -> Vec<&str> {
+pub(super) fn top_level_args(text: &str) -> Vec<&str> {
     let mut args = Vec::new();
     let (mut depth, mut start) = (0i32, 0usize);
     for (i, c) in text.char_indices() {
@@ -406,7 +406,7 @@ fn token_guard_counts_spacing_motion_elevation_and_private_widgets() {
 }
 
 /// Calls that take a glyph or icon box size, with the position of that argument.
-const SIZE_ARGS: [(&str, usize); 10] = [
+pub(super) const SIZE_ARGS: [(&str, usize); 10] = [
     ("El::icon(", 1),
     (".icon_size(", 0),
     ("loading_spinner(", 0),
@@ -487,129 +487,4 @@ fn token_guard_views_state_no_icon_size_literal() {
 fn token_guard_sees_wrapped_and_named_icon_sizes() {
     let source = "const CHEVRON_PX: f32 = 12.0;\nfn a() {\n    El::icon(\n        svg(x),\n        14.0,\n        ink,\n    );\n    loading_spinner(ICON_MD, ink);\n}\n";
     assert_eq!(icon_size_literals(source), ["El::icon(14.0", "CHEVRON_PX"]);
-}
-
-/// Every height of the scale: lines, controls, rows and the small marks inside them
-/// (`docs/design/scale.md`).
-const HEIGHTS: [f32; 13] = [
-    0.0, 1.0, 2.0, 4.0, 6.0, 8.0, 12.0, 14.0, 16.0, 20.0, 24.0, 28.0, 32.0,
-];
-/// Heights above the two-line row (44 px) hold several lines; they only keep the 4 px grid.
-const COMPOSED_FROM: f32 = 44.0;
-/// Files that draw a picture out of boxes, not an interface.
-const DRAWINGS: [&str; 2] = ["settings/surface_tiles.rs", "shell/pet.rs"];
-/// Endings of the constants that name a height, a space or a type size.
-const SCALE_NAMES: [&str; 13] = [
-    "_H", "_H_PX", "_HEIGHT", "_LH", "GAP", "GAP_PX", "PAD", "PAD_X", "PAD_Y", "INSET", "FONT",
-    "FS_PX", "LINE",
-];
-
-fn off_scale(number: &str) -> bool {
-    number.trim().parse::<f32>().is_ok_and(|value| {
-        let on_scale = HEIGHTS.iter().any(|step| (step - value).abs() < 1e-3);
-        let composed = value >= COMPOSED_FROM && (value % 4.0).abs() < 1e-3;
-        !on_scale && !composed
-    })
-}
-
-/// Sizes stated as a number outside the scale: the height of an element, a line height handed to
-/// a label, or a constant named after one.
-fn size_literals(source: &str) -> Vec<String> {
-    let text = active_lines(source).join("\n");
-    let fixed = |arg: &str| {
-        let arg = arg.trim();
-        arg.strip_prefix("Size::Fixed(")
-            .and_then(|inner| inner.strip_suffix(')'))
-            .unwrap_or(arg)
-            .trim()
-            .to_owned()
-    };
-    let mut found = Vec::new();
-    for (call, position) in [
-        (".size(", 1),
-        (".size_px(", 1),
-        (".height(", 0),
-        (".font(", 0),
-        ("fixed_label(", 3),
-        ("fixed_label_medium(", 3),
-        ("fixed_label_semibold(", 3),
-        ("sized_label(", 3),
-    ] {
-        for (at, _) in text.match_indices(call) {
-            let args = top_level_args(&text[at + call.len()..]);
-            if let Some(number) = args.get(position).map(|arg| fixed(arg))
-                && off_scale(&number)
-            {
-                found.push(format!("{call}{number}"));
-            }
-        }
-    }
-    for (at, _) in text.match_indices("const ") {
-        let declaration = &text[at + "const ".len()..];
-        let Some((name, rest)) = declaration.split_once(": f32 = ") else {
-            continue;
-        };
-        let value = rest.split(';').next().unwrap_or_default();
-        if name.chars().all(|c| c.is_ascii_uppercase() || c == '_')
-            && SCALE_NAMES.iter().any(|end| name.ends_with(end))
-            && off_scale(value)
-        {
-            found.push(format!("{name} = {value}"));
-        }
-    }
-    found
-}
-
-/// Heights, line heights and spaces come from the scale everywhere in the views, the shared kit
-/// included. There is no baseline: an exception carries `// token-ignore: <reason>` on its line
-/// and is listed in `docs/design/scale.md`.
-#[test]
-fn token_guard_views_state_no_size_outside_the_scale() {
-    let root = view_root();
-    let mut files = Vec::new();
-    collect(&root, &mut files);
-    let mut found = Vec::new();
-    for path in files {
-        let rel = path
-            .strip_prefix(&root)
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
-            .unwrap_or_default();
-        if rel.starts_with("tests/")
-            || rel.ends_with("_tests.rs")
-            || DRAWINGS.contains(&rel.as_str())
-        {
-            continue;
-        }
-        let Ok(source) = fs::read_to_string(&path) else {
-            continue;
-        };
-        found.extend(
-            size_literals(&source)
-                .into_iter()
-                .map(|literal| format!("{rel}: {literal}")),
-        );
-    }
-    assert!(
-        found.is_empty(),
-        "use a step of docs/design/scale.md:\n{}",
-        found.join("\n")
-    );
-}
-
-#[test]
-fn token_guard_sees_sizes_outside_the_scale() {
-    let source = "const ROW_H: f32 = 30.0;\nconst CARD_H: f32 = 72.0;\nconst PANEL_W: f32 = 301.0;\n\
-        x.size(Size::Grow(1.0), Size::Fixed(26.0)).height(Size::Fixed(CONTROL));\n\
-        x.size(\n    Size::Fixed(w),\n    Size::Fixed(17.0),\n);\n\
-        fixed_label(&a(b, c), FS_SMALL, ink, 18.0);\n\
-        y.size(Size::Fixed(3.0), Size::Fixed(3.0)); // token-ignore: a dot of the grid glyph\n";
-    assert_eq!(
-        size_literals(source),
-        [
-            ".size(26.0",
-            ".size(17.0",
-            "fixed_label(18.0",
-            "ROW_H = 30.0"
-        ]
-    );
 }

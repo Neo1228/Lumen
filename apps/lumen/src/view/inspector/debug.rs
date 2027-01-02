@@ -393,7 +393,7 @@ fn console_pane(state: &State, view: &DebugView, width: f32, lines: usize) -> El
     .on_press(|s: &mut State| {
         s.debug_press("debug.console.focus");
     })
-    .size(Size::Grow(1.0), Size::Fixed(INPUT_H - 6.0))
+    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
     .radius(RADIUS_XS)
     .border(
         if view.console_focus {

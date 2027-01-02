@@ -16,7 +16,7 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::{BUTTON_H, outline_button, text_field_sized};
 use crate::view::settings::i18n::{lang, tr as tr_uncached};
 use crate::view::settings::metrics::{
-    CARD_PAD_X_PX, CARD_RADIUS_PX, DESC_FS_PX, DESC_LINE_H_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
+    CARD_PAD_X_PX, CARD_RADIUS_PX, DESC_FS_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
     GROUP_HEADING_H_PX, GROUP_SPACING_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
 };
 use crate::view::settings::rows::{SettingsCols, settings_select_row};
@@ -32,8 +32,8 @@ use filters::{Facet, Filters, RAIL_W, description, facets, filter_bar, passes, r
 use list::{heading_row, list_column, problem_row, reset_bar};
 use policy::{button_w, file_actions, fixed_h, fixed_w, policy_card};
 use recorder::{
-    CAP_H, CONTROL_GAP, HINT_LINE_H, caps, caps_width, conflict_buttons, controls_block, hint_text,
-    menu_button, recorder, shortcut_pill,
+    CAP_H, CONTROL_GAP, caps, caps_width, conflict_buttons, controls_block, hint_text, menu_button,
+    recorder, shortcut_pill,
 };
 
 const ELLIPSIS: &str = include_str!("../../../../../assets/icons/ellipsis.svg");

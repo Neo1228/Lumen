@@ -4,8 +4,8 @@
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_XS};
 
 use crate::view::theme::{
-    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_MD,
-    RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, edges, fg_text, muted, over, red, wash,
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, HAIRLINE, ICON_MD, ICON_SM, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, edges, fg_text, muted, over, red, wash,
 };
 use lumen_state::{QuickEditor, QuickEditorError, QuickEditorField, quick_matches};
 
@@ -104,7 +104,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
             )
     };
     let search = col()
-        .size(Size::Fixed(inner), Size::Fixed(SEARCH_H - 1.0))
+        .size(Size::Fixed(inner), Size::Fixed(SEARCH_H - HAIRLINE))
         .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, 0.0))
         .child(
             row()
@@ -209,6 +209,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                             row()
                                 .key(run_key)
                                 .role("menuitem")
+                                .control()
                                 .label(tr_args(
                                     "terminal_browser.quick.run",
                                     &[("label", Arg::Str(&command.label))],
@@ -248,12 +249,13 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         .child(divider())
         .child(
             col()
-                .size(Size::Fixed(content), Size::Fixed(FOOT_H - 1.0))
+                .size(Size::Fixed(content), Size::Fixed(FOOT_H - HAIRLINE))
                 .padding(Edges::all(SPACE_XS))
                 .child(
                     row()
                         .key("quick.add")
                         .role("button")
+                        .control()
                         .label(add.clone())
                         .focusable(true)
                         .size(Size::Grow(1.0), Size::Fixed(CONTROL))

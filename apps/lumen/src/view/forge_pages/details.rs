@@ -503,6 +503,7 @@ fn side_check_row(
     row()
         .key(format!("{key_prefix}pr.side_check.{index}"))
         .role("listitem")
+        .control()
         .focusable(true)
         .label(tr_args(
             "forge.comment_meta",

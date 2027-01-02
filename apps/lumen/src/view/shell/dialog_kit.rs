@@ -71,7 +71,6 @@ pub(in crate::view) fn title_block(title: &str, description: &str, inner: f32) -
     );
     let mut height = DIALOG_TITLE_LINE;
     if rows > 0 {
-        // One line of 12px text shapes to 17px (ceil(12 * 1.35)).
         let line_h = LINE_H_BODY;
         block = block.child(wrapped(description, FS_BODY, muted(), inner, line_h, rows));
         height += 4.0 + line_h * rows as f32;

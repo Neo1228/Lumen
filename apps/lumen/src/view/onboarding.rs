@@ -12,7 +12,8 @@ use crate::view::theme::{
     ALPHA_DIM, ALPHA_HOVER, ALPHA_SOFT, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL,
     FS_TITLE, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, RADIUS_SM, RADIUS_XS,
     ROW_DETAIL_H, SCRIM_ALPHA, SPACE_2XS, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
-    control_border, dim, divider, edges, fg_body, fg_text, green, muted, red, yellow,
+    control_border, dim, divider, edges, fg_body, fg_text, green, muted, reading_height,
+    reading_line, red, yellow,
 };
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
@@ -31,7 +32,7 @@ const SCROLL_GUTTER: f32 = SPACE_LG;
 const TILE_PAD_X: f32 = SPACE_LG;
 const BODY_H: f32 = 416.0;
 /// Height of the step body between the title and the footer.
-const BODY_STEP_H: f32 = 204.0;
+const BODY_STEP_H: f32 = 216.0;
 
 #[allow(
     clippy::too_many_arguments,
@@ -373,7 +374,8 @@ fn connection_tile(
     let width = width - slot;
     let text_w = width - TILE_PAD_X * 2.0;
     let status_lines = wrap_to_width(&status, FS_SMALL, text_w - 14.0, false);
-    let words_h = TILE_NAME_H + TILE_STATUS_H * status_lines.len().max(1) as f32;
+    let words_h = TILE_NAME_H + reading_height(FS_SMALL, status_lines.len());
+    let status_line_h = reading_line(FS_SMALL, status_lines.len());
     let content = row()
         .size(Size::Fixed(width), Size::Fixed(tile_h))
         .border(if selected { t().ring } else { divider() }, 1.0)
@@ -398,7 +400,7 @@ fn connection_tile(
                         fg_text(),
                         TILE_NAME_H,
                     )),
-                |words, line| words.child(fixed_label(line, FS_SMALL, muted(), TILE_STATUS_H)),
+                |words, line| words.child(fixed_label(line, FS_SMALL, muted(), status_line_h)),
             ),
         );
     let name = format!("{}, {status}", connection.label); // i18n-ignore
@@ -457,7 +459,7 @@ fn connect_body(state: &State, width: f32) -> El {
         .max()
         .unwrap_or(1)
         .max(1);
-    let tile_h = TILE_NAME_H + TILE_STATUS_H * lines as f32 + 2.0 * SPACE_MD;
+    let tile_h = TILE_NAME_H + reading_height(FS_SMALL, lines) + 2.0 * SPACE_MD;
     let body_h = BODY_STEP_H + connect_extra(connections.len());
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
@@ -486,6 +488,8 @@ fn connect_body(state: &State, width: f32) -> El {
         }
         body = body.child(line);
     }
+    // With the gap on both sides: 12 px set the actions apart from the tiles, 4 px apart.
+    body = body.child(row().size(Size::Grow(1.0), Size::Fixed(SPACE_XS)));
     body.child(
         row()
             .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))

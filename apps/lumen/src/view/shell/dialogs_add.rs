@@ -19,7 +19,7 @@ use crate::view::theme::{
     ALPHA_HALF, ALPHA_HOVER, ALPHA_ROW_HOVER, ALPHA_TINT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE,
     FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY,
     LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, RADIUS_SM, RADIUS_XS, cyan, dim, edges, fg_body,
-    fg_text, muted, over,
+    fg_text, muted, over, reading_height, reading_line,
 };
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, hairline, is_hovered, keycap, line_label, line_label_medium,
@@ -486,10 +486,11 @@ fn start_action(
     };
     // Padding, border, icon, gaps and the keycap leave this much for the words; a description
     // that needs a second line grows the row instead of losing its end.
-    let line_h = if primary { 20.0 } else { 16.0 };
     let text_w = (width - 2.0 - 24.0 - 28.0 - 12.0 - 36.0).max(80.0);
     let lines = crate::view::text::wrap_to_width(&desc, FS_SMALL, text_w, false);
-    let extra = line_h * lines.len().saturating_sub(1) as f32;
+    let line_h = if primary { LINE_H_BODY } else { LINE_H_SMALL };
+    let extra = reading_height(FS_SMALL, lines.len()) - LINE_H_SMALL;
+    let line_h = line_h.max(reading_line(FS_SMALL, lines.len()));
     let height = height + extra;
     let mut words = col()
         .size(Size::Grow(1.0), Size::Fixed(40.0 + extra))

@@ -9,6 +9,7 @@ use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::{
     CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_LG, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
     SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TextRole, dim, edges, fg_text, muted,
+    reading_height, reading_line,
 };
 
 /// Skeleton row height and gap.
@@ -59,7 +60,7 @@ pub(in crate::view) fn inline_empty(title: &str, hint: &str, width: f32) -> El {
     let hint_h = if hint_lines.is_empty() {
         0.0
     } else {
-        SPACE_XS + small.line * hint_lines.len() as f32
+        SPACE_XS + reading_height(small.size, hint_lines.len())
     };
     let mut body = col()
         .key("empty.inline")
@@ -85,13 +86,14 @@ pub(in crate::view) fn inline_empty(title: &str, hint: &str, width: f32) -> El {
     if !hint_lines.is_empty() {
         let mut block = col().align(Align::Center).size(
             Size::Fixed(width - 2.0 * SPACE_MD),
-            Size::Fixed(small.line * hint_lines.len() as f32),
+            Size::Fixed(reading_height(small.size, hint_lines.len())),
         );
+        let line_h = reading_line(small.size, hint_lines.len());
         for text in hint_lines {
             block = block.child(
                 El::text(text, small.size, dim())
                     .fit_content()
-                    .height(Size::Fixed(small.line)),
+                    .height(Size::Fixed(line_h)),
             );
         }
         body = body.gap(SPACE_XS).child(block);

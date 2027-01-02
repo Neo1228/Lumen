@@ -15,7 +15,8 @@ use crate::view::text::{
 };
 use crate::view::theme::{
     CONTROL, CONTROL_COMPACT, CONTROL_INNER, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL,
-    RADIUS_MD, RADIUS_XS, SPACE_3XL, code_bg, code_border, dim, edges, fg_body, muted, wash,
+    RADIUS_MD, RADIUS_XS, SPACE_3XL, code_bg, code_border, dim, edges, fg_body, muted,
+    reading_height, reading_line, wash,
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{blank, fixed_label, is_hovered};
@@ -647,16 +648,16 @@ fn rewind_confirm(state: &State, turn_id: u64, inner_w: f32) -> Option<(Vec<El>,
     // Every changed file is named before the confirm: the list wraps, never clips.
     if let Some(warning) = state.restore_changed_warning() {
         let lines = wrap_to_width(&warning, FS_SMALL, inner_w - 2.0 * HEADER_PAD_X, false);
-        let height = lines.len() as f32 * WARNING_LINE_H;
+        let height = reading_height(FS_SMALL, lines.len());
         total += height;
         let mut block = col()
             .size(Size::Fixed(inner_w), Size::Fixed(height))
             .gap(0.0)
             .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0));
+        let line_h = reading_line(FS_SMALL, lines.len());
         for line in lines {
             block = block.child(
-                El::text(line, FS_SMALL, fg_body())
-                    .size(Size::Grow(1.0), Size::Fixed(WARNING_LINE_H)),
+                El::text(line, FS_SMALL, fg_body()).size(Size::Grow(1.0), Size::Fixed(line_h)),
             );
         }
         blocks.push(block);

@@ -86,6 +86,7 @@ pub(in crate::view) fn inspector_sessions_body(state: &State, width: f32, height
             col()
                 .key(key)
                 .role("button")
+                .control()
                 .label(format!("{}: {title}", tr("agents.resume")))
                 .focusable(true)
                 .size(Size::Fixed(inner_w), Size::Fixed(ROW_H))

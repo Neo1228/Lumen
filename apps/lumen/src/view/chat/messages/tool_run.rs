@@ -5,6 +5,7 @@ use crate::theme_tokens::{SPACE_2XS, SPACE_SM};
 use crate::view::theme::{
     CONTROL_INNER, FS_BODY, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
 };
+use crate::view::widgets::ElExt as _;
 use crate::view::widgets::line_label;
 
 /// The seconds a settled turn's process folds under, `None` while it runs or without tool calls.
@@ -133,11 +134,8 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         let label = fit_text(sentence, FS_BODY, budget, false);
         let label_w = (text_width_px(&label, FS_BODY, false) + 1.0).ceil();
         let mut toggle = row()
-            .key(toggle_key)
-            .role("button")
-            .label(sentence)
+            .button(toggle_key, sentence)
             .checked(expanded)
-            .focusable(true)
             .size(Size::Grow(1.0), Size::Fixed(META_TOGGLE_H))
             .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
             .gap(SPACE_SM)
@@ -166,11 +164,8 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         text = text.child(line_label(line, FS_BODY, color));
     }
     let mut toggle = row()
-        .key(toggle_key)
-        .role("button")
-        .label(sentence)
+        .button(toggle_key, sentence)
         .checked(expanded)
-        .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(height))
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
         .gap(SPACE_SM)

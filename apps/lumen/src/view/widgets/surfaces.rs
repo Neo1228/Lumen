@@ -3,12 +3,11 @@
 
 use crate::view::prelude::*;
 use crate::view::theme::{
-    CONTROL_COMPACT, Elevation, FS_SMALL, LINE_H_SMALL, SPACE_LG, SPACE_MD, over, wash,
+    CONTROL_COMPACT, Elevation, FS_SMALL, SPACE_LG, SPACE_MD, over, reading_height, reading_line,
+    wash,
 };
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 
-/// Line height of a wrapped banner.
-const BANNER_LINE_H: f32 = LINE_H_SMALL;
 /// Height of a banner's action button.
 const BANNER_ACTION_H: f32 = CONTROL_COMPACT;
 
@@ -251,14 +250,15 @@ impl<'a> Banner<'a> {
 
     fn text_lines(&self, inner: f32) -> (El, f32) {
         let wrapped = crate::view::text::wrap_to_width(self.message, FS_SMALL, inner, false);
-        let rows = wrapped.len().max(1) as f32;
-        let height = rows * BANNER_LINE_H + 2.0 * SPACE_MD;
-        let mut block = col().size(Size::Fixed(inner), Size::Fixed(rows * BANNER_LINE_H));
+        let words_h = reading_height(FS_SMALL, wrapped.len());
+        let height = words_h + 2.0 * SPACE_MD;
+        let mut block = col().size(Size::Fixed(inner), Size::Fixed(words_h));
+        let line_h = reading_line(FS_SMALL, wrapped.len());
         for text in wrapped {
             block = block.child(
                 El::text(text, FS_SMALL, t().danger)
                     .fit_content()
-                    .height(Size::Fixed(BANNER_LINE_H)),
+                    .height(Size::Fixed(line_h)),
             );
         }
         (block, height)
@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn a_wrapped_banner_grows_with_its_message_and_keeps_one_alert_role() {
         let (short, one) = Banner::unkeyed("short", 400.0).plain();
-        assert_eq!(one, BANNER_LINE_H + 2.0 * SPACE_MD);
+        assert_eq!(one, 16.0 + 2.0 * SPACE_MD);
         assert_eq!(short.role.as_deref(), Some("alert"));
         let long = "word ".repeat(80);
         let (_, many) = Banner::unkeyed(&long, 240.0).plain();

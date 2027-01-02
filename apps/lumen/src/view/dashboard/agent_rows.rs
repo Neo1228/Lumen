@@ -254,6 +254,7 @@ pub(super) fn section(state: &State, index: usize, card: &DashboardCard, width: 
             row()
                 .key(format!("dashboard.agent.more.{index}"))
                 .role("button")
+                .control()
                 .label(label.clone())
                 .size(Size::Fixed(width), Size::Fixed(MORE_H))
                 .on_press(move |s: &mut State| s.dashboard_toggle_agents(&path))

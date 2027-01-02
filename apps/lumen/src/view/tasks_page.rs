@@ -11,9 +11,10 @@ use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::{
-    ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_LG,
-    ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, SPACE_2XS, SPACE_3XL,
-    SPACE_LG, SPACE_MD, SPACE_SM, composer_border, dim, divider, edges, fg_text, muted, over,
+    ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, HAIRLINE,
+    ICON_LG, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, SPACE_2XS,
+    SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, composer_border, dim, divider, edges, fg_text, muted,
+    over,
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
@@ -506,7 +507,7 @@ fn tasks_tab(
             .justify(Justify::End)
             .child(
                 row()
-                    .size(Size::Fixed(w), Size::Fixed(TABS_H - 2.0))
+                    .size(Size::Fixed(w), Size::Fixed(TABS_H - 2.0 * HAIRLINE))
                     .align(Align::Center)
                     .child(
                         El::text(

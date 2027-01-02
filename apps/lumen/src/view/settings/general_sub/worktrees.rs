@@ -9,12 +9,15 @@ use crate::view::settings::general_sub::{
 };
 use crate::view::settings::glyphs;
 use crate::view::settings::i18n::tr;
-use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
+use crate::view::settings::metrics::DESC_FS_PX;
+use crate::view::settings::metrics::{TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_group_marker, settings_group_marker_desc,
 };
 use crate::view::text::text_width_px;
-use crate::view::theme::{FS_BODY, RADIUS_MD, SPACE_LG, SPACE_MD, divider, edges, fg_text, muted};
+use crate::view::theme::{
+    FS_BODY, RADIUS_MD, SPACE_LG, SPACE_MD, divider, edges, fg_text, muted, reading_height,
+};
 use crate::view::widgets::{
     blank, fixed_label_medium, is_hovered, line_label_medium, switch_control_with,
 };
@@ -160,14 +163,14 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         .map(|text| hint_lines_for_error(text, width));
     if let Some(lines) = &error {
         extra.push(hint_block(lines, t().danger, width));
-        extra_h += 8.0 + lines.len() as f32 * DESC_LINE_H_PX;
+        extra_h += 8.0 + reading_height(DESC_FS_PX, lines.len());
     }
     let intro =
         tr("The sidebar lists the worktrees of every source that is on, also ones added later.");
     let intro_lines = hint_lines(&intro, width);
     let height = SPACE_LG
         + TITLE_LINE_H_PX
-        + intro_lines.len() as f32 * DESC_LINE_H_PX
+        + reading_height(DESC_FS_PX, intro_lines.len())
         + 8.0
         + list_h
         + extra_h

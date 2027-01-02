@@ -12,7 +12,8 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{
     ALPHA_FAINT, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_DISPLAY, FS_SMALL, ICON_LG, ICON_SM,
-    LINE_H_BODY, LINE_H_DISPLAY, LINE_H_SMALL, RADIUS_MD, divider, fg_text, muted, wash, yellow,
+    LINE_H_BODY, LINE_H_DISPLAY, LINE_H_SMALL, RADIUS_MD, divider, fg_text, muted, reading_height,
+    reading_line, wash, yellow,
 };
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::fixed_label;
@@ -39,7 +40,7 @@ const EXTERNAL_LINK: &str = lucide!(
     r#"<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#
 );
 
-const LOGO: f32 = 80.0;
+const LOGO: f32 = 80.0; // token-ignore: the logo
 /// Below this window height the full landing does not fit above the composer.
 const SHORT_VIEWPORT_H: f32 = 700.0;
 const GAP: f32 = SPACE_XL;
@@ -86,8 +87,13 @@ pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El
     }
     items.push(buttons_row(state, content_w));
     let chat_hint = tr("sidebar_home.landing.chat_hint");
-    for line in wrap_to_width(&chat_hint, FS_SMALL, content_w, false) {
-        items.push((16.0, centered(&line, FS_SMALL, muted(), 16.0, content_w)));
+    let hint_lines = wrap_to_width(&chat_hint, FS_SMALL, content_w, false);
+    let hint_h = reading_line(FS_SMALL, hint_lines.len());
+    for line in hint_lines {
+        items.push((
+            hint_h,
+            centered(&line, FS_SMALL, muted(), hint_h, content_w),
+        ));
     }
     let sheet = if short {
         None
@@ -176,7 +182,7 @@ fn git_banner(width: f32) -> (f32, El) {
         false,
     );
     let link = tr("sidebar_home.landing.install_git");
-    let desc_h = LINE_H_SMALL * desc_lines.len() as f32;
+    let desc_h = reading_height(FS_SMALL, desc_lines.len());
     let height = 2.0 * SPACE_LG + 2.0 * (LINE_H_SMALL + SPACE_XS) + desc_h;
     let mut text = col()
         .size(Size::Grow(1.0), Size::Fixed(height - 24.0))
@@ -187,8 +193,9 @@ fn git_banner(width: f32) -> (f32, El) {
                 .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)),
         );
     let mut desc = col().size(Size::Fixed(inner), Size::Fixed(desc_h));
+    let line_h = reading_line(FS_SMALL, desc_lines.len());
     for line in &desc_lines {
-        desc = desc.child(fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL));
+        desc = desc.child(fixed_label(line, FS_SMALL, muted(), line_h));
     }
     text = text.child(desc);
     let link_w = text_width_px_weight(&link, FS_SMALL, FontWeight::Medium);

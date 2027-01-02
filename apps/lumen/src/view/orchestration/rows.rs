@@ -131,6 +131,7 @@ pub(super) fn task_row(
     let mut main = col()
         .key(format!("orchestration.task.{}", task.id))
         .role("button")
+        .control()
         .label(format!("{} {} {status} {facts}", task.id, task.title))
         .size(Size::Fixed(main_w), Size::Fixed(height))
         .padding(edges(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM))
