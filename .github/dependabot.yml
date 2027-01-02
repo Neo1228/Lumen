@@ -19,6 +19,19 @@ updates:
       # enigo still use. Remove this rule when they move.
       - dependency-name: x11rb
         versions: ["0.14.x"]
+      # cosmic-text 0.19 (through vendor/glyphon) takes fontdb 0.23 and passes its database to
+      # lumen-documents, so a second version does not compile. Remove when a cosmic-text release
+      # takes fontdb 0.24.
+      - dependency-name: fontdb
+        versions: ["0.24.x"]
+      # image and hayro-interpret take moxcms 0.8, so 0.9 would build it twice. Remove when both
+      # take 0.9.
+      - dependency-name: moxcms
+        versions: ["0.9.x"]
+      # russh-cryptovec (through russh) takes nix 0.31, so 0.32 would build nix a third time.
+      # Remove when russh takes 0.32.
+      - dependency-name: nix
+        versions: ["0.32.x"]
     groups:
       # These crates share types, so they only build when bumped together. Keep this group
       # first: a dependency joins the first group that matches it.
