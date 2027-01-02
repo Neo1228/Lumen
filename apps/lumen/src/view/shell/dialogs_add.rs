@@ -27,7 +27,6 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 
-const ADD_W: f32 = 512.0;
 /// Card: a 20px title and a 20px description with padding above and below.
 const CARD_H: f32 = 64.0;
 /// Secondary row: a 20px title and a 16px description with padding above and below.
@@ -44,8 +43,8 @@ pub(in crate::view) fn add_repo_dialog(
     width: f32,
     height: f32,
 ) -> El {
-    let panel_w = ADD_W.min(width - 32.0);
-    let inner = panel_w - 2.0 * DIALOG_PAD - 2.0;
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
+    let inner = panel_w - 2.0 * DIALOG_PAD;
     let mut blocks: Vec<(El, f32)> = Vec::new();
     let mut fields: Vec<(&'static str, usize, f32)> = Vec::new();
     match view.step {
@@ -195,6 +194,7 @@ fn page_head(state: &State, title: &str, hint: &str, inner: f32, blocks: &mut Ve
     let back_w = (text_width_px(&back, FS_SMALL, false) + 12.0 + 4.0).ceil();
     blocks.push((
         row()
+            .key("frame.trail")
             .size(Size::Grow(1.0), Size::Fixed(BACK_H))
             .align(Align::Center)
             .child(
@@ -644,16 +644,13 @@ fn host_menu(state: &State, view: &AddRepoView, host_top: f32) -> El {
 
 /// `top-4 right-4` close control of the dialog.
 fn close_button(state: &State, panel_w: f32) -> El {
-    crate::view::widgets::controls::dialog_close(
+    let close = crate::view::widgets::controls::dialog_close(
         state,
         "addrepo.close_x",
         &tr("overlay.action.close"),
         |s: &mut State| s.close_nav_overlay(),
-    )
-    .absolute(
-        panel_w - 10.0 - 28.0 - DIALOG_PAD - 1.0,
-        13.0 - DIALOG_PAD - 1.0,
-    )
+    );
+    crate::view::widgets::frame::pinned(close, panel_w)
 }
 
 fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(El, f32)>) {
@@ -676,6 +673,7 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
             .child(
                 El::text(tr("addrepo.title"), FS_TITLE, fg_text())
                     .semibold()
+                    .key("frame.title")
                     .size(
                         Size::Fixed(text_width_px(&tr("addrepo.title"), FS_TITLE, true) + 1.0),
                         Size::Fixed(24.0),

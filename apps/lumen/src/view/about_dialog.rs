@@ -14,7 +14,6 @@ use crate::view::widgets::{
 use lumen_i18n::Arg;
 
 const PANEL_PAD: f32 = SPACE_3XL;
-const PANEL_W: f32 = 488.0;
 const PANEL_H: f32 = 300.0;
 
 /// The outcome of an update check; nothing before one was asked for, as the button says it.
@@ -90,7 +89,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
     if !state.about_dialog_open() {
         return None;
     }
-    let panel_w = PANEL_W.min((width - 32.0).max(300.0));
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let panel_h = PANEL_H.min((height - 48.0).max(240.0));
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(16.0);
@@ -113,7 +112,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
-                .child(line_label_semibold(&title, FS_TITLE, fg_text())),
+                .child(line_label_semibold(&title, FS_TITLE, fg_text()).key("frame.title")),
         )
         .child(
             row()
@@ -143,6 +142,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
         .child(spacer())
         .child(
             row()
+                .key("frame.footer")
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .gap(SPACE_MD)
                 .align(Align::Center)

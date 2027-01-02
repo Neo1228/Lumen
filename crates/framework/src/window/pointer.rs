@@ -342,7 +342,7 @@ pub(super) fn starts_window_drag(hit: Option<&lumen_ui::HitInfo>) -> bool {
     }
 }
 
-pub(super) fn is_text_role(role: &str) -> bool {
+pub(crate) fn is_text_role(role: &str) -> bool {
     matches!(
         role.trim().to_ascii_lowercase().as_str(),
         "text"
@@ -374,7 +374,7 @@ pub(crate) fn is_text_key<S: 'static>(runtime: &Runtime<S>, key: &str) -> bool {
         || role_for_key(runtime.scene(), key).is_some_and(is_text_role)
 }
 
-pub(super) fn role_for_key<'a>(scene: &'a Scene, key: &str) -> Option<&'a str> {
+pub(crate) fn role_for_key<'a>(scene: &'a Scene, key: &str) -> Option<&'a str> {
     scene
         .hits
         .iter()

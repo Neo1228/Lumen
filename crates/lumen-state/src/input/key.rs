@@ -302,6 +302,7 @@ impl State {
 
     pub fn on_focus_key(&mut self, key: Option<&str>) {
         self.composer.fields.kb_focus = key.map(str::to_owned);
+        self.dialog_focus_changed(key);
         self.browser_focus_changed(key);
         self.nav_focus_key_changed(key);
         self.settings_focus_key_changed(key);

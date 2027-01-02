@@ -67,6 +67,7 @@ pub(in crate::view) fn title_block(title: &str, description: &str, inner: f32) -
     let mut block = col().gap(SPACE_XS).child(
         El::text(shown, DIALOG_TITLE_PX, fg_text())
             .semibold()
+            .key("frame.title")
             .size(Size::Fixed(inner), Size::Fixed(DIALOG_TITLE_LINE)),
     );
     let mut height = DIALOG_TITLE_LINE;
@@ -151,6 +152,7 @@ pub(in crate::view) fn destructive_footer_button(
 /// Right-aligned button row.
 pub(in crate::view) fn footer(buttons: Vec<El>, inner: f32) -> (El, f32) {
     let mut line = row()
+        .key("frame.footer")
         .size(Size::Fixed(inner), Size::Fixed(BUTTON_H))
         .gap(SPACE_MD)
         .justify(Justify::End)

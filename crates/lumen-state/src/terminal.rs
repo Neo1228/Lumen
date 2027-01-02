@@ -718,7 +718,7 @@ impl State {
     }
 
     pub fn wants_raw_escape(&self) -> bool {
-        if self.browser_wants_raw_escape() {
+        if self.browser_wants_raw_escape() || self.dialog_open() {
             return true;
         }
         self.code.edit_mode

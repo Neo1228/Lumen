@@ -14,8 +14,8 @@ use crate::view::prelude::*;
 use crate::view::text::{text_width_px, wrap_to_width};
 use crate::view::theme::{
     CONTROL, CONTROL_LARGE, Elevation, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
-    RADIUS_MD, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, fg_text, muted, over,
-    reading_height, reading_line,
+    RADIUS_MD, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, fg_text, muted, over, reading_height,
+    reading_line,
 };
 use crate::view::widgets::DialogScaffold;
 
@@ -23,7 +23,7 @@ use crate::view::widgets::DialogScaffold;
 const CARD_W: f32 = 420.0;
 /// Height of the element picture on the card.
 const SHOT_H: f32 = 96.0;
-const CONFIRM_W: f32 = 380.0;
+const CONFIRM_W: f32 = crate::view::widgets::frame::DialogWidth::Confirm.px();
 
 /// The decoded element picture, keyed by the PNG it came from.
 type ShotCache = Option<(Vec<u8>, Arc<Image>)>;
@@ -180,32 +180,42 @@ pub(in crate::view) fn clear_confirm(
         BrowserClearKind::Storage => "browser.clear_storage",
         _ => "browser.clear_cache",
     });
-    let inner = CONFIRM_W - 40.0;
+    let inner = CONFIRM_W - 2.0 * crate::view::theme::SPACE_3XL;
     let body = wrap_to_width(&tr("shell_ux.browser.clear_body"), FS_SMALL, inner, false);
     let body_h = reading_height(FS_SMALL, body.len());
-    let panel_h = 2.0 * SPACE_2XL + LINE_H_BODY + SPACE_MD + body_h + SPACE_XL + CONTROL;
+    let panel_h = 2.0 * crate::view::theme::SPACE_3XL
+        + crate::view::theme::LINE_H_TITLE
+        + SPACE_MD
+        + body_h
+        + SPACE_XL
+        + CONTROL;
     let mut text = col().size(Size::Fixed(inner), Size::Fixed(body_h));
     let line_h = reading_line(FS_SMALL, body.len());
     for part in body {
         text = text.child(fixed_label(&part, FS_SMALL, muted(), line_h));
     }
-    let panel = col()
-        .key("browser.clear.dialog")
-        .fill(t().surface_raised)
-        .border(over(t().border, t().surface_raised), 1.0)
-        .radius(RADIUS_MD)
-        .padding(Edges::all(SPACE_2XL))
+    let panel = crate::view::widgets::dialog_surface("browser.clear.dialog")
+        .padding(Edges::all(crate::view::theme::SPACE_3XL))
         .gap(0.0)
         .child(
-            El::text(tr("shell_ux.browser.clear_title"), FS_BODY, fg_text())
-                .semibold()
-                .size(Size::Fixed(inner), Size::Fixed(LINE_H_BODY)),
+            El::text(
+                tr("shell_ux.browser.clear_title"),
+                crate::view::theme::FS_TITLE,
+                fg_text(),
+            )
+            .semibold()
+            .key("frame.title")
+            .size(
+                Size::Fixed(inner),
+                Size::Fixed(crate::view::theme::LINE_H_TITLE),
+            ),
         )
         .child(row().size(Size::Fixed(inner), Size::Fixed(8.0)))
         .child(text)
         .child(row().size(Size::Fixed(inner), Size::Fixed(SPACE_XL)))
         .child(
             row()
+                .key("frame.footer")
                 .size(Size::Fixed(inner), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
                 .justify(Justify::End)

@@ -20,7 +20,7 @@ impl State {
             || self.scm.depth.confirm.is_some()
             || self.automation_delete_target().is_some()
             || (self.preview.browser_ui.open && self.preview.browser_ui.clear_confirm.is_some())
-            || (self.agent_catalog_open() && self.agent_change().is_some())
+            || self.agent_change().is_some()
     }
 
     /// Keys of a side confirmation: Escape declines, everything else stops here, so no key

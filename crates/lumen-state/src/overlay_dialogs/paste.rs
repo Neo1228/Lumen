@@ -8,6 +8,10 @@ pub const LARGE_PASTE_CHARS: usize = 8_000;
 /// Characters of the pasted text shown in the preview.
 pub const LARGE_PASTE_PREVIEW_CHARS: usize = 420;
 
+/// The paste dialog's choice that puts the text into the draft: the last button, and where
+/// focus starts.
+const PASTE_INSERT: usize = 2;
+
 /// Large paste review card.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LargePaste {
@@ -28,7 +32,7 @@ impl State {
         self.app.overlay_dialogs.large_paste = LargePaste {
             open: true,
             text: text.to_owned(),
-            focus: 0,
+            focus: PASTE_INSERT,
         };
         true
     }
@@ -104,15 +108,15 @@ impl State {
                 paste.focus = (paste.focus + choices - 1) % choices;
             }
             KeyInput::Enter => match self.app.overlay_dialogs.large_paste.focus {
-                0 => self.large_paste_insert(),
-                1 => self.large_paste_save_file(),
-                _ => self.large_paste_cancel(),
+                0 => self.large_paste_save_file(),
+                1 => self.large_paste_cancel(),
+                _ => self.large_paste_insert(),
             },
             KeyInput::Text(text) if text == " " => match self.app.overlay_dialogs.large_paste.focus
             {
-                0 => self.large_paste_insert(),
-                1 => self.large_paste_save_file(),
-                _ => self.large_paste_cancel(),
+                0 => self.large_paste_save_file(),
+                1 => self.large_paste_cancel(),
+                _ => self.large_paste_insert(),
             },
             _ => {}
         }

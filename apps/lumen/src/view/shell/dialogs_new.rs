@@ -10,7 +10,7 @@ use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::dialogs::{
-    BUTTON_H, NEW_PAD, NEW_W, dialog_frame, field_text, field_text_sized, nav_error,
+    BUTTON_H, NEW_PAD, dialog_frame, field_text, field_text_sized, nav_error,
     new_workspace_creating,
 };
 use crate::view::text::{fit_text, mono_width, monogram, text_width_px, wrap_to_width};

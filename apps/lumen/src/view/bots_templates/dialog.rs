@@ -2,9 +2,9 @@
 
 use super::*;
 use crate::view::theme::{
-    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, ICON_LG, ICON_MD,
-    ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_XS, SCRIM_ALPHA, SPACE_2XL,
-    SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, control_border, divider, edges, fg_text, muted,
+    CONTROL, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_XS, SCRIM_ALPHA, SPACE_3XL, SPACE_LG, SPACE_MD,
+    SPACE_XL, SPACE_XS, control_border, divider, edges, fg_text, muted,
 };
 
 pub(in crate::view) fn bots_templates_overlay(
@@ -15,7 +15,7 @@ pub(in crate::view) fn bots_templates_overlay(
     if !state.bots_templates().open {
         return None;
     }
-    let panel_w = PANEL_W.min((width - 16.0).max(320.0));
+    let panel_w = crate::view::widgets::frame::DialogWidth::Workbench.fit(width);
     let panel_h = (height - 48.0).clamp(360.0, PANEL_MAX_H);
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(12.0);
@@ -93,7 +93,7 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
     if !state.bots_new_open() {
         return None;
     }
-    let panel_w = 480.0_f32.min((width - 48.0).max(340.0));
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let pad = 20.0_f32;
     let content_w = panel_w - pad * 2.0;
     let typed_name = state
@@ -108,17 +108,7 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
         &tr("Close"),
         |s: &mut State| s.bots_close_new(),
     );
-    let header = row()
-        .size(Size::Fixed(panel_w), Size::Fixed(56.0))
-        .padding(edges(SPACE_XL, 0.0, SPACE_LG, 0.0))
-        .align(Align::Center)
-        .gap(SPACE_MD)
-        .child(
-            El::text(title.clone(), FS_TITLE, fg_text())
-                .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
-        )
-        .child(close);
+    let header = crate::view::widgets::frame::header(panel_w, &title, close);
     let avatar_n = state.bots_new_avatar();
     let picture = crate::view::widgets::press::Pressable::new(
         "bots.new.picture",
@@ -243,7 +233,7 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
     if !state.bots_import_open() {
         return None;
     }
-    let panel_w = 460.0_f32.min((width - 48.0).max(340.0));
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let pad = 20.0_f32;
     let content_w = panel_w - pad * 2.0;
     let title = tr("settings_a.bot_import.title");
@@ -255,17 +245,7 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
         &tr("Close"),
         |s: &mut State| s.bots_close_import(),
     );
-    let header = row()
-        .size(Size::Fixed(panel_w), Size::Fixed(56.0))
-        .padding(edges(SPACE_XL, 0.0, SPACE_LG, 0.0))
-        .align(Align::Center)
-        .gap(SPACE_MD)
-        .child(
-            El::text(title.clone(), FS_TITLE, fg_text())
-                .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
-        )
-        .child(close);
+    let header = crate::view::widgets::frame::header(panel_w, &title, close);
     let source_btn = crate::view::widgets::press::Pressable::new(
         "bots.import.source",
         format!("{} {source}", tr("settings_a.bot_import.from")),
@@ -410,7 +390,7 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
     if !state.bots_share_open() {
         return None;
     }
-    let panel_w = 460.0_f32.min((width - 48.0).max(340.0));
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let pad = 20.0_f32;
     let content_w = panel_w - pad * 2.0;
     let title = tr("settings_a.bot_share.title");
@@ -420,17 +400,7 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
         &tr("Close"),
         |s: &mut State| s.bots_close_share(),
     );
-    let header = row()
-        .size_px(panel_w, 56.0)
-        .padding(edges(SPACE_XL, 0.0, SPACE_LG, 0.0))
-        .align(Align::Center)
-        .gap(SPACE_MD)
-        .child(
-            El::text(title.clone(), FS_TITLE, fg_text())
-                .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
-        )
-        .child(close);
+    let header = crate::view::widgets::frame::header(panel_w, &title, close);
     let check = |key: String, label: String, on: bool, press: fn(&mut State)| {
         let text = El::text(label.clone(), FS_BODY, fg_text())
             .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY));
@@ -603,13 +573,14 @@ pub(super) fn bot_dialog(
     let body_h = content_height(&body);
     let body = body.size(Size::Fixed(panel_w), Size::Fixed(body_h));
     let footer = row()
-        .size(Size::Fixed(panel_w - 2.0), Size::Fixed(FOOTER_BAR_H))
-        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .key("frame.footer")
+        .size(Size::Fixed(panel_w), Size::Fixed(FOOTER_BAR_H))
+        .padding(Edges::xy(SPACE_3XL, 0.0))
         .align(Align::Center)
         .justify(Justify::End)
         .gap(SPACE_MD)
         .children(footer);
-    let panel_h = 2.0 + 56.0 + 1.0 + body_h + FOOTER_BAR_H;
+    let panel_h = 2.0 + crate::view::widgets::frame::HEADER_H + 1.0 + body_h + FOOTER_BAR_H;
     let panel = dialog_surface(format!("{name}.dialog"))
         .role("dialog")
         .label(title)

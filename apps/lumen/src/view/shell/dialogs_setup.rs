@@ -25,7 +25,6 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 
-const SETUP_W: f32 = 1080.0;
 const SETUP_H: f32 = 780.0;
 /// A title, its description and the padding above and below.
 const HEAD_H: f32 = 80.0;
@@ -59,7 +58,7 @@ pub(in crate::view) fn setup_guide_dialog(
     width: f32,
     height: f32,
 ) -> El {
-    let panel_w = SETUP_W.min(width - 48.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Workbench.fit(width);
     let panel_h = SETUP_H
         .min(height - 48.0)
         .max(420.0)
@@ -124,17 +123,23 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
     let hide_hover = is_hovered(state, "setup.hide");
     row()
         .size(Size::Grow(1.0), Size::Fixed(HEAD_H))
-        .padding(edges(PAD_X, 0.0, SPACE_XL, 0.0))
+        .padding(edges(
+            PAD_X,
+            0.0,
+            crate::view::widgets::frame::CLOSE_RIGHT,
+            0.0,
+        ))
         .gap(SPACE_XS)
         .align(Align::Start)
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(HEAD_H))
-                .padding(edges(0.0, SPACE_XL, 0.0, 0.0))
+                .padding(edges(0.0, crate::view::widgets::frame::PAGE_PAD, 0.0, 0.0))
                 .gap(SPACE_XS)
                 .child(
                     El::text(tr("setup.title"), FS_TITLE, fg_text())
                         .semibold()
+                        .key("frame.title")
                         .size(
                             Size::Fixed(text_width_px(&tr("setup.title"), FS_TITLE, true) + 1.0),
                             Size::Fixed(LINE_H_TITLE),
@@ -148,8 +153,11 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
         )
         .child(
             row()
-                .size(Size::Fixed(hide_w), Size::Fixed(CONTROL_COMPACT + SPACE_LG))
-                .padding(edges(0.0, SPACE_LG, 0.0, 0.0))
+                .size(
+                    Size::Fixed(hide_w),
+                    Size::Fixed(CONTROL_COMPACT + crate::view::widgets::frame::CLOSE_TOP),
+                )
+                .padding(edges(0.0, crate::view::widgets::frame::CLOSE_TOP, 0.0, 0.0))
                 .child(
                     crate::view::widgets::press::Pressable::new("setup.hide", hide_label.clone())
                         .rest(if hide_hover {
@@ -176,8 +184,11 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
         )
         .child(
             row()
-                .size(Size::Fixed(24.0), Size::Fixed(CONTROL_COMPACT + SPACE_LG))
-                .padding(edges(0.0, SPACE_LG, 0.0, 0.0))
+                .size(
+                    Size::Fixed(crate::view::widgets::frame::CLOSE_SIZE),
+                    Size::Fixed(CONTROL_COMPACT + crate::view::widgets::frame::CLOSE_TOP),
+                )
+                .padding(edges(0.0, crate::view::widgets::frame::CLOSE_TOP, 0.0, 0.0))
                 .child(crate::view::widgets::controls::dialog_close(
                     state,
                     "setup.close",

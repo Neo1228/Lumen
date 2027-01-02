@@ -4,7 +4,7 @@ use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, ICON_SM, LINE_H_BODY,
-    LINE_H_SMALL, RADIUS_MD, RADIUS_XS, ROW_DETAIL_H, SPACE_XL, control_border, edges, fg_text,
+    LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, RADIUS_XS, ROW_DETAIL_H, control_border, edges, fg_text,
     muted, reading_height, reading_line, select_fill,
 };
 use crate::view::widgets::chip::Chip;
@@ -20,13 +20,14 @@ pub(super) fn header(state: &State, panel_w: f32) -> El {
     );
     row()
         .size(Size::Fixed(panel_w), Size::Fixed(HEADER_H))
-        .padding(edges(PAD, 0.0, SPACE_XL, 0.0))
+        .padding(crate::view::widgets::frame::header_pad())
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(
             El::text(title, FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
+                .key("frame.title")
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_TITLE)),
         )
         .child(header_button(
             state,
@@ -51,13 +52,13 @@ pub(super) fn header(state: &State, panel_w: f32) -> El {
 
 /// Width of a category chip with `label`.
 pub(super) fn category_width(label: &str) -> f32 {
-    // Border 1, 6px sides, the 12px icon and its 4px gap around the label.
+    // Border 1 and 6px sides around the label.
     let text = crate::view::text::text_width_px_weight(
         label,
         FS_SMALL,
         lumen_framework::FontWeight::Medium,
     );
-    text.ceil() + 30.0
+    text.ceil() + 16.0
 }
 
 /// The glyph of a category, on its chip and on its list heading.
@@ -77,12 +78,10 @@ pub(super) fn category_chip(
     state: &State,
     key: String,
     label: &str,
-    icon: AppIcon,
     active: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     Chip::new(label)
-        .icon(icons::svg(icon))
         .width(category_width(label))
         .radius(RADIUS_MD)
         .filter(state, &key, active, press)
@@ -104,7 +103,6 @@ pub(super) fn list_pane(
             state,
             "bots.templates.cat.all".to_owned(),
             &all_label,
-            category_icon(None),
             ui.category.is_none(),
             |s| s.bots_set_template_category(None),
         ),
@@ -118,25 +116,12 @@ pub(super) fn list_pane(
                 state,
                 format!("bots.templates.cat.{slug}"),
                 &label,
-                category_icon(Some(category)),
                 ui.category == Some(category),
                 move |s| s.bots_set_template_category(Some(category)),
             ),
         ));
     }
-    // Chips that do not fit whole are left out instead of being cut off.
-    let mut chips = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(CHIP_H))
-        .gap(SPACE_XS)
-        .clip();
-    let mut used = 0.0;
-    for (width, el) in chip_list {
-        if used + width > inner_w {
-            break;
-        }
-        used += width + 3.0;
-        chips = chips.child(el);
-    }
+    let (chips, chips_h) = wrapped_filters(chip_list, inner_w);
     // Rows grouped under category headings, in catalog order.
     let mut rows: Vec<El> = Vec::new();
     let mut content_h = 0.0;
@@ -181,7 +166,7 @@ pub(super) fn list_pane(
         );
         content_h = 40.0;
     }
-    let viewport_h = h - LIST_TOP;
+    let viewport_h = h - LIST_TOP - (chips_h - CHIP_H);
     let max_scroll = (content_h - viewport_h).max(0.0);
     let offset = ui.scroll.clamp(0.0, max_scroll);
     let list = col()
@@ -222,6 +207,34 @@ pub(super) fn list_pane(
         .child(chips)
         .child(row().size(Size::Fixed(inner_w), Size::Fixed(CHIPS_GAP)))
         .child(viewport)
+}
+
+/// The category chips on as many lines as they need, so every category stays in reach.
+fn wrapped_filters(chips: Vec<(f32, El)>, width: f32) -> (El, f32) {
+    let line = || {
+        row()
+            .size(Size::Fixed(width), Size::Fixed(CHIP_H))
+            .gap(SPACE_XS)
+    };
+    let mut lines = vec![line()];
+    let mut used = 0.0;
+    for (chip_w, chip) in chips {
+        if used > 0.0 && used + chip_w > width {
+            lines.push(line());
+            used = 0.0;
+        }
+        used += chip_w + SPACE_XS;
+        if let Some(last) = lines.pop() {
+            lines.push(last.child(chip));
+        }
+    }
+    let count = lines.len() as f32;
+    let height = count * CHIP_H + (count - 1.0) * SPACE_XS;
+    let block = col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .gap(SPACE_XS)
+        .children(lines);
+    (block, height)
 }
 
 /// The width left for a row's name and summary beside the avatar and the hover button.

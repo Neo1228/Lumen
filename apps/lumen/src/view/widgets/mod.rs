@@ -10,6 +10,7 @@ pub(in crate::view) mod drag;
 pub(in crate::view) mod enter;
 pub(in crate::view) mod feedback;
 pub(in crate::view) mod forms;
+pub(in crate::view) mod frame;
 pub(in crate::view) mod inline_edit;
 pub(in crate::view) mod keys;
 mod labels;

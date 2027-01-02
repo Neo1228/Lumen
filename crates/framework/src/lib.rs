@@ -24,6 +24,7 @@ mod frame_stats;
 mod headless;
 mod host;
 mod input;
+mod key_probe;
 mod options;
 mod pinch;
 mod script_query;
@@ -38,6 +39,7 @@ pub use context_key::{deliver_queued_key, keyboard_context_menu};
 pub use error::{RunError, ScriptError, UsageError};
 pub use headless::render_scene;
 pub use host::{install_host_services, install_renderer_measure};
+pub use key_probe::press_named_key;
 pub use lumen_ui::{
     AccessInfo, Align, Anchor, AnchorAlign, Announcement, CaretMotion, Color, Cx, Direction, Edges,
     El, Env, FOCUS_REQUEST_FRAMES, FontWeight, HandlerKind, HitInfo, HitTarget, IconPrimitive,

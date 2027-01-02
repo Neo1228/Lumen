@@ -112,7 +112,7 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
         return None;
     }
     let step = state.onboarding().step();
-    let panel_w = (width - 48.0).clamp(320.0, 580.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
     let extra = if step == OnboardingStep::Provider {
         connect_extra(state.connections().len())
     } else {
