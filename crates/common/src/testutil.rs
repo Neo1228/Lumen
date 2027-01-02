@@ -371,10 +371,14 @@ pub fn rerun_with_env(module: &str, test: &str, env: &[(&str, &std::ffi::OsStr)]
     if crate::proc::login_env::var_os(RERUN).is_some() {
         return false;
     }
-    let module = module.split_once("::").map_or("", |(_, module)| module);
+    // A test at the root of an integration test binary has no module in front of its name.
+    let name = module.split_once("::").map_or_else(
+        || test.to_owned(),
+        |(_, module)| format!("{module}::{test}"),
+    );
     let mut child = crate::proc::command(std::env::current_exe().expect("test binary"));
     child
-        .args([&format!("{module}::{test}"), "--exact"])
+        .args([name.as_str(), "--exact"])
         .env(RERUN, "1")
         .envs(env.iter().copied());
     let out = child.output().expect("run the test binary");

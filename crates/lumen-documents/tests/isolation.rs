@@ -43,6 +43,13 @@ fn start() {
     use_helper_for_tests(env!("CARGO_BIN_EXE_lumen-document-helper").into());
 }
 
+/// True once `test` has run in a process of its own. Every test here needs one: each looks for
+/// helpers left over and at how much this process grew, and some take a layer away, make helpers
+/// linger or set the panic hook for good. `cargo test` would run them all in one.
+fn alone(test: &str) -> bool {
+    lumen_common::testutil::rerun_with_env(module_path!(), test, &[])
+}
+
 /// Run `decode` and check what every failure must leave behind.
 fn ends<T>(decode: impl FnOnce(&Cancel) -> Result<T, Error>) -> Result<(), Error> {
     start();
@@ -128,6 +135,9 @@ fn fax(columns: &str) -> Vec<u8> {
 
 #[test]
 fn a_fax_picture_of_enormous_rows() {
+    if alone("a_fax_picture_of_enormous_rows") {
+        return;
+    }
     for columns in ["Columns", "Col#75mns"] {
         let decoded = ends(|cancel| first_page(fax(columns), cancel));
         assert_eq!(decoded, Err(Error::Memory), "{columns}");
@@ -136,6 +146,9 @@ fn a_fax_picture_of_enormous_rows() {
 
 #[test]
 fn a_pattern_with_an_enormous_transform() {
+    if alone("a_pattern_with_an_enormous_transform") {
+        return;
+    }
     let pattern = r##"<pattern id="p" width="1" height="1" patternUnits="userSpaceOnUse"
         patternTransform="scale(500000000)"><rect width="1" height="1"/></pattern>"##;
     let fill = r##"<rect width="10" height="10" fill="url(#p)"/>"##;
@@ -149,6 +162,9 @@ fn a_pattern_with_an_enormous_transform() {
 
 #[test]
 fn a_chain_of_masks() {
+    if alone("a_chain_of_masks") {
+        return;
+    }
     let masks: String = (1..200_000)
         .map(|at| {
             format!(
@@ -164,6 +180,9 @@ fn a_chain_of_masks() {
 
 #[test]
 fn a_page_packed_three_times() {
+    if alone("a_page_packed_three_times") {
+        return;
+    }
     // A block that ends at a byte can be repeated: 4 GiB of zeros without packing 4 GiB.
     let mut block = Vec::with_capacity(1 << 16);
     flate2::Compress::new(flate2::Compression::best(), false)
@@ -188,6 +207,9 @@ fn a_page_packed_three_times() {
 
 #[test]
 fn forms_that_double_fifty_times() {
+    if alone("forms_that_double_fifty_times") {
+        return;
+    }
     let mut objects = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
@@ -214,6 +236,9 @@ fn forms_that_double_fifty_times() {
 
 #[test]
 fn patterns_that_double_forty_times() {
+    if alone("patterns_that_double_forty_times") {
+        return;
+    }
     let mut body = String::new();
     for at in 0..40 {
         let fill = if at == 0 {
@@ -234,6 +259,9 @@ fn patterns_that_double_forty_times() {
 
 #[test]
 fn a_bilevel_picture_whose_own_header_is_enormous() {
+    if alone("a_bilevel_picture_whose_own_header_is_enormous") {
+        return;
+    }
     // A page information segment: 65535 by 65535 pixels.
     let mut body = vec![0, 0, 0, 0, 48, 0, 1, 0, 0, 0, 19];
     for number in [65_535_u32, 65_535, 0, 0] {
@@ -247,6 +275,9 @@ fn a_bilevel_picture_whose_own_header_is_enormous() {
 
 #[test]
 fn each_limit_ends_the_helper_and_has_its_own_message() {
+    if alone("each_limit_ends_the_helper_and_has_its_own_message") {
+        return;
+    }
     for (fault, expected) in [
         (Fault::LargeMemory, Error::Memory),
         (Fault::SmallMemory, Error::Memory),
@@ -259,6 +290,9 @@ fn each_limit_ends_the_helper_and_has_its_own_message() {
 
 #[test]
 fn an_endless_decode_ends_at_the_deadline_or_when_it_is_given_up() {
+    if alone("an_endless_decode_ends_at_the_deadline_or_when_it_is_given_up") {
+        return;
+    }
     let result = ends(|cancel| fail_for_tests(Fault::Endless, 0, cancel));
     assert_eq!(result, Err(Error::Timeout));
     let cancel = Cancel::default();
@@ -281,6 +315,9 @@ fn an_endless_decode_ends_at_the_deadline_or_when_it_is_given_up() {
 
 #[test]
 fn a_panic_in_the_helper_is_no_crash_of_the_app_and_says_nothing_of_the_document() {
+    if alone("a_panic_in_the_helper_is_no_crash_of_the_app_and_says_nothing_of_the_document") {
+        return;
+    }
     static PANICKED: AtomicBool = AtomicBool::new(false);
     std::panic::set_hook(Box::new(|_| PANICKED.store(true, Ordering::Relaxed)));
     let result = ends(|cancel| fail_for_tests(Fault::Panic, 0, cancel));
@@ -305,12 +342,18 @@ fn reached() -> String {
 #[cfg(unix)]
 #[test]
 fn a_helper_reaches_no_file_no_network_and_no_process() {
+    if alone("a_helper_reaches_no_file_no_network_and_no_process") {
+        return;
+    }
     assert_eq!(reached(), "");
 }
 
 #[cfg(unix)]
 #[test]
 fn its_own_limits_hold_without_the_sandbox() {
+    if alone("its_own_limits_hold_without_the_sandbox") {
+        return;
+    }
     take_away(Layer::Sandbox);
     assert_eq!(reached(), "");
 }
@@ -318,6 +361,9 @@ fn its_own_limits_hold_without_the_sandbox() {
 #[cfg(unix)]
 #[test]
 fn the_sandbox_holds_without_the_limits() {
+    if alone("the_sandbox_holds_without_the_limits") {
+        return;
+    }
     take_away(Layer::Limits);
     let required = lumen_common::proc::login_env::var_os("LUMEN_REQUIRE_SANDBOX")
         .is_some_and(|value| value == "1");
@@ -340,6 +386,9 @@ fn the_sandbox_holds_without_the_limits() {
 #[cfg(unix)]
 #[test]
 fn without_both_layers_a_helper_reaches_everything() {
+    if alone("without_both_layers_a_helper_reaches_everything") {
+        return;
+    }
     take_away(Layer::Limits);
     take_away(Layer::Sandbox);
     assert_eq!(
@@ -352,6 +401,9 @@ fn without_both_layers_a_helper_reaches_everything() {
 /// A process that is stuck in the kernel outlives its kill.
 #[test]
 fn a_helper_that_does_not_go_holds_nobody_up() {
+    if alone("a_helper_that_does_not_go_holds_nobody_up") {
+        return;
+    }
     start();
     linger_for(Duration::from_secs(60));
     for _ in 0..2 {
@@ -370,6 +422,9 @@ fn a_helper_that_does_not_go_holds_nobody_up() {
 /// What the watch of a helper's memory is worth: how often it is looked at.
 #[test]
 fn a_helper_is_looked_at_every_few_milliseconds() {
+    if alone("a_helper_is_looked_at_every_few_milliseconds") {
+        return;
+    }
     start();
     let cancel = Cancel::default();
     let decode = std::thread::spawn({
@@ -436,6 +491,9 @@ const REPORT_TAKES: Duration = Duration::from_secs(8);
 #[cfg(target_os = "macos")]
 #[test]
 fn a_helper_that_aborts_leaves_no_crash_report() {
+    if alone("a_helper_that_aborts_leaves_no_crash_report") {
+        return;
+    }
     let before = crash_reports();
     for (fault, expected) in [
         (Fault::LargeMemory, Error::Memory),
@@ -453,6 +511,9 @@ fn a_helper_that_aborts_leaves_no_crash_report() {
 #[cfg(target_os = "macos")]
 #[test]
 fn when_asked_a_helper_that_aborts_with_a_signal_leaves_one_crash_report() {
+    if alone("when_asked_a_helper_that_aborts_with_a_signal_leaves_one_crash_report") {
+        return;
+    }
     let asked = lumen_common::proc::login_env::var_os("LUMEN_LEAVE_CRASH_REPORT");
     if asked.is_none_or(|value| value != "1") {
         return;
@@ -470,6 +531,9 @@ fn when_asked_a_helper_that_aborts_with_a_signal_leaves_one_crash_report() {
 
 #[test]
 fn ordinary_documents_are_drawn_with_fonts_from_the_app() {
+    if alone("ordinary_documents_are_drawn_with_fonts_from_the_app") {
+        return;
+    }
     start();
     lumen_documents::set_font_source(lumen_render::document_fonts);
     let painted = |bitmap: &Bitmap| bitmap.rgba.chunks(4).filter(|p| p[3] > 0).count();
