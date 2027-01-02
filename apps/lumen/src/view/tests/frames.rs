@@ -372,18 +372,16 @@ fn press_focused<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>) {
 /// The keys on screen, in order.
 fn shape<S: 'static>(runtime: &Runtime<S>) -> Vec<String> {
     let hits = &runtime.scene().hits;
-    // Session ids carry the time they were made.
+    // Keys made of a session id differ between two equal runs: the id carries the time it was
+    // made. The transcript's rows also depend on how far it has measured under load.
     hits.iter()
-        .map(|h| {
-            let mut key = String::new();
-            for part in key_of(h).split_inclusive(['.', '-', ':']) {
-                let word = part.trim_end_matches(['.', '-', ':']);
-                if word.len() < 6 || !word.chars().all(|c| c.is_ascii_hexdigit()) {
-                    key.push_str(part);
-                }
-            }
-            key
+        .map(key_of)
+        .filter(|key| {
+            !["msg.", "thread.", "tab."]
+                .iter()
+                .any(|made| key.starts_with(made))
         })
+        .map(str::to_owned)
         .collect()
 }
 
