@@ -3,10 +3,10 @@
 //! (URL, account, token), the connection test result with scopes and rate limit, the saved accounts and,
 //! where the host supports it, device or browser sign-in.
 
-use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::ICON_LG;
 use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_MD, FS_SMALL, ICON_XL, RADIUS_MD, SPACE_MD, SPACE_XL,
+    CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_EMPHASIS, FS_SMALL, ICON_LG, ICON_XL, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H, SPACE_LG, SPACE_MD, control_border, dim, fg_text, green,
+    reading_height, red,
 };
 use lumen_integrations::accounts::{FieldKind, Provider, SignIn};
 
@@ -19,11 +19,10 @@ use crate::view::settings::rows::{
     settings_switch_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{control_border, dim, fg_text, green, red};
 use crate::view::widgets::chip::{Chip as StatusChip, ChipTone};
 
 /// Height of a provider row, the divider included.
-const ROW_H: f32 = 57.0;
+const ROW_H: f32 = 56.0;
 
 /// The provider's mark; `assets/brand-marks/SOURCES.tsv` records where each one comes from.
 fn provider_icon(provider: Provider) -> El {
@@ -88,17 +87,18 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     let chip_w = connection_column_width(state);
     let text_w = (w - ICON_XL - 16.0 - chip_w - 4.0 * 12.0 - 8.0).max(140.0);
     // Two lines at most: the second is cut with an ellipsis, never the first.
-    let mut desc_lines = crate::view::text::wrap_to_width(&description, 12.5, text_w, false);
+    let mut desc_lines = crate::view::text::wrap_help(&description, FS_SMALL, text_w);
     let cut = desc_lines.len() > 2;
     if cut {
         let rest = desc_lines.split_off(1).join(" ");
         desc_lines.push(crate::view::settings::fields::fill_text(
-            &rest, 12.5, text_w,
+            &rest, FS_SMALL, text_w,
         ));
     }
     row()
         .key(key)
         .role("button")
+        .control()
         .label(if cut {
             format!("{name}: {status_label}. {description}")
         } else {
@@ -107,10 +107,13 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
         .focusable(true)
         .size(
             Size::Grow(1.0),
-            Size::Fixed(ROW_H.max(37.0 + 17.0 * desc_lines.len() as f32)),
+            Size::Fixed(
+                ROW_H
+                    .max(LINE_H_BODY + 2.0 * SPACE_MD + reading_height(FS_SMALL, desc_lines.len())),
+            ),
         )
         .align(Align::Center)
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .on_press(move |s: &mut State| s.integrations_toggle(provider))
         .child(provider_icon(provider))
         .child(
@@ -118,19 +121,19 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
                 col()
                     .size(
                         Size::Fixed(text_w),
-                        Size::Fixed(21.0 + 17.0 * desc_lines.len() as f32),
+                        Size::Fixed(LINE_H_BODY + reading_height(FS_SMALL, desc_lines.len())),
                     )
                     .justify(Justify::Center)
-                    .gap(HAIRLINE)
+                    .gap(0.0)
                     .child(
-                        El::text(name.to_owned(), FS_MD, fg_text())
+                        El::text(name.to_owned(), FS_EMPHASIS, fg_text())
                             .medium()
-                            .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+                            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
                     ),
                 |text_col, line| {
                     text_col.child(
-                        El::text(line.clone(), FS_LABEL, dim())
-                            .size(Size::Fixed(text_w), Size::Fixed(17.0)),
+                        El::text(line.clone(), FS_SMALL, dim())
+                            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
                     )
                 },
             ),
@@ -138,7 +141,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(
             row()
-                .size(Size::Fixed(chip_w), Size::Fixed(24.0))
+                .size(Size::Fixed(chip_w), Size::Fixed(CONTROL_COMPACT))
                 .justify(Justify::End)
                 .child(connection_chip(status)),
         )
@@ -181,14 +184,14 @@ fn secret_field(
         .role("text")
         .label(tr(placeholder))
         .focusable(true)
-        .size(Size::Fixed(width), Size::Fixed(36.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
         .fill(control_fill())
         .border(control_border(), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
         .on_press(move |s: &mut State| s.settings_focus_field(field))
-        .child(El::text(dots, FS_MD, fg_text()))
+        .child(El::text(dots, FS_EMPHASIS, fg_text()))
 }
 
 fn account_row(
@@ -207,7 +210,7 @@ fn account_row(
     let title = format!("{}{detail}", account.label);
     let text_w = (cols.content_w - 140.0).max(120.0);
     let control = if account.selected {
-        El::text(tr("Selected"), FS_BODY, green()).size(Size::Fixed(72.0), Size::Fixed(20.0))
+        El::text(tr("Selected"), FS_BODY, green()).size(Size::Fixed(72.0), Size::Fixed(LINE_H_BODY))
     } else {
         action_button(
             state,
@@ -222,12 +225,16 @@ fn account_row(
         ))
     };
     row()
-        .size(Size::Grow(1.0), Size::Fixed(44.0))
+        .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(
-            El::text(fit_text(&title, 14.0, text_w, false), FS_MD, fg_text())
-                .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+            El::text(
+                fit_text(&title, FS_EMPHASIS, text_w, false),
+                FS_EMPHASIS,
+                fg_text(),
+            )
+            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(control)

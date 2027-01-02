@@ -243,12 +243,13 @@ pub(super) const COMPOSER_H: f32 = 120.0;
 
 pub(super) const STATUS_H: f32 = crate::theme_tokens::STATUS_H;
 
-pub(super) const PICKER_ROW_H: f32 = 30.0;
+pub(super) const PICKER_ROW_H: f32 = CONTROL_LARGE;
 
-pub(super) const PICKER_ROW_GAP: f32 = 2.0;
+pub(super) const PICKER_ROW_GAP: f32 = 0.0;
 
-/// Padding 24 + header 22 + hairline 1 + first 2px gap.
-pub(super) const PICKER_CHROME_H: f32 = 49.0;
+/// Padding 24, header 24, hairline 1 and the 2px gaps around it.
+pub(super) const PICKER_CHROME_H: f32 =
+    2.0 * SPACE_LG + CONTROL_COMPACT + HAIRLINE + 2.0 * SPACE_2XS;
 
 /// The 1px shell-card / rail edge: the sidebar border over the shell frame.
 pub(super) fn frame_divider() -> Color {
@@ -265,12 +266,18 @@ pub(super) const ALPHA_SOFT: u8 = 14;
 pub(super) const ALPHA_HOVER: u8 = 18;
 pub(super) const ALPHA_HOVER_STRONG: u8 = 20;
 
-/// Spacing, control, elevation, material and state tokens (`theme_tokens_scale.rs`).
+/// Elevation, material and state tokens (`theme_tokens_scale.rs`).
 pub(super) use crate::theme_tokens::{
-    CONTROL_LG, CONTROL_MD, CONTROL_SM, CONTROL_XL, CONTROL_XS, Elevation, FOCUS_RING_W, HAIRLINE,
-    Material, ROW_DETAIL_H, ROW_H, SPACE_2XL, SPACE_2XS, SPACE_2XS_PLUS, SPACE_3XL, SPACE_4XL,
-    SPACE_5XL, SPACE_6XL, SPACE_LG, SPACE_LG_PLUS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XL_PLUS,
-    SPACE_XS, SPACE_XS_PLUS, disabled, focus_ring, state_hover, state_selected,
+    Elevation, FOCUS_RING_W, Material, disabled, focus_ring, state_hover, state_selected,
+};
+/// Every size of the interface: one scale, `docs/design/scale.md`.
+pub(super) use lumen_framework::scale::{
+    CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_DISPLAY,
+    FS_EMPHASIS, FS_SMALL, FS_TITLE, HAIRLINE, ICON_LG, ICON_MD, ICON_SM, ICON_XL, LINE_H_BODY,
+    LINE_H_DISPLAY, LINE_H_SMALL, LINE_H_TITLE, PROSE_MAX_W, RADIUS_LG, RADIUS_MD, RADIUS_NONE,
+    RADIUS_PILL, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, ROW_H, SPACE_2XL, SPACE_2XS, SPACE_3XL,
+    SPACE_4XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, TARGET_MIN, TEXT_PAIR_H,
+    help_measure, prose_measure, reading_height, reading_line,
 };
 
 /// A step of the type hierarchy: size, line box and weight.
@@ -298,7 +305,7 @@ impl TextRole {
         let (size, line, weight) = match self {
             Self::GroupTitle => (FS_SMALL, LINE_H_SMALL, SemiBold),
             Self::Label => (FS_SMALL, LINE_H_SMALL, Regular),
-            Self::Caption => (FS_TINY, LINE_H_SMALL, Regular),
+            Self::Caption => (FS_CAPTION, LINE_H_SMALL, Regular),
         };
         TextStyle { size, line, weight }
     }
@@ -315,61 +322,9 @@ pub(super) fn readable_ink(fill: Color, candidates: &[Color]) -> Color {
     crate::theme_tokens::readable_ink(fill, candidates)
 }
 
-/// Corner radii: the `sm/md/lg` steps used by the controls and cards.
-/// Pressable radius per kind (the hover/focus overlay follows the element's own radii):
-///   RADIUS_XS 4: status-bar segments, sidebar toggle, tab close, tiny chips
-///   RADIUS_SM 6: explorer/file rows, header chips, small icon buttons, segment options
-///   RADIUS_MD 8: small icon buttons, rail items, tabs, search field, disclosure headers
-///   RADIUS_LG 10: session rows, agent card, inbox rows, code blocks
-///   SHELL_CARD_RADIUS 8: cards/inline action buttons (approval, code actions, sheet close)
-///   COMPOSER_FIELD_RADIUS 14, jump-to-latest pill 16, avatars/dots full
-///   0: window controls (native rectangles) and viewer line gutters (rows are square)
-pub(super) const RADIUS_XS: f32 = crate::theme_tokens::RADIUS_XS;
-pub(super) const RADIUS_SM: f32 = crate::theme_tokens::RADIUS_SM;
-pub(super) const RADIUS_MD: f32 = crate::theme_tokens::RADIUS_MD;
-pub(super) const RADIUS_LG: f32 = crate::theme_tokens::RADIUS_LG;
-pub(super) const RADIUS_XL: f32 = crate::theme_tokens::RADIUS_XL;
-pub(super) const RADIUS_2XL: f32 = crate::theme_tokens::RADIUS_2XL;
-/// Square corners, stated where a shared control rounds by default.
-pub(super) const RADIUS_NONE: f32 = 0.0;
-/// Fully rounded pill ends.
-pub(super) const RADIUS_PILL: f32 = 999.0;
-
-/// Font sizes (px) of the chat/shell type scale.
-/// 10px: keycaps and dense two-character chips.
-pub(super) const FS_3XS: f32 = 10.0;
-pub(super) const FS_TINY: f32 = 11.0;
-pub(super) const FS_CAPTION: f32 = 11.5;
-pub(super) const FS_SMALL: f32 = 12.0;
-pub(super) const FS_LABEL: f32 = 12.5;
-pub(super) const FS_BODY: f32 = 13.0;
-pub(super) const FS_MD: f32 = 14.0;
-pub(super) const FS_LG: f32 = 16.0;
-pub(super) const FS_XL: f32 = 18.0;
-pub(super) const FS_2XL: f32 = 22.0;
-/// Metadata scale (diff/menu chips, source-control badges, agent status): the 10px step.
-pub(super) const FS_MICRO: f32 = FS_3XS;
-
-/// Icon sizes (px) on the SVG grid, from 10 to 20. Stroke width stays 2 on the 24px grid at every
-/// size.
-#[allow(dead_code, reason = "design-token step documented for view owners")]
-pub(super) const ICON_XS: f32 = 10.0;
-pub(super) const ICON_SM: f32 = 12.0;
-pub(super) const ICON_MD: f32 = 14.0;
-pub(super) const ICON_LG: f32 = 16.0;
-pub(super) const ICON_XL: f32 = 20.0;
-
-/// Single-line text box heights (px) shared by chips, labels and rows.
-pub(super) const LINE_H_MICRO: f32 = 14.0;
-pub(super) const LINE_H_SMALL: f32 = 16.0;
-pub(super) const LINE_H_BODY: f32 = 18.0;
-
-/// Smallest pointer target (WCAG 2.2 SC 2.5.8).
-pub(super) const TARGET_MIN: f32 = 24.0;
-
 /// Text box height of a code line in a row `row_h` tall: the body line box at the default size.
 pub(super) fn code_line_h(font_size: f32, row_h: f32) -> f32 {
-    (font_size * 1.4).round().min(row_h)
+    lumen_framework::scale::line_height(font_size).min(row_h)
 }
 
 /// Scrim opacities of the overlay materials.
@@ -377,11 +332,11 @@ pub(super) const SCRIM_ALPHA: u8 = Material::ModalScrim.alpha();
 pub(super) const SHEET_SCRIM_ALPHA: u8 = Material::SheetScrim.alpha();
 pub(super) const MENU_SCRIM_ALPHA: u8 = Material::MenuScrim.alpha();
 
-/// Tab strip: an 88px pill that may shrink to 44px, 220px content cap, 6px gap, 26px controls.
+/// Tab strip: an 88px pill that may shrink to 44px, 220px content cap, 6px gap, 24px controls.
 pub(super) const TAB_MIN_W_PX: f32 = 88.0;
 pub(super) const TAB_MAX_W_PX: f32 = 220.0;
 pub(super) const TAB_GAP_PX: f32 = 6.0;
-pub(super) const TAB_ACTION_W_PX: f32 = 26.0;
+pub(super) const TAB_ACTION_W_PX: f32 = CONTROL_COMPACT;
 
 /// `Edges` from `(left, top, right, bottom)`.
 pub(super) const fn edges(left: f32, top: f32, right: f32, bottom: f32) -> Edges {
@@ -412,20 +367,3 @@ pub(super) const ALPHA_MUTED: u8 = 110;
 pub(super) const ALPHA_HALF: u8 = 128;
 pub(super) const ALPHA_SECONDARY: u8 = 153;
 pub(super) const ALPHA_STRONG: u8 = 204;
-pub(super) const RADIUS_XXS: f32 = 2.0;
-pub(super) const RADIUS_CHIP: f32 = 3.0;
-pub(super) const RADIUS_CARD: f32 = 12.0;
-pub(super) const RADIUS_3XL: f32 = 24.0;
-pub(super) const ICON_2XS: f32 = 8.0;
-pub(super) const ICON_LG_PLUS: f32 = 18.0;
-pub(super) const ICON_2XL: f32 = 24.0;
-pub(super) const ICON_3XL: f32 = 32.0;
-/// Half steps that several rows already share.
-pub(super) const ICON_XS_PLUS: f32 = 11.0;
-pub(super) const ICON_SM_PLUS: f32 = 13.0;
-pub(super) const ICON_MD_PLUS: f32 = 15.0;
-/// Height of a framed icon-only button.
-pub(super) const ICON_BUTTON_H: f32 = 28.0;
-pub(super) const FS_HERO: f32 = 24.0;
-pub(super) const FS_3XL: f32 = 26.0;
-pub(super) const FS_DISPLAY: f32 = 28.0;

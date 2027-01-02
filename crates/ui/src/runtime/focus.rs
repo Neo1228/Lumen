@@ -481,7 +481,7 @@ pub fn contrast_ratio(a: Color, b: Color) -> f32 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
-fn mix(from: Color, to: Color, percent: u16) -> Color {
+pub(super) fn mix(from: Color, to: Color, percent: u16) -> Color {
     let blend = |a: u8, b: u8| {
         let (a, b, p) = (u16::from(a), u16::from(b), percent.min(100));
         u8::try_from((a * (100 - p) + b * p) / 100).unwrap_or(u8::MAX)
@@ -490,6 +490,17 @@ fn mix(from: Color, to: Color, percent: u16) -> Color {
         blend(from.r, to.r),
         blend(from.g, to.g),
         blend(from.b, to.b),
+    )
+}
+
+/// `top` at its own alpha over the opaque `below`.
+pub(super) fn composite(top: Color, below: Color) -> Color {
+    let a = f32::from(top.a) / 255.0;
+    let blend = |t: u8, b: u8| (f32::from(t) * a + f32::from(b) * (1.0 - a)).round() as u8;
+    Color::rgb(
+        blend(top.r, below.r),
+        blend(top.g, below.g),
+        blend(top.b, below.b),
     )
 }
 

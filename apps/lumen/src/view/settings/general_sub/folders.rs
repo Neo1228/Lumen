@@ -8,13 +8,13 @@ use crate::view::settings::general_sub::{
     BUTTON_H, INPUT_H, PAD_Y, hint_block, hint_lines, hint_lines_for_error,
 };
 use crate::view::settings::i18n::tr;
-use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
+use crate::view::settings::metrics::DESC_FS_PX;
+use crate::view::settings::metrics::{TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_group_marker, settings_switch_row,
 };
 use crate::view::text::text_width_px;
-use crate::view::theme::{ICON_MD, SPACE_MD};
-use crate::view::theme::{edges, fg_text, muted};
+use crate::view::theme::{FS_BODY, ICON_MD, SPACE_MD, edges, fg_text, muted, reading_height};
 use crate::view::widgets::fixed_label_medium;
 
 /// An outline button with a leading icon and a label (`Browse`).
@@ -61,7 +61,7 @@ pub(super) fn folder_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         + 8.0
         + INPUT_H
         + 8.0
-        + hint_lines.len() as f32 * DESC_LINE_H_PX;
+        + reading_height(DESC_FS_PX, hint_lines.len());
     let mut block = col()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .padding(edges(0.0, PAD_Y, 0.0, PAD_Y))
@@ -83,13 +83,13 @@ pub(super) fn folder_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                     "Next to the repository",
                     field_w,
                     INPUT_H,
-                    14.0,
+                    FS_BODY,
                 ))
                 .child(browse),
         )
         .child(hint_block(&hint_lines, muted(), width));
     if let Some(lines) = error {
-        let extra = 4.0 + lines.len() as f32 * DESC_LINE_H_PX;
+        let extra = 4.0 + reading_height(DESC_FS_PX, lines.len());
         height += extra;
         block = block
             .size(Size::Grow(1.0), Size::Fixed(height))

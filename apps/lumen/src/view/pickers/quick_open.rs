@@ -1,8 +1,13 @@
 //! Quick open rows and footer.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XL, SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 use crate::view::field::{FieldLook, query_line};
+use crate::view::theme::{
+    CONTROL_INNER, FS_CAPTION, FS_SMALL, ICON_MD, RADIUS_MD, RADIUS_PILL, divider, fg_text, muted,
+    over, wash,
+};
+use crate::view::widgets::line_label;
 
 /// The Quick Open dialog body: input row, result list, keycap footer.
 pub(super) fn quick_open_row(
@@ -25,12 +30,12 @@ pub(super) fn quick_open_row(
         .access(query_access(state))
         .size(Size::Grow(1.0), Size::Fixed(QUICK_HEADER_H))
         .fill(wash(t().fill, 77))
-        .radius_top(9.0)
-        .padding(Edges::xy(SPACE_XL, SPACE_XS))
+        .radius_top(RADIUS_MD)
+        .padding(Edges::xy(SPACE_LG, SPACE_XS))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()));
-    let look = FieldLook::sized(FS_LABEL, fg_text());
+    let look = FieldLook::sized(FS_SMALL, fg_text());
     let header = header.child(query_line(
         state,
         raw_query,
@@ -57,17 +62,17 @@ pub(super) fn quick_open_row(
     picker_dock_row(panel, chat_w.max(pane_w), height)
 }
 
-/// A 21px pill keycap: 10px medium text at 85% on a faint muted fill with a hairline border.
+/// A pill keycap: 11px medium text at 85% on a faint muted fill with a hairline border.
 pub(super) fn quick_keycap(key: &str) -> El {
     let border = t().border;
     let surface = t().surface_raised;
     key_cap(
         key,
         KeyStyle {
-            height: 21.0,
-            font: FS_3XS,
+            height: CONTROL_INNER,
+            font: FS_CAPTION,
             radius: RADIUS_PILL,
-            pad_x: 8.5,
+            pad_x: SPACE_MD,
             min_width: 0.0,
             fill: wash(t().fill, 89),
             border: over(wash(border, (f32::from(border.a) * 0.6) as u8), surface),
@@ -76,21 +81,20 @@ pub(super) fn quick_keycap(key: &str) -> El {
     )
 }
 
-/// `Enter Open  Esc Close  ↑↓ Move`: 10px pill keycaps, 11px captions.
+/// `Enter Open  Esc Close  ↑↓ Move`: pill keycaps, 11px captions.
 pub(super) fn quick_footer(show_filter: bool, truncated: bool) -> El {
     let mut footer = row()
         .size(Size::Grow(1.0), Size::Fixed(QUICK_FOOTER_H))
-        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .justify(Justify::End);
     if truncated {
         footer = footer
-            .child(fixed_label(
+            .child(line_label(
                 &tr("inspector.table.truncated"),
-                FS_TINY,
+                FS_CAPTION,
                 muted(),
-                15.0,
             ))
             .child(spacer());
     }
@@ -100,17 +104,15 @@ pub(super) fn quick_footer(show_filter: bool, truncated: bool) -> El {
         ("↑↓", tr("picker.key.move")),
     ];
     for (key, caption) in captions {
-        footer =
-            footer
-                .child(quick_keycap(key))
-                .child(fixed_label(&caption, FS_TINY, muted(), 15.0));
+        footer = footer
+            .child(quick_keycap(key))
+            .child(line_label(&caption, FS_CAPTION, muted()));
     }
     if show_filter {
-        footer = footer.child(quick_keycap("Tab")).child(fixed_label(
+        footer = footer.child(quick_keycap("Tab")).child(line_label(
             &tr("picker.key.filter"),
-            FS_TINY,
+            FS_CAPTION,
             muted(),
-            15.0,
         ));
     }
     footer

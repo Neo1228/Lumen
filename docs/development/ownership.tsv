@@ -516,11 +516,13 @@ Shell	apps/lumen/src/view/tests/contrast.rs
 Shell	apps/lumen/src/view/tests/controls.rs
 Shell	apps/lumen/src/view/tests/declutter.rs
 Shell	apps/lumen/src/view/tests/determinism.rs
+Shell	apps/lumen/src/view/tests/field_boxes.rs
 Shell	apps/lumen/src/view/tests/geometry.rs
 Shell	apps/lumen/src/view/tests/hidden_text.rs
 Shell	apps/lumen/src/view/tests/inline.rs
 Shell	apps/lumen/src/view/tests/min_window.rs
 Shell	apps/lumen/src/view/tests/perf_budget.rs
+Shell	apps/lumen/src/view/tests/pressed.rs
 Shell	apps/lumen/src/view/tests/shortcuts.rs
 Shell	apps/lumen/src/view/tests/tailscale.rs
 Shell	apps/lumen/src/view/tests/wording.rs

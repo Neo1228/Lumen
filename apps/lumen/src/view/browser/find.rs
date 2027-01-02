@@ -2,8 +2,10 @@
 
 use super::*;
 use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_XS,
+    edges, muted,
+};
 
 pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
     let ui = state.browser();
@@ -19,7 +21,7 @@ pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
     let show_summary = panel_w >= 420.0;
     let summary = fit_text(
         &ui.find_summary(),
-        FS_CAPTION,
+        FS_SMALL,
         if show_summary { 84.0 } else { 0.0 },
         false,
     );
@@ -31,20 +33,20 @@ pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
         .key("browser.find.row")
         .size(Size::Grow(1.0), Size::Fixed(FIND_H))
         .fill(canvas())
-        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             row()
-                .size(Size::Fixed(field_w), Size::Fixed(26.0))
+                .size(Size::Fixed(field_w), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
                 .child(find),
         );
     if !summary.is_empty() {
         row_el = row_el.child(
-            El::text(summary, FS_CAPTION, muted())
+            El::text(summary, FS_SMALL, muted())
                 .key("browser.find.summary")
-                .size(Size::Fixed(84.0), Size::Fixed(16.0)),
+                .size(Size::Fixed(84.0), Size::Fixed(LINE_H_SMALL)),
         );
     }
     row_el
@@ -88,7 +90,7 @@ pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
 /// A 1px vertical rule separating control groups in the find row.
 pub(super) fn find_divider() -> El {
     row()
-        .size(Size::Fixed(1.0), Size::Fixed(16.0))
+        .size(Size::Fixed(1.0), Size::Fixed(LINE_H_SMALL))
         .fill(divider())
 }
 

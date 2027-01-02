@@ -3,7 +3,7 @@
 //! scope chip with its description and the chord chips with a per-row menu; clicking a chord
 //! records a new one. Below 700px the filter panel collapses into selects above the list.
 
-use crate::view::theme::{FS_TINY, ICON_MD, ICON_SM, RADIUS_SM};
+use crate::view::theme::{CONTROL_INNER, SPACE_3XL};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::keys::{KeyStyle, key_cap};
 use std::sync::Arc;
@@ -16,15 +16,12 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::{BUTTON_H, outline_button, text_field_sized};
 use crate::view::settings::i18n::{lang, tr as tr_uncached};
 use crate::view::settings::metrics::{
-    CARD_PAD_X_PX, CARD_RADIUS_PX, DESC_FS_PX, DESC_LINE_H_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
+    CARD_PAD_X_PX, CARD_RADIUS_PX, DESC_FS_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
     GROUP_HEADING_H_PX, GROUP_SPACING_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
 };
 use crate::view::settings::rows::{SettingsCols, settings_select_row};
 use crate::view::settings::select::{self, Entry};
-use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{
-    ALPHA_HOVER, FS_SMALL, RADIUS_MD, control_border, dim, fg_body, fg_text, muted, over, red, wash,
-};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, is_hovered, small_button};
 
 mod filters;
@@ -35,16 +32,16 @@ use filters::{Facet, Filters, RAIL_W, description, facets, filter_bar, passes, r
 use list::{heading_row, list_column, problem_row, reset_bar};
 use policy::{button_w, file_actions, fixed_h, fixed_w, policy_card};
 use recorder::{
-    CAP_H, CONTROL_GAP, HINT_LINE_H, caps, caps_width, conflict_buttons, controls_block, hint_text,
-    menu_button, recorder, shortcut_pill,
+    CAP_H, CONTROL_GAP, caps, caps_width, conflict_buttons, controls_block, hint_text, menu_button,
+    recorder, shortcut_pill,
 };
 
 const ELLIPSIS: &str = include_str!("../../../../../assets/icons/ellipsis.svg");
 
 /// Page width from which the filter panel sits beside the list.
 const WIDE_MIN_W: f32 = 700.0;
-const COL_GAP: f32 = 24.0;
-const CHIP_H: f32 = 21.0;
+const COL_GAP: f32 = SPACE_3XL;
+const CHIP_H: f32 = CONTROL_INNER;
 
 thread_local! {
     /// Translations already looked up: the catalog scan is linear, the pane asks hundreds of times a frame.
@@ -136,7 +133,7 @@ pub(in crate::view) fn shortcuts_rows(state: &State, content_w: f32, key_prefix:
         // Keep the panel in view while the long list scrolls, when it fits the window.
         let viewport_h = state.panels().viewport.1;
         let scroll = state.scroll().settings_scroll;
-        let body_top = above + 22.0 + 32.0 + 4.0 + 20.0 + 24.0;
+        let body_top = above + 24.0 + 32.0 + 4.0 + 20.0 + 24.0;
         let room = (list_h - rail_h).max(0.0);
         let sticky = if rail_h + 80.0 <= viewport_h {
             (scroll + 16.0 - body_top).clamp(0.0, room)

@@ -421,14 +421,14 @@ fn intrinsic_width_in(el: &El, width_hint: Option<f32>) -> f32 {
 fn intrinsic_height(el: &El, width_hint: Option<f32>) -> f32 {
     match &el.kind {
         NodeKind::Text(spec) => {
-            let line_height = (spec.size * 1.35).ceil().max(1.0);
+            let line_height = crate::scale::line_height(spec.size);
             let lines = match width_hint {
                 Some(width) if spec.wrap => wrapped_line_count(spec, width),
                 _ => spec.content.split('\n').count().max(1),
             };
             line_height * lines as f32
         }
-        NodeKind::Input(spec) => (spec.size * 1.35).ceil() + 12.0,
+        NodeKind::Input(spec) => crate::scale::line_height(spec.size) + 12.0,
         NodeKind::Image(image) => image.height() as f32,
         NodeKind::Icon(_) => 15.0,
         NodeKind::Divider => 1.0,

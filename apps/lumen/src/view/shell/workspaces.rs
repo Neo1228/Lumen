@@ -19,12 +19,7 @@ use crate::view::shell::nav_icons;
 use crate::view::shell::rail::clear_search_button;
 use crate::view::shell::sidebar::{SIDEBAR_INSET, section_action, section_head};
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{
-    ALPHA_HOVER, FS_3XS, FS_BODY, FS_CAPTION, FS_TINY, RADIUS_LG, RADIUS_SM, edges, fg_text, muted,
-    red, sidebar_surface, wash, yellow,
-};
-use crate::view::theme::{ALPHA_TINT, RADIUS_CHIP, RADIUS_XS};
+use crate::view::theme::{CONTROL, CONTROL_INNER, LINE_H_SMALL, SPACE_SM, edges};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{fixed_label, is_hovered, sized_label, spacer, workspace_reveal_glow};
 use lumen_framework::FontWeight;
@@ -40,17 +35,17 @@ pub(in crate::view) use headers::workspaces_scanning;
 use headers::{empty_row, group_header, note_row, section_header};
 
 /// Height of the title row of a card and the hit height of a group header.
-const TITLE_ROW_H: f32 = 20.0;
+const TITLE_ROW_H: f32 = CONTROL_INNER;
 /// The Run / Stop button of a card whose repository has a run script.
 const RUN_BUTTON_W: f32 = 20.0;
 /// Height of a group header row inside its slot.
-const GROUP_ROW_H: f32 = 28.0;
-/// Width the elapsed time is right-aligned in: 2.5em at 10px.
+const GROUP_ROW_H: f32 = CONTROL;
+/// Width the elapsed time is right-aligned in: 2.5em at 11px.
 const TIME_W: f32 = 25.0;
-/// Height of the time label's box (the 10px text has no extra leading).
-const TIME_H: f32 = 14.0;
+/// Height of the time label's box .
+const TIME_H: f32 = LINE_H_SMALL;
 /// Space between the cluster at the right of a row and the card's inner edge.
-const CLUSTER_PAD: f32 = 6.0;
+const CLUSTER_PAD: f32 = SPACE_SM;
 
 /// The whole section as sidebar children, in column order: one block, padded by the inset, that
 /// holds the header, the repository groups and cards, and the trailing note row.

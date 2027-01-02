@@ -1,6 +1,11 @@
 //! The card shown when an agent's command fails.
 
 use super::*;
+use crate::view::theme::{
+    CONTROL, CONTROL_INNER, FS_CAPTION, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_XL, over, red,
+};
+use crate::view::widgets::line_label;
 
 /// Catalog id of the label for a failure kind.
 fn kind_key(kind: crate::state::AgentFailureKind) -> &'static str {
@@ -45,10 +50,10 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
     let output_h = if output_count == 0 {
         0.0
     } else {
-        output_count as f32 * 16.0 + 12.0
+        output_count as f32 * LINE_H_SMALL + 2.0 * SPACE_MD
     };
     let gaps = if output_h > 0.0 { 3.0 } else { 2.0 };
-    let card_h = 32.0 + 20.0 + 28.0 + output_h + 30.0 + 6.0 * gaps;
+    let card_h = 2.0 * SPACE_XL + LINE_H_BODY + 2.0 * CONTROL + output_h + SPACE_MD * gaps;
     let left = ((width - card_w) / 2.0).round().max(8.0);
     let top = ((height - card_h - 36.0).max(12.0)).round();
     let title_text = tr_args("agents.failed", &[("name", Arg::Str(&failure.name))]);
@@ -59,31 +64,30 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
         .size(Size::Fixed(card_w), Size::Fixed(card_h))
         .fill(t().surface_raised)
         .border(over(red(), t().surface_raised), 1.0)
-        .radius(RADIUS_LG)
-        .padding(Edges::all(SPACE_2XL))
-        .gap(SPACE_SM)
+        .radius(RADIUS_MD)
+        .padding(Edges::all(SPACE_XL))
+        .gap(SPACE_MD)
         .absolute(left, top)
         .child(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(20.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_INNER))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(dot(red()))
-                .child(El::text(title_text, FS_MD, red()).semibold().size(
-                    Size::Fixed(text_width_px(&failure.name, 14.0, true) + 60.0),
-                    Size::Fixed(20.0),
+                .child(El::text(title_text, FS_EMPHASIS, red()).semibold().size(
+                    Size::Fixed(text_width_px(&failure.name, FS_EMPHASIS, true) + 60.0),
+                    Size::Fixed(LINE_H_BODY),
                 ))
                 .child(spacer())
-                .child(fixed_label(
+                .child(line_label(
                     &format!("{} · {}", tr(kind_key(failure.kind)), failure.summary),
                     FS_SMALL,
                     muted(),
-                    16.0,
                 )),
         )
         .child(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(28.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL))
                 .fill(t().surface)
                 .border(divider(), 1.0)
                 .radius(RADIUS_SM)
@@ -96,7 +100,10 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
                         FS_SMALL,
                         fg_body(),
                     )
-                    .size(Size::Fixed((inner_w - 16.0).max(20.0)), Size::Fixed(16.0)),
+                    .size(
+                        Size::Fixed((inner_w - 16.0).max(20.0)),
+                        Size::Fixed(LINE_H_SMALL),
+                    ),
                 ),
         );
     if output_h > 0.0 {
@@ -105,7 +112,7 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
             .fill(t().surface)
             .border(divider(), 1.0)
             .radius(RADIUS_SM)
-            .padding(Edges::xy(SPACE_MD, SPACE_SM))
+            .padding(Edges::xy(SPACE_MD, SPACE_MD))
             .gap(0.0);
         for line in failure
             .output
@@ -115,17 +122,20 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
         {
             output = output.child(
                 El::mono(
-                    fit_text(line.trim_end(), FS_TINY, inner_w - 20.0, false),
-                    FS_TINY,
+                    fit_text(line.trim_end(), FS_CAPTION, inner_w - 20.0, false),
+                    FS_CAPTION,
                     muted(),
                 )
-                .size(Size::Fixed((inner_w - 20.0).max(20.0)), Size::Fixed(16.0)),
+                .size(
+                    Size::Fixed((inner_w - 20.0).max(20.0)),
+                    Size::Fixed(LINE_H_SMALL),
+                ),
             );
         }
         card = card.child(output);
     }
     let mut buttons = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(30.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL))
         .gap(SPACE_MD)
         .justify(Justify::End)
         .align(Align::Center);

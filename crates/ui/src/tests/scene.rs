@@ -93,7 +93,7 @@ fn multiline_text_intrinsic_size_and_column_auto_measurement() {
         .child(El::text("hello", 14.0, Color::rgb(255, 255, 255)));
     let scene = build_scene(&root, 100.0, 100.0);
     let text = scene.texts.first().expect("text primitive");
-    assert_eq!(text.rect.y, 81.0);
+    assert_eq!(text.rect.y, 80.0);
 }
 
 #[test]

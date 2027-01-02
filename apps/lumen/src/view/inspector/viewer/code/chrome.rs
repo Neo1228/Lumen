@@ -1,6 +1,10 @@
 //! What surrounds the source rows: sticky symbol, footer, marks and popups.
 
 use super::*;
+use crate::view::theme::{
+    CONTROL, FS_CAPTION, FS_SMALL, LINE_H_SMALL, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
+    accent, fg_text, muted, red, sidebar_surface, yellow,
+};
 
 /// Characters that fit on one wrapped row.
 pub(super) fn wrap_chars(width: f32, font_size: f32) -> usize {
@@ -30,12 +34,11 @@ pub(super) fn sticky_row(
         .fill(sidebar_surface())
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
-        .padding(Edges::xy(SPACE_LG, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(
-            El::mono(glyph, FS_CAPTION, accent())
-                .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL)),
+            El::mono(glyph, FS_SMALL, accent()).size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
             El::mono(shorten(name, 36), FS_SMALL, fg_text())
@@ -44,7 +47,7 @@ pub(super) fn sticky_row(
         .child(
             El::mono(
                 tr_args("inspector.viewer.line_n", &[("n", Arg::Usize(line + 1))]),
-                FS_TINY,
+                FS_CAPTION,
                 muted(),
             )
             .size(Size::Fixed(52.0), Size::Fixed(LINE_H_SMALL)),
@@ -101,12 +104,12 @@ pub(super) fn truncated_note(is_binary: bool, line_count: usize, size: u64, widt
     };
 
     El::text(
-        fit_text(&message, FS_CAPTION, (width - 28.0).max(80.0), false),
-        FS_CAPTION,
+        fit_text(&message, FS_SMALL, (width - 28.0).max(80.0), false),
+        FS_SMALL,
         muted(),
     )
-    .size(Size::Grow(1.0), Size::Fixed(28.0))
-    .padding(Edges::xy(SPACE_XL_PLUS, 0.0))
+    .size(Size::Grow(1.0), Size::Fixed(CONTROL))
+    .padding(Edges::xy(SPACE_LG, 0.0))
 }
 
 /// Search hits and diagnostics as dots in the scrollbar lane.
@@ -166,8 +169,8 @@ pub(super) fn scroll_marks(
         overlays.push(
             row()
                 .key(key)
-                .size(Size::Fixed(3.0), Size::Fixed(3.0))
-                .radius(RADIUS_XXS)
+                .size(Size::Fixed(SPACE_XS), Size::Fixed(SPACE_XS))
+                .radius(RADIUS_XS)
                 .fill(color)
                 .absolute(x, y),
         );

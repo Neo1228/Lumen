@@ -2,14 +2,17 @@
 
 use super::*;
 use crate::state::ToolNotice;
-use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::view::theme::{
+    ALPHA_GHOST, CONTROL_COMPACT, FS_SMALL, LINE_H_SMALL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
+    edges, fg_text, muted,
+};
 use crate::view::widgets::warning_strip::{StripAction, warning_strip};
 
 /// Height of the unsaved/conflict banner above the editor.
 pub(super) const PROMPT_H: f32 = 68.0;
 
 /// Height of the line saying what is off for a large file.
-const LIMIT_NOTICE_H: f32 = 22.0;
+const LIMIT_NOTICE_H: f32 = CONTROL_COMPACT;
 
 /// The question about a program of the project, then the rest of the viewer.
 pub(in crate::view) fn viewer_prompt_and_body(state: &State, width: f32, body_h: f32) -> El {
@@ -44,9 +47,9 @@ fn limits_and_body(state: &State, width: f32, body_h: f32) -> El {
                 .key("editor.limits")
                 .size(Size::Grow(1.0), Size::Fixed(LIMIT_NOTICE_H))
                 .align(Align::Center)
-                .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+                .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
                 .child(El::text(
-                    fit_text(&notice, FS_SMALL, (width - 2.0 * SPACE_XL).max(80.0), false),
+                    fit_text(&notice, FS_SMALL, (width - 2.0 * SPACE_LG).max(80.0), false),
                     FS_SMALL,
                     muted(),
                 )),
@@ -284,7 +287,7 @@ pub(super) fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32)
         ),
     };
     let mut buttons_row = row()
-        .size(Size::Grow(1.0), Size::Fixed(26.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_SM)
         .align(Align::Center);
     for (label, key, choice) in buttons {
@@ -312,15 +315,15 @@ pub(super) fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32)
             12.0,
             255,
         ))
-        .padding(Edges::xy(SPACE_LG, SPACE_MD))
-        .gap(SPACE_SM)
+        .padding(Edges::xy(SPACE_MD, SPACE_MD))
+        .gap(SPACE_XS)
         .child(
             El::text(
                 fit_text(&message, FS_SMALL, (width - 20.0).max(80.0), false),
                 FS_SMALL,
                 fg_text(),
             )
-            .size(Size::Grow(1.0), Size::Fixed(16.0)),
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(buttons_row)
 }

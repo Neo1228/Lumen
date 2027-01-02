@@ -1,6 +1,10 @@
 //! Projects and their repositories.
 
 use super::*;
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, CONTROL, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, ICON_MD, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_SM, SPACE_2XL, SPACE_4XL, SPACE_MD, SPACE_XS,
+};
 
 /// Each project with its repositories, then the repositories outside any project.
 pub(super) fn project_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -17,17 +21,17 @@ pub(super) fn project_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     for project in projects {
         out.push(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .align(Align::Center)
-                .padding(Edges::xy(SPACE_3XL, 0.0))
+                .padding(Edges::xy(SPACE_2XL, 0.0))
                 .child(
                     El::text(
-                        fit_text(&project.name, 12.5, cols.content_w - 40.0, true),
-                        FS_LABEL,
+                        fit_text(&project.name, FS_SMALL, cols.content_w - 40.0, true),
+                        FS_SMALL,
                         crate::view::theme::muted(),
                     )
                     .semibold()
-                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
         for member in &project.members {
@@ -58,10 +62,10 @@ pub(super) fn project_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             )
             .build(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(38.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                     .align(Align::Center)
-                    .padding(Edges::xy(SPACE_6XL + SPACE_XS, 0.0))
-                    .gap(SPACE_LG)
+                    .padding(Edges::xy(SPACE_4XL + SPACE_XS, 0.0))
+                    .gap(SPACE_MD)
                     .child(El::icon(
                         crate::icons::svg(crate::icons::AppIcon::Settings),
                         ICON_MD,
@@ -74,7 +78,7 @@ pub(super) fn project_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                             crate::view::theme::fg_text(),
                         )
                         .medium()
-                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                     ),
                 |s: &mut State| {
                     s.show_settings_anchor(
@@ -127,11 +131,11 @@ fn repo_row(
         row()
             .size(Size::Grow(1.0), Size::Fixed(56.0))
             .align(Align::Center)
-            .padding(Edges::xy(if indent { 36.0 } else { SPACE_3XL }, 0.0))
-            .gap(SPACE_LG)
+            .padding(Edges::xy(if indent { SPACE_4XL } else { SPACE_2XL }, 0.0))
+            .gap(SPACE_MD)
             .child(
                 row()
-                    .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                    .size(Size::Fixed(CONTROL), Size::Fixed(CONTROL))
                     .radius(RADIUS_SM)
                     .fill(crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER))
                     .border(crate::view::theme::control_border(), 1.0)
@@ -144,17 +148,17 @@ fn repo_row(
             )
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(36.0))
+                    .size(Size::Grow(1.0), Size::Fixed(2.0 * LINE_H_SMALL))
                     .justify(Justify::Center)
                     .gap(0.0)
                     .child(
                         El::text(
-                            fit_text(name, FS_LABEL, text_w, false),
-                            FS_LABEL,
+                            fit_text(name, FS_SMALL, text_w, false),
+                            FS_SMALL,
                             crate::view::theme::fg_text(),
                         )
                         .medium()
-                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                     )
                     .child(
                         El::text(
@@ -162,16 +166,16 @@ fn repo_row(
                             crate::view::theme::FS_SMALL,
                             crate::view::theme::muted(),
                         )
-                        .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                     ),
             )
             .child(
                 El::text(
                     fit_args_worktrees(count),
-                    FS_LABEL,
+                    FS_SMALL,
                     crate::view::theme::muted(),
                 )
-                .size(Size::Auto, Size::Fixed(18.0)),
+                .size(Size::Auto, Size::Fixed(LINE_H_SMALL)),
             ),
         move |s: &mut State| {
             if group_has_rows(s, &target) {

@@ -15,10 +15,10 @@ use crate::State;
 /// Height of the footer under the editor text.
 pub const EDITOR_FOOTER_H: f32 = 28.0;
 /// Height of the find / go-to-line / rename bar; the replace bar has two rows.
-pub const EDITOR_BAR_H: f32 = 30.0;
+pub const EDITOR_BAR_H: f32 = 32.0;
 /// Rows of the problems panel and the height of one.
 pub const PROBLEM_ROWS: usize = 6;
-pub const PROBLEM_ROW_H: f32 = 22.0;
+pub const PROBLEM_ROW_H: f32 = 24.0;
 
 /// Two (line, column) positions: a bracket pair or the ends of a selection.
 pub(crate) type BracketPair = ((usize, usize), (usize, usize));

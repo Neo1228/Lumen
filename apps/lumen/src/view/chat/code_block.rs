@@ -23,8 +23,8 @@ use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, memo};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::wrap_code_line;
-use crate::view::theme::{LINE_H_SMALL, RADIUS_LG, code_bg, code_border, dim, edges, muted, over};
-use crate::view::widgets::{blank, fixed_label, is_hovered, spacer};
+use crate::view::theme::{FS_CAPTION, RADIUS_MD, code_bg, code_border, dim, edges, muted, over};
+use crate::view::widgets::{blank, is_hovered, line_label, spacer};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -300,7 +300,7 @@ pub(super) fn code_block_items(
         Some(owner) => wrap_key(owner.session, owner.message, seq),
         None => stable_key_from("code.wrap", shared.hash, lang, seq),
     };
-    // A fenced language gets a 30px header with a 12px faint sans label and 24px icon actions, then
+    // A fenced language gets a 28px header with a 12px faint sans label and 24px icon actions, then
     // the code with 14px sides, 2px above and 12px below on 16px rows. No language: no header, 12px
     // insets, room at the right for the actions, which float 6px from the top right corner. The
     // code padding scrolls with its content. Borders paint without taking layout space, so the 1px
@@ -496,7 +496,7 @@ fn code_box(lang: &str, actions: El, lines_col: El, frame: CodeFrame) -> El {
         .size(Size::Grow(1.0), Size::Fixed(code_h))
         .fill(code_bg())
         .border(over(code_border(), code_bg()), CODE_BORDER_PX)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .clip_rounded() // `overflow-hidden`
         .padding(Edges::all(CODE_BORDER_PX))
         .gap(0.0);
@@ -509,12 +509,7 @@ fn code_box(lang: &str, actions: El, lines_col: El, frame: CodeFrame) -> El {
                     .padding(Edges::xy(CODE_HEADER_PAD_X_PX, 0.0))
                     .align(Align::Center)
                     .gap(CODE_HEADER_GAP_PX)
-                    .child(fixed_label(
-                        &label.to_uppercase(),
-                        11.0,
-                        muted(),
-                        LINE_H_SMALL,
-                    ))
+                    .child(line_label(&label.to_uppercase(), FS_CAPTION, muted()))
                     .child(spacer())
                     .child(actions),
             )

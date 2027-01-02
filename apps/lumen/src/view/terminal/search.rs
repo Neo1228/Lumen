@@ -1,8 +1,10 @@
 //! The find bar of the terminal.
 
 use super::*;
-use crate::view::theme::{ICON_MD, ICON_SM};
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_MD,
+    SPACE_MD, SPACE_SM, SPACE_XS, muted, over,
+};
 
 pub(super) const SEARCH_W: f32 = 340.0;
 
@@ -14,7 +16,7 @@ pub(super) const CASE_SENSITIVE_SVG: &str = r#"<svg xmlns="http://www.w3.org/200
 
 pub(super) const REGEX_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3v10"/><path d="m12.67 5.5 8.66 5"/><path d="m12.67 10.5 8.66-5"/><path d="M9 17a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-2z"/></svg>"#;
 
-pub(super) const SEARCH_H: f32 = 34.0;
+pub(super) const SEARCH_H: f32 = CONTROL_LARGE;
 
 /// The find bar, floating at the top right of the grid (it never resizes the PTY).
 pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_prefix: &str) -> El {
@@ -46,7 +48,7 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
         .key(format!("{key_prefix}terminal.search.field"))
         .role("searchbox")
         .label(tr("terminal.find_in_terminal"))
-        .size(Size::Fixed(field_w), Size::Fixed(26.0))
+        .size(Size::Fixed(field_w), Size::Fixed(CONTROL_COMPACT))
         .padding(Edges::xy(SPACE_SM, 0.0))
         .align(Align::Center);
     field = if bar.query.is_empty() {
@@ -59,12 +61,12 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
         let placeholder_w = text_width_px(&placeholder, SEARCH_TEXT, false) + 2.0;
         field.child(
             El::text(placeholder, SEARCH_TEXT, muted())
-                .size(Size::Fixed(placeholder_w), Size::Fixed(18.0)),
+                .size(Size::Fixed(placeholder_w), Size::Fixed(LINE_H_SMALL)),
         )
     } else {
         field.child(
             El::text(query_shown, SEARCH_TEXT, t().text)
-                .size(Size::Fixed(field_w - 12.0), Size::Fixed(18.0)),
+                .size(Size::Fixed(field_w - 12.0), Size::Fixed(LINE_H_SMALL)),
         )
     };
     if bar.focused
@@ -72,7 +74,7 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
     {
         field = field.child(rule(6.0 + half_px(caret_x), 4.0, 1.0, 18.0, t().text));
     }
-    let summary = fit_text(&bar.summary, FS_TINY, 56.0, false);
+    let summary = fit_text(&bar.summary, FS_CAPTION, 56.0, false);
     row()
         .key(format!("{key_prefix}terminal.search"))
         .role("search")
@@ -82,7 +84,7 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
         .layer(2)
         .fill(over(t().surface_raised, page))
         .border(over(t().border, page), 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)
@@ -118,9 +120,9 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
         })
         .then_if(show_summary, |row_el| {
             row_el.child(
-                El::text(summary, FS_TINY, muted())
+                El::text(summary, FS_CAPTION, muted())
                     .key(format!("{key_prefix}terminal.search.summary"))
-                    .size(Size::Fixed(56.0), Size::Fixed(14.0)),
+                    .size(Size::Fixed(56.0), Size::Fixed(LINE_H_SMALL)),
             )
         })
         .child(search_divider(page))
@@ -163,7 +165,7 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
 /// A 1px vertical rule separating control groups in the find bar.
 pub(super) fn search_divider(base: Color) -> El {
     row()
-        .size(Size::Fixed(1.0), Size::Fixed(16.0))
+        .size(Size::Fixed(1.0), Size::Fixed(LINE_H_SMALL))
         .fill(over(t().border, base))
 }
 
@@ -186,12 +188,12 @@ pub(super) fn search_text_toggle(
         .build(
             row()
                 .checked(on)
-                .size(Size::Fixed(40.0), Size::Fixed(24.0))
+                .size(Size::Fixed(40.0), Size::Fixed(CONTROL_COMPACT))
                 .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
                 .center()
                 .child(El::text(
                     text,
-                    FS_TINY,
+                    FS_CAPTION,
                     if filled { t().text } else { muted() },
                 )),
             |s: &mut State| s.terminal_search_toggle_all_tabs(),
@@ -211,7 +213,7 @@ pub(super) fn search_toggle(
     crate::view::widgets::press::Pressable::new(key, label)
         .frame(row())
         .checked(on)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .fill(if filled {
             t().selected
         } else {

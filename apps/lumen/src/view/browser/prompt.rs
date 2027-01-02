@@ -1,8 +1,11 @@
 //! Sign-in, confirm and file prompts of a page.
 
 use super::*;
-use crate::theme_tokens::SPACE_XL_PLUS;
-use crate::view::theme::SPACE_MD;
+use crate::theme_tokens::SPACE_LG;
+use crate::view::theme::{
+    CONTROL, FS_BODY, FS_SMALL, LINE_H_BODY, RADIUS_MD, RADIUS_SM, SPACE_MD, edges, fg_body, muted,
+    red,
+};
 
 pub(super) fn action_button_width(label: &str) -> f32 {
     (text_width_px(label, FS_SMALL, true) + 28.0).max(72.0)
@@ -17,7 +20,7 @@ pub(super) fn action_button(
 ) -> El {
     use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let mut spec = ButtonSpec::new(key, label)
-        .height(28.0)
+        .height(CONTROL)
         .width(action_button_width(label))
         .font(FS_SMALL)
         .radius(RADIUS_SM);
@@ -50,7 +53,7 @@ pub(super) fn browser_prompt_layer(
             .border(over(t().border, field_fill), 1.0)
             .radius(RADIUS_SM)
             .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
-            .size(Size::Fixed(inner_w), Size::Fixed(28.0))
+            .size_px(inner_w, CONTROL)
     };
     let (title, body) = prompt_text(prompt, ui.file_chooser);
     // Absolute cards do not size to their content: add the child heights up front. When the page
@@ -58,23 +61,25 @@ pub(super) fn browser_prompt_layer(
     let title_lines = crate::view::text::wrap_to_width(&title, FS_BODY, inner_w, false)
         .len()
         .clamp(1, 2);
-    let body_lines = crate::view::text::wrap_to_width(&body, FS_SMALL, inner_w, false)
-        .len()
-        .max(1);
+    let words = |text: &str, color: Color, max: usize| {
+        crate::view::widgets::clamped_paragraph(text, FS_SMALL, color, inner_w, max)
+    };
+    let (retry, retry_h) = words(&tr("terminal_browser.prompt.auth_retry"), red(), 2);
+    let (realm, realm_h) = words(&prompt.message, muted(), 2);
     let measure = |gap: f32, pad: f32, body_max: usize, realm: bool| {
         let mut heights = vec![
-            18.0 * title_lines as f32,
-            17.0 * body_lines.min(body_max).max(1) as f32,
+            LINE_H_BODY * title_lines as f32,
+            words(&body, fg_body(), body_max).1,
             28.0, // buttons
         ];
         match prompt.kind {
             PagePromptKind::HttpAuth { retry } => {
                 heights.extend([28.0, 28.0]);
                 if retry {
-                    heights.push(17.0);
+                    heights.push(retry_h);
                 }
                 if realm && !prompt.message.is_empty() {
-                    heights.push(17.0);
+                    heights.push(realm_h);
                 }
             }
             PagePromptKind::Prompt => heights.push(28.0),
@@ -100,46 +105,29 @@ pub(super) fn browser_prompt_layer(
         .key("browser.prompt.card")
         .role("dialog")
         .label(title.clone())
-        .size(Size::Fixed(card_w), Size::Fixed(card_h))
+        .size_px(card_w, card_h)
         .absolute(((width - card_w) / 2.0).round(), card_top)
         .fill(card_fill)
         .border(over(t().border, card_fill), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(SPACE_XL_PLUS, pad_y, SPACE_XL_PLUS, pad_y))
+        .padding(edges(SPACE_LG, pad_y, SPACE_LG, pad_y))
         .gap(gap)
         .child(
             El::text(title, FS_BODY, fg_text())
                 .medium()
                 .wrap()
                 .max_lines(2)
-                .size(Size::Fixed(inner_w), Size::Fixed(18.0 * title_lines as f32)),
+                .size_px(inner_w, LINE_H_BODY * title_lines as f32),
         )
-        .child(
-            El::text(body, FS_SMALL, fg_body())
-                .wrap()
-                .max_lines(body_max as u16)
-                .size(
-                    Size::Fixed(inner_w),
-                    Size::Fixed(17.0 * body_lines.min(body_max).max(1) as f32),
-                ),
-        );
+        .child(words(&body, fg_body(), body_max).0);
     if let PagePromptKind::HttpAuth { retry: true } = prompt.kind {
-        card = card.child(
-            El::text(tr("terminal_browser.prompt.auth_retry"), FS_SMALL, red())
-                .wrap()
-                .size(Size::Fixed(inner_w), Size::Auto),
-        );
+        card = card.child(retry);
     }
     if show_realm
         && matches!(prompt.kind, PagePromptKind::HttpAuth { .. })
         && !prompt.message.is_empty()
     {
-        card = card.child(
-            El::text(prompt.message.clone(), FS_CAPTION, muted())
-                .wrap()
-                .max_lines(2)
-                .size(Size::Fixed(inner_w), Size::Auto),
-        );
+        card = card.child(realm);
     }
     match prompt.kind {
         PagePromptKind::Prompt => {
@@ -191,13 +179,13 @@ pub(super) fn browser_prompt_layer(
     // The scrim and the card are siblings so both paint above the page content.
     col()
         .key("browser.prompt")
-        .size(Size::Fixed(width), Size::Fixed(height))
+        .size_px(width, height)
         .absolute(0.0, 0.0)
         .layer(4)
         .child(
             row()
                 .key("browser.prompt.scrim")
-                .size(Size::Fixed(width), Size::Fixed(height))
+                .size_px(width, height)
                 .absolute(0.0, 0.0)
                 .fill(over(crate::view::brand::black(110), canvas())),
         )
@@ -275,7 +263,7 @@ fn prompt_buttons(state: &State, prompt: &PagePrompt, inner_w: f32) -> El {
     let mut buttons = row()
         .gap(SPACE_MD)
         .justify(Justify::End)
-        .size(Size::Fixed(inner_w), Size::Fixed(28.0));
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL));
     if let Some(cancel) = cancel {
         buttons = buttons.child(action_button(
             state,

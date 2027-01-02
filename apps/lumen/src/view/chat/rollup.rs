@@ -5,7 +5,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::ScmKind;
 use crate::state::{FileAction, State};
-use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
 use crate::view::inspector::source_control::git_color;
@@ -13,9 +13,11 @@ use crate::view::prelude::*;
 use crate::view::text::{
     file_lang, fit_mono_head, fit_text, mono_width, text_width_px, wrap_to_width,
 };
-use crate::view::theme::ICON_2XL;
-use crate::view::theme::{FS_SMALL, code_bg, code_border, dim, edges, fg_body, muted, wash};
-use crate::view::theme::{ICON_MD, RADIUS_XS};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_INNER, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_XS, SPACE_3XL, code_bg, code_border, dim, edges, fg_body, muted,
+    reading_height, reading_line, wash,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{blank, fixed_label, is_hovered};
 use lumen_i18n::Arg;
@@ -23,18 +25,18 @@ use lumen_i18n::Arg;
 /// Files listed before "Show N more".
 const FILE_LIMIT: usize = 20;
 /// Card corners; the card pads its content by 8px.
-const CARD_RADIUS: f32 = 10.0;
+const CARD_RADIUS: f32 = RADIUS_MD;
 const CARD_PAD: f32 = SPACE_MD;
 const BORDER: f32 = 1.0;
 /// Header: one 16px text line with 4px below it, inside the card's padding.
-const HEADER_H: f32 = 24.0;
+const HEADER_H: f32 = CONTROL_COMPACT;
 /// Space between the header's actions and the first file row.
 const HEADER_GAP: f32 = SPACE_MD;
 const HEADER_PAD_X: f32 = SPACE_XS;
 /// File row, 2px apart; the chevron button beside it is 24px.
-const ROW_H: f32 = 24.0;
+const ROW_H: f32 = CONTROL_COMPACT;
 const ROW_GAP: f32 = SPACE_2XS;
-const CHEVRON_W: f32 = ICON_2XL;
+const CHEVRON_W: f32 = CONTROL_COMPACT;
 /// Type badge; the row pads it 6px left and 8px right, with 8px gaps.
 const BADGE: f32 = 20.0;
 const ROW_PAD_L: f32 = SPACE_SM;
@@ -42,16 +44,16 @@ const ROW_PAD_R: f32 = SPACE_MD;
 const ROW_INNER_GAP: f32 = SPACE_MD;
 /// Unfolded file: `pl-2`, the diff box `ml-6` with 4 px above and below. The file's own row
 /// heads it.
-const FOLD_INDENT: f32 = 8.0;
-const FOLD_MARGIN: f32 = 4.0;
-const BODY_INDENT: f32 = 24.0;
-const BODY_PAD_Y: f32 = 5.0;
+const FOLD_INDENT: f32 = SPACE_MD;
+const FOLD_MARGIN: f32 = SPACE_XS;
+const BODY_INDENT: f32 = SPACE_3XL;
+const BODY_PAD_Y: f32 = SPACE_XS;
 const HUNK_GAP: f32 = SPACE_MD;
-const MORE_ROW_H: f32 = 20.0;
+const MORE_ROW_H: f32 = CONTROL_INNER;
 const MAX_BODY_LINES: usize = 60;
-const SHOW_MORE_H: f32 = 24.0;
-const CONFIRM_H: f32 = 28.0;
-const WARNING_LINE_H: f32 = 18.0;
+const SHOW_MORE_H: f32 = CONTROL_COMPACT;
+const CONFIRM_H: f32 = CONTROL;
+const WARNING_LINE_H: f32 = LINE_H_BODY;
 
 /// What the layout cache must see change: the turn, its file count, the restore prompt and every
 /// unfolded file.
@@ -221,7 +223,7 @@ fn fold_content(
         _ => (
             20.0,
             El::text(tr("chat.turn_diff.unavailable"), FS_SMALL, dim())
-                .size(Size::Fixed(body_w), Size::Fixed(20.0))
+                .size(Size::Fixed(body_w), Size::Fixed(LINE_H_SMALL))
                 .padding(edges(0.0, SPACE_2XS, 0.0, 0.0)),
         ),
     };
@@ -273,7 +275,7 @@ fn file_row(
     let row_w = width - (CHEVRON_W + ROW_GAP) * if open { 2.0 } else { 1.0 };
     let open_key = format!("msg.roll.{turn_id}.file.{n}");
     let hovered = is_hovered(state, &open_key);
-    let (counts_el, counts_w) = counts(file.added, file.removed, FS_SMALL, 16.0, 0.0);
+    let (counts_el, counts_w) = counts(file.added, file.removed, FS_SMALL, LINE_H_SMALL, 0.0);
     let tag = if file.action == FileAction::Deleted {
         tr("chat.turn_diff.deleted")
     } else {
@@ -307,24 +309,29 @@ fn file_row(
             .center()
             .child(El::icon(icons::svg(file_glyph), ICON_MD, dim())),
     )
-    .child(El::mono(name_shown, FS_SMALL, fg_body()).size(Size::Fixed(name_w), Size::Fixed(16.0)));
+    .child(
+        El::mono(name_shown, FS_SMALL, fg_body())
+            .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
+    );
     let dir_el = if dir_budget >= 24.0 && !dir.is_empty() {
         let shown = fit_mono_head(dir, FS_SMALL, dir_budget);
         let w = mono_width(&shown, FS_SMALL).ceil() + 1.0;
         row()
-            .size(Size::Grow(1.0), Size::Fixed(16.0))
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
             .justify(Justify::End)
-            .child(El::mono(shown, FS_SMALL, dim()).size(Size::Fixed(w), Size::Fixed(16.0)))
+            .child(El::mono(shown, FS_SMALL, dim()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)))
     } else {
-        row().size(Size::Grow(1.0), Size::Fixed(16.0))
+        row().size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
     };
     line = line.child(dir_el).child(
         row()
-            .size(Size::Fixed(meta_w), Size::Fixed(16.0))
+            .size(Size::Fixed(meta_w), Size::Fixed(LINE_H_SMALL))
             .gap(SPACE_XS)
             .align(Align::Center)
             .child(counts_el)
-            .child(El::text(tag, FS_SMALL, dim()).size(Size::Fixed(tag_w), Size::Fixed(16.0))),
+            .child(
+                El::text(tag, FS_SMALL, dim()).size(Size::Fixed(tag_w), Size::Fixed(LINE_H_SMALL)),
+            ),
     );
     let path = file.path.clone();
     let line = if file.action == FileAction::Deleted {
@@ -428,7 +435,7 @@ pub(in crate::view) fn rollup_item(
         turn.added_total(),
         turn.removed_total(),
         FS_SMALL,
-        16.0,
+        LINE_H_SMALL,
         0.0,
     );
     let review_key = format!("msg.roll.{}.review", turn.id);
@@ -500,9 +507,11 @@ pub(in crate::view) fn rollup_item(
         .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
-        .child(El::text(title, FS_SMALL, dim()).size(Size::Fixed(title_w), Size::Fixed(16.0)))
-        .child(totals.size(Size::Fixed(totals_w), Size::Fixed(16.0)))
-        .child(row().size(Size::Grow(1.0), Size::Fixed(16.0)))
+        .child(
+            El::text(title, FS_SMALL, dim()).size(Size::Fixed(title_w), Size::Fixed(LINE_H_SMALL)),
+        )
+        .child(totals.size(Size::Fixed(totals_w), Size::Fixed(LINE_H_SMALL)))
+        .child(row().size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)))
         .child(review)
         .child(restore)
         .child(hide);
@@ -544,7 +553,7 @@ pub(in crate::view) fn rollup_item(
                         .child(
                             El::text(label, FS_SMALL, if hovered { t().text } else { muted() })
                                 .medium()
-                                .size(Size::Fixed(w - 16.0), Size::Fixed(16.0)),
+                                .size(Size::Fixed(w - 16.0), Size::Fixed(LINE_H_SMALL)),
                         ),
                     move |s: &mut State| s.toggle_details(toggle.clone()),
                 ),
@@ -563,7 +572,7 @@ pub(in crate::view) fn rollup_item(
         .padding(Edges::all(BORDER + CARD_PAD))
         .child(body.size(Size::Fixed(inner_w), Size::Fixed(total)));
     // 16px of air between the action row and the card.
-    const GAP_ABOVE: f32 = SPACE_2XL;
+    const GAP_ABOVE: f32 = SPACE_XL;
     Some((
         height + GAP_ABOVE,
         col()
@@ -639,16 +648,16 @@ fn rewind_confirm(state: &State, turn_id: u64, inner_w: f32) -> Option<(Vec<El>,
     // Every changed file is named before the confirm: the list wraps, never clips.
     if let Some(warning) = state.restore_changed_warning() {
         let lines = wrap_to_width(&warning, FS_SMALL, inner_w - 2.0 * HEADER_PAD_X, false);
-        let height = lines.len() as f32 * WARNING_LINE_H;
+        let height = reading_height(FS_SMALL, lines.len());
         total += height;
         let mut block = col()
             .size(Size::Fixed(inner_w), Size::Fixed(height))
             .gap(0.0)
             .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0));
+        let line_h = reading_line(FS_SMALL, lines.len());
         for line in lines {
             block = block.child(
-                El::text(line, FS_SMALL, fg_body())
-                    .size(Size::Grow(1.0), Size::Fixed(WARNING_LINE_H)),
+                El::text(line, FS_SMALL, fg_body()).size(Size::Grow(1.0), Size::Fixed(line_h)),
             );
         }
         blocks.push(block);
@@ -662,7 +671,7 @@ fn rewind_confirm(state: &State, turn_id: u64, inner_w: f32) -> Option<(Vec<El>,
             .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0))
             .child(
                 El::text(tr(question), FS_SMALL, fg_body())
-                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
             )
             .child(confirm)
             .child(cancel),

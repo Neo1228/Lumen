@@ -2,6 +2,10 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_SM, edges,
+};
+use crate::view::widgets::line_label;
 
 /// Icon-only source tabs: the active tab carries a 1px underline clipped directly above the 1px
 /// strip rule.
@@ -45,7 +49,7 @@ pub(super) fn source_tabs(state: &State, active: SourceTab) -> El {
     let name_on = active == SourceTab::Name;
     let name_glyph = El::text("Aa", FS_SMALL, tone(name_on)).semibold().size(
         Size::Fixed(text_width_px("Aa", FS_SMALL, true) + 1.0),
-        Size::Fixed(16.0),
+        Size::Fixed(LINE_H_SMALL),
     );
     col()
         .size(Size::Grow(1.0), Size::Fixed(TABS_H))
@@ -102,11 +106,11 @@ pub(super) fn field_action(
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key) && enabled;
-    let width = (text_width_px(label, FS_TINY, false) + 20.0).ceil();
+    let width = (text_width_px(label, FS_CAPTION, false) + 20.0).ceil();
     let mut button = crate::view::widgets::press::Pressable::new(key, label.to_owned())
         .frame(row())
         .checked(checked)
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_SM)
         .fill(if checked {
             over(crate::view::theme::wash(t().accent, 34), t().surface_raised)
@@ -117,9 +121,9 @@ pub(super) fn field_action(
         })
         .border(over(control_border(), t().surface_raised), 1.0)
         .center()
-        .child(fixed_label(
+        .child(line_label(
             label,
-            FS_TINY,
+            FS_CAPTION,
             if !enabled {
                 dim()
             } else if checked {
@@ -127,7 +131,6 @@ pub(super) fn field_action(
             } else {
                 muted()
             },
-            16.0,
         ));
     if enabled {
         button = button.on_press(press);

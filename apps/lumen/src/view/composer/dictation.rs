@@ -3,14 +3,15 @@
 use super::CONTROL_ROW_H_PX;
 use crate::icons::{self, AppIcon};
 use crate::state::DictationPhase;
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::composer_chrome;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_SMALL, RADIUS_MD, edges, fg_text, inline_code, muted, red, wash};
-use crate::view::theme::{ICON_SM, RADIUS_XS};
-use crate::view::theme::{RADIUS_CARD, RADIUS_CHIP};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_XS, edges,
+    fg_text, inline_code, muted, red, wash,
+};
 use crate::view::widgets::{ghost_hover_fill, is_hovered, spacer};
 use lumen_framework::AccessInfo;
 use lumen_i18n::Arg;
@@ -70,6 +71,7 @@ pub(super) fn mic_button(state: &State) -> El {
         .center()
         .on_press(|s: &mut State| s.toggle_composer_dictation())
         .role("button")
+        .control()
         .label(label)
         .child(icon)
 }
@@ -107,7 +109,7 @@ pub(super) fn dictation_indicator(state: &State, bar_w: f32) -> El {
         .label(aria)
         .size(Size::Grow(1.0), Size::Fixed(CONTROL_ROW_H_PX))
         .gap(SPACE_MD)
-        .padding(edges(SPACE_LG, 0.0, SPACE_XS, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_XS, 0.0))
         .align(Align::Center)
         .fill(inline_code())
         .border(t().border, 1.0)
@@ -115,7 +117,7 @@ pub(super) fn dictation_indicator(state: &State, bar_w: f32) -> El {
         .child(dot)
         .child(El::text(shown.clone(), FS_SMALL, fg_text()).size(
             Size::Fixed(text_width_px(&shown, FS_SMALL, false).min(text_w) + 2.0),
-            Size::Fixed(16.0),
+            Size::Fixed(LINE_H_SMALL),
         ));
     if recording {
         let level = state.dictation_level().clamp(0.0, 1.0);
@@ -128,13 +130,13 @@ pub(super) fn dictation_indicator(state: &State, bar_w: f32) -> El {
             .access(AccessInfo::default().with_numeric(f64::from(level), 0.0, 1.0, 0.01))
             .size(Size::Fixed(meter_w), Size::Fixed(6.0))
             .fill(t().border)
-            .radius(RADIUS_CHIP)
+            .radius(RADIUS_XS)
             .align(Align::Start)
             .child(
                 row()
                     .size(Size::Fixed(fill_w), Size::Fixed(6.0))
                     .fill(red())
-                    .radius(RADIUS_CHIP),
+                    .radius(RADIUS_XS),
             );
         bar = bar.child(meter);
     }
@@ -143,9 +145,10 @@ pub(super) fn dictation_indicator(state: &State, bar_w: f32) -> El {
         .key("ctrl.dictation.cancel")
         .focusable(true)
         .role("button")
+        .control()
         .label(tr("chat.composer.dictation_cancel"))
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .radius(RADIUS_CARD)
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
+        .radius(RADIUS_LG)
         .center()
         .fill(if cancel_hover {
             ghost_hover_fill()

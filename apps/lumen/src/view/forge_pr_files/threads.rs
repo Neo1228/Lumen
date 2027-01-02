@@ -1,8 +1,11 @@
 //! Review threads and their comments.
 
 use super::*;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{
+    FS_BODY, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_MD, SPACE_LG, SPACE_MD, SPACE_SM,
+    SPACE_XS, edges, fg_text, yellow,
+};
+use crate::view::widgets::line_label;
 
 pub(in crate::view) fn reaction_word(content: &str) -> &str {
     match content {
@@ -19,9 +22,9 @@ pub(in crate::view) fn reaction_word(content: &str) -> &str {
 }
 
 /// Side padding and toggle-to-button gap of a thread card's header.
-pub(super) const HEAD_PAD: f32 = 10.0;
+pub(super) const HEAD_PAD: f32 = SPACE_MD;
 
-pub(super) const HEAD_GAP: f32 = 4.0;
+pub(super) const HEAD_GAP: f32 = SPACE_XS;
 
 pub(super) fn comment_block(
     state: &State,
@@ -53,7 +56,7 @@ pub(super) fn comment_block(
     let h = META_H + body_h + react_h + 8.0;
     let mut block = col()
         .size(Size::Fixed(width), Size::Fixed(h))
-        .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, SPACE_XS))
+        .padding(edges(SPACE_LG, SPACE_XS, SPACE_LG, SPACE_XS))
         .gap(0.0)
         .child(line(
             fit_text(&meta, FS_SMALL, width - 24.0, true),
@@ -98,10 +101,10 @@ pub(in crate::view) fn thread_card(
         tr("forge.pr.threads.unresolved")
     };
     let status_color = if thread.resolved { muted() } else { yellow() };
-    let status_w = text_width(&status, FS_TINY, true).ceil() + 1.0;
+    let status_w = text_width(&status, FS_CAPTION, true).ceil() + 1.0;
     let outdated = thread.outdated.then(|| tr("forge.pr.threads.outdated"));
     let outdated_w = outdated.as_ref().map_or(0.0, |text| {
-        text_width(text, FS_TINY, false).ceil() + 1.0 + 8.0
+        text_width(text, FS_CAPTION, false).ceil() + 1.0 + 8.0
     });
     let hovered = is_hovered(state, &key);
     let label = if open {
@@ -160,22 +163,21 @@ pub(in crate::view) fn thread_card(
             move |s: &mut State| s.pr_toggle_thread(&id),
         );
     if !place.is_empty() {
-        toggle = toggle.child(fixed_label(
-            &fit_middle(&place, FS_TINY, place_w, false),
-            FS_TINY,
+        toggle = toggle.child(line_label(
+            &fit_middle(&place, FS_CAPTION, place_w, false),
+            FS_CAPTION,
             muted(),
-            16.0,
         ));
     }
     toggle = toggle.child(
-        El::text(status, FS_TINY, status_color)
+        El::text(status, FS_CAPTION, status_color)
             .medium()
-            .size(Size::Fixed(status_w), Size::Fixed(16.0)),
+            .size(Size::Fixed(status_w), Size::Fixed(LINE_H_SMALL)),
     );
     if let Some(text) = outdated {
-        toggle = toggle.child(El::text(text.clone(), FS_TINY, muted()).size(
-            Size::Fixed(text_width(&text, FS_TINY, false).ceil() + 1.0),
-            Size::Fixed(16.0),
+        toggle = toggle.child(El::text(text.clone(), FS_CAPTION, muted()).size(
+            Size::Fixed(text_width(&text, FS_CAPTION, false).ceil() + 1.0),
+            Size::Fixed(LINE_H_SMALL),
         ));
     }
     let mut head = row()
@@ -211,7 +213,7 @@ pub(in crate::view) fn thread_card(
             body = body.child(
                 row()
                     .size(Size::Fixed(width - 2.0), Size::Fixed(DRAFT_H))
-                    .padding(Edges::xy(SPACE_XL, 0.0))
+                    .padding(Edges::xy(SPACE_LG, 0.0))
                     .child(draft_box(
                         state,
                         width - 26.0,
@@ -224,7 +226,7 @@ pub(in crate::view) fn thread_card(
             let id = thread.id.clone();
             let mut actions = row()
                 .size(Size::Fixed(width - 2.0), Size::Fixed(ACTION_H + 4.0))
-                .padding(edges(SPACE_XL, 0.0, SPACE_XL, SPACE_XS))
+                .padding(edges(SPACE_LG, 0.0, SPACE_LG, SPACE_XS))
                 .gap(SPACE_MD)
                 .child(small_button(
                     state,

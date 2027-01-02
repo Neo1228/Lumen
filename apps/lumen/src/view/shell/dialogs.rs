@@ -8,7 +8,7 @@ use crate::state::{
     CleanupView, EvidenceTone, FieldBox, NavOverlay, NewWorkspaceView, QuickField, QuickManageView,
 };
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_XS};
 use crate::view::dialog_scroll::{DIALOG_MARGIN, Fitted, fit_panel, scroll_body};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
@@ -16,11 +16,9 @@ use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_XL, LINE_H_BODY, RADIUS_MD, RADIUS_SM, cyan,
-    dim, edges, fg_body, fg_text, green, muted, over, red, wash, yellow,
+    CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD,
+    dim, fg_body, fg_text, muted, over,
 };
-use crate::view::theme::{ALPHA_TINT, RADIUS_XL, RADIUS_XXS};
-use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::checkbox;
 pub(super) use crate::view::widgets::controls::ButtonVariant;
 use crate::view::widgets::controls::DialogFooter;
@@ -39,13 +37,13 @@ mod workspace_creating;
 use cleanup::cleanup_dialog;
 use quick::quick_manage_dialog;
 pub(super) use workspace_creating::{NEW_PAD, NEW_W, new_workspace_creating};
-pub(super) const FIELD_H: f32 = 36.0;
-pub(super) const LABEL_H: f32 = 16.0;
-pub(super) const BUTTON_H: f32 = 32.0;
-/// Dialog title: 18px semibold on a 22px line above an 18px description.
-const TITLE_FS_PX: f32 = 18.0;
-const TITLE_LINE_H_PX: f32 = 24.0;
-const TITLE_BLOCK_H_PX: f32 = 46.0;
+pub(super) const FIELD_H: f32 = CONTROL_LARGE;
+pub(super) const LABEL_H: f32 = LINE_H_SMALL;
+pub(super) const BUTTON_H: f32 = CONTROL_LARGE;
+/// Dialog title: 18px semibold on a 24px line above a 20px description.
+const TITLE_FS_PX: f32 = FS_TITLE;
+const TITLE_LINE_H_PX: f32 = LINE_H_TITLE;
+const TITLE_BLOCK_H_PX: f32 = TITLE_LINE_H_PX + SPACE_XS + LINE_H_BODY;
 
 /// The open workspace dialog, as an overlay over the whole window.
 pub(in crate::view) fn nav_dialog_overlay(state: &State, width: f32, height: f32) -> Option<El> {
@@ -147,7 +145,7 @@ pub(super) fn stack(mut panel_el: El, blocks: Vec<(El, f32)>) -> (El, f32) {
     for (block, _) in blocks {
         panel_el = panel_el.child(block);
     }
-    let total = 2.0 * DIALOG_PAD + content + DIALOG_GAP * count.saturating_sub(1) as f32 + 2.0;
+    let total = 2.0 * DIALOG_PAD + content + DIALOG_GAP * count.saturating_sub(1) as f32;
     (panel_el, total)
 }
 
@@ -198,10 +196,10 @@ pub(super) fn report_dialog_field(
     state.report_field_box(
         key,
         FieldBox {
-            x: left + DIALOG_PAD + 14.0,
-            y: top + block_y + LABEL_H + 6.0 + (FIELD_H - 18.0) / 2.0,
+            x: left + DIALOG_PAD + SPACE_LG,
+            y: top + block_y + LABEL_H + SPACE_XS + (FIELD_H - LINE_H_BODY) / 2.0,
             w: width,
-            h: 18.0,
+            h: LINE_H_BODY,
             font: FS_BODY,
         },
     );
@@ -209,10 +207,10 @@ pub(super) fn report_dialog_field(
 
 pub(super) fn block_y(heights: &[f32], index: usize) -> f32 {
     let content: f32 = heights.iter().take(index).sum();
-    DIALOG_PAD + 1.0 + content + DIALOG_GAP * index as f32
+    DIALOG_PAD + content + DIALOG_GAP * index as f32
 }
 
-/// A labelled input box: 16px label, 36px bordered field.
+/// A labelled input box: 16px label over a bordered field.
 pub(super) fn labelled_field(
     label: &str,
     key: &str,
@@ -228,17 +226,17 @@ pub(super) fn labelled_field(
         .radius(RADIUS_MD)
         .fill(t().surface)
         .border(over(border, t().surface), 1.0)
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
         .on_press(press)
         .child(body);
     (
         col()
-            .size(Size::Grow(1.0), Size::Fixed(LABEL_H + 6.0 + height))
-            .gap(SPACE_SM)
+            .size(Size::Grow(1.0), Size::Fixed(LABEL_H + SPACE_XS + height))
+            .gap(SPACE_XS)
             .child(fixed_label_medium(label, FS_SMALL, fg_body(), LABEL_H))
             .child(field),
-        LABEL_H + 6.0 + height,
+        LABEL_H + SPACE_XS + height,
     )
 }
 

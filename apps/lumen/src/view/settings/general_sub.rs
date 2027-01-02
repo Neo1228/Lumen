@@ -16,28 +16,29 @@ use crate::view::settings::metrics::{
     DESC_FS_PX, DESC_LINE_H_PX, PAGE_TITLE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
 };
 use crate::view::settings::rows::SettingsCols;
-use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::ICON_BUTTON_H;
-use crate::view::theme::{FS_SMALL, fg_text, muted};
-use crate::view::theme::{ICON_MD, RADIUS_MD, SPACE_LG, SPACE_MD};
+use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{
+    CONTROL, CONTROL_LARGE, FS_DISPLAY, FS_SMALL, ICON_MD, RADIUS_MD, SPACE_MD, fg_text, muted,
+    reading_height, reading_line,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
 };
 
 /// Height of the sub-page title row.
-const TITLE_ROW_H: f32 = 32.0;
+const TITLE_ROW_H: f32 = CONTROL_LARGE;
 
 /// Input of a sub-page row.
-pub(super) const INPUT_H: f32 = 36.0;
+pub(super) const INPUT_H: f32 = CONTROL_LARGE;
 
 /// Height of an outline button and of a list row's ghost button.
-pub(super) const BUTTON_H: f32 = 32.0;
+pub(super) const BUTTON_H: f32 = CONTROL_LARGE;
 
-pub(super) const ICON_BUTTON: f32 = ICON_BUTTON_H;
+pub(super) const ICON_BUTTON: f32 = CONTROL;
 
 /// Padding above and below a pane row.
-pub(super) const PAD_Y: f32 = 9.0;
+pub(super) const PAD_Y: f32 = SPACE_MD;
 
 /// The title row of a sub-page. The header's parent crumb leads back.
 pub(super) fn sub_title(kp: &str, sub: SettingsSub) -> El {
@@ -54,7 +55,7 @@ pub(super) fn sub_title(kp: &str, sub: SettingsSub) -> El {
                 .align(Align::Center)
                 .child(fixed_label_semibold(
                     &title,
-                    24.0,
+                    FS_DISPLAY,
                     fg_text(),
                     PAGE_TITLE_H_PX,
                 )),
@@ -76,18 +77,18 @@ pub(in crate::view) fn sub_rows(
 }
 
 pub(super) fn hint_lines(text: &str, width: f32) -> Vec<String> {
-    wrap_to_width(text, DESC_FS_PX, width, false)
+    crate::view::text::wrap_help(text, DESC_FS_PX, width)
 }
 
 pub(super) fn hint_block(lines: &[String], color: Color, width: f32) -> El {
     let mut block = col().size(
         Size::Fixed(width),
-        Size::Fixed(lines.len() as f32 * DESC_LINE_H_PX),
+        Size::Fixed(reading_height(DESC_FS_PX, lines.len())),
     );
     for line in lines {
         block = block.child(El::text(line.clone(), DESC_FS_PX, color).size(
             Size::Fixed(text_width_px(line, DESC_FS_PX, false) + 1.0),
-            Size::Fixed(DESC_LINE_H_PX),
+            Size::Fixed(reading_line(DESC_FS_PX, lines.len())),
         ));
     }
     block
@@ -140,7 +141,7 @@ pub(super) fn source_row(
             Size::Fixed(width),
             Size::Fixed(PAD_Y * 2.0 + TITLE_LINE_H_PX + DESC_LINE_H_PX),
         )
-        .padding(Edges::xy(SPACE_LG, PAD_Y))
+        .padding(Edges::xy(SPACE_MD, PAD_Y))
         .align(Align::Center)
         .child(
             col()

@@ -5,12 +5,14 @@ use lumen_core::textfield::wrap::layout;
 
 use crate::view::inspector::fit_path::text_width;
 use crate::view::prelude::*;
-use crate::view::theme::{FS_BODY, RADIUS_MD, SPACE_MD, canvas, fg_text, muted, over};
+use crate::view::theme::{
+    FS_BODY, HAIRLINE, LINE_H_BODY, RADIUS_MD, SPACE_MD, SPACE_SM, canvas, fg_text, muted, over,
+};
 
 /// Height of one text line of a field.
-const FIELD_LINE: f32 = 20.0;
+const FIELD_LINE: f32 = LINE_H_BODY;
 /// Vertical padding of a field.
-const FIELD_PAD: f32 = 7.0;
+const FIELD_PAD: f32 = SPACE_SM + HAIRLINE;
 
 fn measure(text: &str) -> f32 {
     text_width(text, FS_BODY, false)

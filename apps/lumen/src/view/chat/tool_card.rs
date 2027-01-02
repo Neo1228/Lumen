@@ -6,15 +6,14 @@
 use crate::icons::{self, AppIcon};
 use crate::state::State;
 use crate::state::ToolNote;
-use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::chat::tools::{ToolPhase, tool_phase};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, mono_width, text_width_px};
-use crate::view::theme::ICON_SM;
 use crate::view::theme::{
-    FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, dim, edges, fg_body, fg_text, green, inline_code,
-    muted, red,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL,
+    RADIUS_MD, SPACE_2XL, dim, edges, fg_body, fg_text, green, inline_code, muted, red,
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{is_hovered, spacer};
@@ -29,13 +28,13 @@ const VISIBLE_LINES: usize = 14;
 /// Most search hits listed.
 const MAX_SEARCH_HITS: usize = 8;
 /// Header row, line and padding heights.
-const HEADER_H: f32 = 28.0;
-const LINE_H: f32 = 16.0;
+const HEADER_H: f32 = CONTROL;
+const LINE_H: f32 = LINE_H_SMALL;
 const PAD_BOTTOM: f32 = SPACE_MD;
 /// Space under the card.
-const GAP_BELOW: f32 = SPACE_SM;
+const GAP_BELOW: f32 = SPACE_MD;
 /// Left indent: under the tool row's text, past its glyph.
-const INDENT: f32 = 20.0;
+const INDENT: f32 = SPACE_2XL;
 
 /// Parsed web-search result list from a JSON-ish tool result.
 fn web_search_hits(result: &str) -> Vec<(String, String)> {
@@ -161,9 +160,10 @@ fn search_card_height(parsed: &Parsed) -> f32 {
     if parsed.hits.is_empty() {
         return 0.0;
     }
-    // 8px of padding (16) around 16px rows with 2px gaps, plus the shell around the card.
-    16.0 + parsed.hits.len() as f32 * 16.0
-        + (parsed.hits.len().saturating_sub(1)) as f32 * 2.0
+    // The padding around the rows and their gaps, plus the shell around the card.
+    2.0 * SPACE_MD
+        + parsed.hits.len() as f32 * LINE_H_SMALL
+        + (parsed.hits.len().saturating_sub(1)) as f32 * SPACE_XS
         + GAP_BELOW
 }
 
@@ -218,9 +218,9 @@ fn search_results(state: &State, parsed: &Parsed, card_w: f32, key: &str) -> (f3
         .size(Size::Fixed(card_w), Size::Fixed(height - GAP_BELOW))
         .fill(t().surface_side)
         .border(t().border, 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, SPACE_MD))
-        .gap(SPACE_2XS);
+        .gap(SPACE_XS);
     for (index, (title, url)) in parsed.hits.iter().enumerate() {
         let row_key = format!("tool.link.{key}.{index}");
         let hovered = is_hovered(state, &row_key);
@@ -234,15 +234,15 @@ fn search_results(state: &State, parsed: &Parsed, card_w: f32, key: &str) -> (f3
         let link = url.clone();
         let title_el = if title_shown == *url {
             El::text(fit_mono_head(title, FS_SMALL, inner_w), FS_SMALL, color)
-                .size(Size::Fixed(inner_w), Size::Fixed(16.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL))
         } else {
             row()
-                .size(Size::Grow(1.0), Size::Fixed(16.0))
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(
                     El::text(title_shown, FS_SMALL, color)
-                        .size(Size::Fixed(title_w), Size::Fixed(16.0)),
+                        .size(Size::Fixed(title_w), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(
                     El::text(
@@ -252,7 +252,7 @@ fn search_results(state: &State, parsed: &Parsed, card_w: f32, key: &str) -> (f3
                     )
                     .size(
                         Size::Fixed(url_w.min(inner_w - title_w - 6.0).max(1.0)),
-                        Size::Fixed(16.0),
+                        Size::Fixed(LINE_H_SMALL),
                     ),
                 )
         };
@@ -260,8 +260,9 @@ fn search_results(state: &State, parsed: &Parsed, card_w: f32, key: &str) -> (f3
             row()
                 .key(row_key)
                 .role("link")
+                .control()
                 .label(url.clone())
-                .size(Size::Fixed(inner_w), Size::Fixed(16.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL))
                 .on_press(move |s: &mut State| s.open_chat_link(&link))
                 .child(title_el),
         );
@@ -309,15 +310,15 @@ pub(in crate::view) fn tool_card(
         None if parsed.failed => (tr("chat.tool.output"), red()),
         None => (tr("chat.tool.output"), muted()),
     };
-    let status_w = (text_width_px(&status_text, FS_TINY, true) + 1.0).ceil();
+    let status_w = (text_width_px(&status_text, FS_CAPTION, true) + 1.0).ceil();
     let mut header = row()
         .size(Size::Fixed(card_w - 14.0), Size::Fixed(HEADER_H))
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(
-            El::text(status_text.clone(), FS_TINY, status_color)
+            El::text(status_text.clone(), FS_CAPTION, status_color)
                 .medium()
-                .size(Size::Fixed(status_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(status_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(spacer());
     if parsed.is_command && !tool.detail.is_empty() {
@@ -347,15 +348,15 @@ pub(in crate::view) fn tool_card(
         .fill(inline_code())
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
+        .padding(edges(SPACE_LG, 0.0, 0.0, 0.0))
         .gap(0.0)
         .child(header);
     let body_color = if parsed.failed { red() } else { fg_body() };
     for line in parsed.lines.iter().take(shown_lines) {
-        let shown = fit_mono_head(line, FS_TINY, inner_w);
-        let width = (mono_width(&shown, FS_TINY) + 1.0).ceil().min(inner_w);
+        let shown = fit_mono_head(line, FS_CAPTION, inner_w);
+        let width = (mono_width(&shown, FS_CAPTION) + 1.0).ceil().min(inner_w);
         card = card.child(
-            El::mono(shown, FS_TINY, body_color)
+            El::mono(shown, FS_CAPTION, body_color)
                 .size(Size::Fixed(width.max(1.0)), Size::Fixed(LINE_H)),
         );
     }
@@ -378,19 +379,19 @@ pub(in crate::view) fn tool_card(
             .build(
                 row()
                     .checked(full)
-                    .size(Size::Fixed(label_w + 12.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(label_w + 12.0), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_MD)
                     .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
                     .align(Align::Center)
                     .child(
                         El::text(label, FS_SMALL, if hovered { t().text } else { dim() })
                             .medium()
-                            .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                            .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
                     ),
                 move |s: &mut State| s.toggle_details(detail_key.clone()),
             );
         let mut footer = row()
-            .size(Size::Fixed(inner_w), Size::Fixed(32.0))
+            .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
             .align(Align::Center);
         if !full && parsed.total_lines > VISIBLE_LINES {
             let note = tr_args(
@@ -398,13 +399,13 @@ pub(in crate::view) fn tool_card(
                 &[("n", Arg::Usize(VISIBLE_LINES))],
             );
             let note_room = (inner_w - label_w - 18.0).max(40.0);
-            let note_shown = fit_mono_head(&note, FS_TINY, note_room);
-            let note_w = text_width_px(&note_shown, FS_TINY, false).ceil() + 1.0;
+            let note_shown = fit_mono_head(&note, FS_CAPTION, note_room);
+            let note_w = text_width_px(&note_shown, FS_CAPTION, false).ceil() + 1.0;
             footer = footer
-                .child(
-                    El::text(note_shown, FS_TINY, dim())
-                        .size(Size::Fixed(note_w.min(note_room)), Size::Fixed(16.0)),
-                )
+                .child(El::text(note_shown, FS_CAPTION, dim()).size(
+                    Size::Fixed(note_w.min(note_room)),
+                    Size::Fixed(LINE_H_SMALL),
+                ))
                 .child(spacer());
         } else {
             footer = footer.child(spacer());

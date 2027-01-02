@@ -2,7 +2,12 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_SM, SPACE_XS};
-use crate::theme_tokens::{SPACE_MD, SPACE_XL};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, ICON_MD,
+    LINE_H_BODY, LINE_H_SMALL, SPACE_XL, edges, green, red, yellow,
+};
+use crate::view::widgets::line_label;
 
 /// Key, top, left inset and width of each text field, for the input method.
 type Fields = Vec<(&'static str, f32, f32, f32)>;
@@ -59,22 +64,22 @@ pub(in super::super) fn new_workspace_dialog(
     if !view.also.is_empty() {
         also_section(state, view, inner, &mut stack);
     }
-    stack.gap(if view.advanced_open { 15.0 } else { 16.0 });
+    stack.gap(SPACE_XL);
     if let Some(message) = view.error.as_deref() {
         let (block, h) = nav_error(message, inner);
         stack.push(block, h);
-        stack.gap(SPACE_XL);
+        stack.gap(SPACE_LG);
     }
     footer_row(state, view, &mut stack);
-    let panel_h = stack.y + NEW_PAD - 0.5;
+    let panel_h = stack.y + NEW_PAD;
     let mut panel = dialog_surface("newws.panel")
-        .padding(Edges::all(NEW_PAD + 1.0))
+        .padding(Edges::all(NEW_PAD))
         .gap(0.0);
     for (block, _) in stack.blocks {
         panel = panel.child(block);
     }
-    // `absolute` offsets measure from the content box, 25px inside the panel's corner.
-    panel = panel.child(close_button(state).absolute(panel_w - 64.0, -15.5));
+    // `absolute` offsets measure from the content box, 24px inside the panel's corner.
+    panel = panel.child(close_button(state).absolute(panel_w - 64.0, -12.0));
     let Fitted {
         panel,
         panel_h,
@@ -86,15 +91,11 @@ pub(in super::super) fn new_workspace_dialog(
         state.report_field_box(
             key,
             FieldBox {
-                x: left + NEW_PAD + 1.0 + dx,
-                y: top + y - offset + (FIELD_H - 18.0) / 2.0,
+                x: left + NEW_PAD + dx,
+                y: top + y - offset + (FIELD_H - LINE_H_BODY) / 2.0,
                 w,
-                h: 18.0,
-                font: if matches!(key, "newws.link" | "newws.name" | "newws.prompt") {
-                    INPUT_FS
-                } else {
-                    FS_BODY
-                },
+                h: LINE_H_BODY,
+                font: FS_BODY,
             },
         );
     }
@@ -114,14 +115,14 @@ fn project_rows(state: &State, view: &NewWorkspaceView, inner: f32, stack: &mut 
     // Project and where it runs.
     let col_w = ((inner - 12.0) / 2.0).floor();
     // The label lines are 24px tall (the icon button's pointer target) around the 20px lines.
-    stack.at(73.0);
+    stack.gap(SPACE_LG);
     stack.push(
         row()
-            .size(Size::Fixed(inner), Size::Fixed(24.0))
-            .gap(SPACE_XL)
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
+            .gap(SPACE_LG)
             .child(
                 row()
-                    .size(Size::Fixed(col_w), Size::Fixed(24.0))
+                    .size(Size::Fixed(col_w), Size::Fixed(CONTROL_COMPACT))
                     .child(label_row_with(
                         &tr("newws.repository"),
                         false,
@@ -137,16 +138,16 @@ fn project_rows(state: &State, view: &NewWorkspaceView, inner: f32, stack: &mut 
             )
             .child(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(24.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                     .child(label_row_with(&tr("newws.run_on"), false, 24.0, None)),
             ),
         24.0,
     );
-    stack.at(99.5);
+    stack.gap(SPACE_XS);
     stack.push(
         row()
             .size(Size::Fixed(inner), Size::Fixed(FIELD_H))
-            .gap(SPACE_XL)
+            .gap(SPACE_LG)
             .child(repo_select(state, view, col_w))
             .child(run_target_select(state)),
         FIELD_H,
@@ -162,14 +163,14 @@ fn source_rows(
     fields: &mut Fields,
 ) {
     // Create from: label row with the base-branch chip, source tabs over the field.
-    stack.at(151.5);
+    stack.gap(SPACE_XL);
     stack.push(
         label_row_h(&tr("newws.create_from"), 24.0, Some(base_chip(state, view))),
         24.0,
     );
-    stack.at(182.5);
+    stack.gap(SPACE_XS);
     stack.push(source_tabs(state, view.tab), TABS_H);
-    stack.at(215.5);
+    stack.gap(SPACE_XS);
     if view.from_link {
         link_field(state, view, inner, stack, fields);
     } else if view.tab == SourceTab::Branch {
@@ -185,16 +186,15 @@ fn source_rows(
         && let Some(note) = link_note
     {
         let failed = view.link_error.is_some() && !view.linking;
-        let text = fit_text(&note, FS_TINY, inner, false);
+        let text = fit_text(&note, FS_CAPTION, inner, false);
         stack.gap(SPACE_XS);
         stack.push(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(16.0))
-                .child(fixed_label(
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
+                .child(line_label(
                     &text,
-                    FS_TINY,
+                    FS_CAPTION,
                     if failed { red() } else { green() },
-                    16.0,
                 )),
             16.0,
         );
@@ -215,7 +215,7 @@ fn link_field(
     } else {
         tr("newws.fetch")
     };
-    let fetch_w = text_width_px(&fetch_label, FS_TINY, false) + 20.0;
+    let fetch_w = text_width_px(&fetch_label, FS_CAPTION, false) + 20.0;
     let text_w = (inner - 2.0 - 24.0 - 14.0 - 16.0 - fetch_w).max(60.0);
     let body = control(
         "newws.link",
@@ -232,7 +232,7 @@ fn link_field(
         &tr("newws.link_placeholder"),
         focused,
         text_w,
-        INPUT_FS,
+        FS_BODY,
     ))
     .child(field_action(
         state,
@@ -266,15 +266,14 @@ fn branch_picker(view: &NewWorkspaceView, inner: f32) -> El {
         |s: &mut State| s.new_workspace_cycle_base(1),
     )
     .child(El::icon(icons::svg(AppIcon::GitBranch), ICON_MD, muted()))
-    .child(fixed_label(
+    .child(line_label(
         &fit_text(&text, FS_BODY, inner - 100.0, false),
         FS_BODY,
         fg_text(),
-        18.0,
     ))
     .child(spacer());
     if let Some(hint) = hint {
-        body = body.child(fixed_label(&hint, FS_TINY, dim(), 16.0));
+        body = body.child(fixed_label(&hint, FS_CAPTION, dim(), LINE_H_SMALL));
     }
     body
 }
@@ -333,8 +332,7 @@ fn agent_rows(
     fields: &mut Fields,
 ) {
     // Agent: a blank terminal, or an agent with its first prompt.
-    let agent_top = stack.y.max(273.5);
-    stack.at(agent_top - 2.0);
+    stack.gap(SPACE_XL);
     stack.push(
         label_row_with(
             &tr("newws.agent"),
@@ -350,7 +348,7 @@ fn agent_rows(
         ),
         24.0,
     );
-    stack.at(agent_top + 22.0);
+    stack.gap(SPACE_XS);
     let chosen = match (&view.agent_cli, view.agent_on) {
         (_, false) => WorkspaceAgent::Blank,
         (Some(id), true) => WorkspaceAgent::Cli(id.clone()),
@@ -366,11 +364,10 @@ fn agent_rows(
             s.new_workspace_toggle_agent_menu();
         })
         .hover_wash(state)
-        .child(fixed_label(
-            &fit_text(&agent_label, FS_BODY + 1.0, inner - 60.0, false),
-            FS_BODY + 1.0,
+        .child(line_label(
+            &fit_text(&agent_label, FS_BODY, inner - 60.0, false),
+            FS_EMPHASIS,
             fg_text(),
-            20.0,
         ))
         .child(spacer())
         .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted())),
@@ -388,11 +385,10 @@ fn agent_rows(
                     move |s: &mut State| s.new_workspace_pick_agent(picked.clone()),
                 )
                 .hover_wash(state)
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(label, FS_BODY, inner - 24.0, false),
                     FS_BODY,
                     fg_text(),
-                    20.0,
                 )),
                 FIELD_H,
             );
@@ -417,7 +413,7 @@ fn agent_rows(
                 &tr("newws.prompt_placeholder"),
                 prompt_focus,
                 prompt_w,
-                INPUT_FS,
+                FS_BODY,
             )),
             FIELD_H,
         );
@@ -454,11 +450,10 @@ fn branch_rows(
                 row()
                     .size(Size::Fixed(KEY_W), Size::Fixed(ROW_H))
                     .align(Align::Center)
-                    .child(fixed_label(
+                    .child(line_label(
                         &tr("newws.branch"),
                         FS_BODY,
                         if branch_focus { fg_text() } else { muted() },
-                        18.0,
                     )),
                 |s: &mut State| s.new_workspace_focus(CreateField::Branch),
             ),
@@ -467,9 +462,12 @@ fn branch_rows(
     let branch_y = stack.push(branch_row, ROW_H);
     fields.push(("newws.branch", branch_y, KEY_W, branch_w));
     if !view.destination.is_empty() && !view.name.is_empty() {
-        let destination = fit_text(&view.destination, FS_TINY, inner - KEY_W, false);
+        let destination = fit_text(&view.destination, FS_CAPTION, inner - KEY_W, false);
         stack.push(
-            property_row("", fixed_label(&destination, FS_TINY, dim(), 16.0)),
+            property_row(
+                "",
+                fixed_label(&destination, FS_CAPTION, dim(), LINE_H_SMALL),
+            ),
             20.0,
         );
     }
@@ -492,10 +490,10 @@ fn base_rows(
         )
     });
     let fetch = tr("newws.fetch");
-    let fetch_w = text_width_px(&fetch, FS_TINY, false) + 20.0;
+    let fetch_w = text_width_px(&fetch, FS_CAPTION, false) + 20.0;
     let hint_w = hint
         .as_ref()
-        .map_or(0.0, |text| text_width_px(text, FS_TINY, false) + 9.0);
+        .map_or(0.0, |text| text_width_px(text, FS_CAPTION, false) + 9.0);
     let base_w = (inner - KEY_W - 8.0 - fetch_w - hint_w - 8.0).max(40.0);
     let mut value = row()
         .size(Size::Grow(1.0), Size::Fixed(ROW_H))
@@ -504,7 +502,7 @@ fn base_rows(
         .child(field_text(state, "newws.base", "main", base_focus, base_w));
     value = value.child(spacer());
     if let Some(hint) = hint {
-        value = value.child(fixed_label(&hint, FS_TINY, dim(), 16.0));
+        value = value.child(fixed_label(&hint, FS_CAPTION, dim(), LINE_H_SMALL));
     }
     value = value.child(field_action(
         state,
@@ -523,11 +521,10 @@ fn base_rows(
                 row()
                     .size(Size::Fixed(KEY_W), Size::Fixed(ROW_H))
                     .align(Align::Center)
-                    .child(fixed_label(
+                    .child(line_label(
                         &tr("newws.base"),
                         FS_BODY,
                         if base_focus { fg_text() } else { muted() },
-                        18.0,
                     )),
                 |s: &mut State| s.new_workspace_focus(CreateField::Base),
             ),
@@ -537,15 +534,15 @@ fn base_rows(
     fields.push(("newws.base", base_y, KEY_W, base_w));
     if let Some(count) = view.base_behind {
         let text = tr_args("review_loop.create.behind", &[("count", Arg::Usize(count))]);
-        let text = fit_text(&text, FS_TINY, inner - KEY_W, false);
+        let text = fit_text(&text, FS_CAPTION, inner - KEY_W, false);
         stack.push(
             row()
                 .key("newws.base.behind")
-                .size(Size::Grow(1.0), Size::Fixed(18.0))
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .padding(edges(KEY_W, 0.0, 0.0, 0.0))
                 .align(Align::Center)
-                .child(fixed_label(&text, FS_TINY, yellow(), 16.0)),
-            18.0,
+                .child(fixed_label(&text, FS_CAPTION, yellow(), LINE_H_SMALL)),
+            LINE_H_BODY,
         );
     }
     stack.push(rule(), 1.0);
@@ -562,8 +559,8 @@ fn setup_row(state: &State, view: &NewWorkspaceView, inner: f32, stack: &mut Sta
             row()
                 .size(Size::Grow(1.0), Size::Fixed(ROW_H))
                 .align(Align::Center)
-                .gap(SPACE_XL)
-                .child(fixed_label(&detail, FS_SMALL, dim(), 16.0))
+                .gap(SPACE_LG)
+                .child(fixed_label(&detail, FS_SMALL, dim(), LINE_H_SMALL))
                 .child(spacer())
                 .child(switch_control(
                     state,
@@ -595,7 +592,7 @@ fn queue_rows(
     });
     let count_w = count
         .as_ref()
-        .map_or(0.0, |text| text_width_px(text, FS_TINY, false) + 9.0);
+        .map_or(0.0, |text| text_width_px(text, FS_CAPTION, false) + 9.0);
     let queue_w = (inner - KEY_W - count_w - 8.0).max(40.0);
     let mut queue_value = row()
         .size(Size::Grow(1.0), Size::Fixed(ROW_H))
@@ -610,7 +607,7 @@ fn queue_rows(
         ))
         .child(spacer());
     if let Some(count) = count {
-        queue_value = queue_value.child(fixed_label(&count, FS_TINY, muted(), 16.0));
+        queue_value = queue_value.child(fixed_label(&count, FS_CAPTION, muted(), LINE_H_SMALL));
     }
     let queue_row = row()
         .size(Size::Grow(1.0), Size::Fixed(ROW_H))
@@ -621,11 +618,10 @@ fn queue_rows(
                     row()
                         .size(Size::Fixed(KEY_W), Size::Fixed(ROW_H))
                         .align(Align::Center)
-                        .child(fixed_label(
+                        .child(line_label(
                             &fit_text(&tr("newws.queue_label"), FS_BODY, KEY_W - 8.0, false),
                             FS_BODY,
                             if queue_focus { fg_text() } else { muted() },
-                            18.0,
                         )),
                     |s: &mut State| s.new_workspace_focus(CreateField::Queue),
                 ),
@@ -640,12 +636,12 @@ fn queue_rows(
             .enumerate()
             .map(|(i, prompt)| format!("{}. {}", i + 1, prompt.replace('\n', " ")))
             .collect();
-        let text = fit_text(&listed.join("  "), FS_TINY, inner - KEY_W, false);
+        let text = fit_text(&listed.join("  "), FS_CAPTION, inner - KEY_W, false);
         stack.push(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .padding(edges(KEY_W, 0.0, 0.0, 0.0))
-                .child(fixed_label(&text, FS_TINY, muted(), 16.0)),
+                .child(fixed_label(&text, FS_CAPTION, muted(), LINE_H_SMALL)),
             20.0,
         );
     }
@@ -662,16 +658,15 @@ fn sparse_row(view: &NewWorkspaceView, inner: f32) -> El {
             .align(Align::Center)
             .child(
                 row()
-                    .size(Size::Fixed(KEY_W), Size::Fixed(18.0))
+                    .size(Size::Fixed(KEY_W), Size::Fixed(LINE_H_BODY))
                     .align(Align::Center)
-                    .child(fixed_label(
+                    .child(line_label(
                         &fit_text(&tr("newws.sparse_preset"), FS_BODY, KEY_W - 8.0, false),
                         FS_BODY,
                         muted(),
-                        18.0,
                     )),
             )
-            .child(fixed_label(&preset, FS_BODY, dim(), 18.0)),
+            .child(fixed_label(&preset, FS_BODY, dim(), LINE_H_BODY)),
         |s: &mut State| {
             s.new_workspace_focus(CreateField::Sparse);
             s.new_workspace_cycle_sparse(1);
@@ -683,20 +678,14 @@ fn sparse_row(view: &NewWorkspaceView, inner: f32) -> El {
 fn footer_row(state: &State, view: &NewWorkspaceView, stack: &mut Stack) {
     // Footer: the `Create more` switch and the primary Create.
     let can_create = view.problem.is_none();
-    let footer_top = if view.advanced_open || !view.also.is_empty() {
-        stack.y + 16.0
-    } else {
-        405.5
-    };
-    stack.at(footer_top);
     stack.push(
         row()
             .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
-            .gap(SPACE_XL)
+            .gap(SPACE_LG)
             .align(Align::Center)
             .child(
                 row()
-                    .size(Size::Fixed(110.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(110.0), Size::Fixed(CONTROL_COMPACT))
                     .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(switch_control(
@@ -706,12 +695,7 @@ fn footer_row(state: &State, view: &NewWorkspaceView, stack: &mut Stack) {
                         view.create_more,
                         |s: &mut State, _on| s.new_workspace_toggle_create_more(),
                     ))
-                    .child(fixed_label(
-                        &tr("newws.create_more"),
-                        FS_SMALL,
-                        muted(),
-                        16.0,
-                    )),
+                    .child(line_label(&tr("newws.create_more"), FS_SMALL, muted())),
             )
             .child(spacer())
             .child(create_button(

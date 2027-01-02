@@ -1,8 +1,10 @@
 //! The project picker and option overlays.
 
 use super::*;
-use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, SPACE_LG, SPACE_MD, SPACE_SM,
+};
 
 /// The picker popover: search, accessible projects, and add-by-URL/paste.
 pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
@@ -12,16 +14,16 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
     let filtered = picker_filter_projects(&projects.list, &projects.picker_query);
     let rows = filtered.iter().take(8).collect::<Vec<_>>();
     let list_h = if projects.loading_list && rows.is_empty() {
-        34.0
+        CONTROL_LARGE
     } else if projects.list_error.is_some() && rows.is_empty() {
-        40.0
+        ROW_DETAIL_H
     } else if rows.is_empty() {
-        34.0
+        CONTROL_LARGE
     } else {
-        rows.len() as f32 * 44.0
+        rows.len() as f32 * ROW_DETAIL_H
     };
     let paste_error_h = if projects.paste_error.is_some() {
-        18.0
+        LINE_H_SMALL
     } else {
         0.0
     };
@@ -77,7 +79,7 @@ fn picker_search(state: &State, width: f32, key_prefix: &str) -> El {
         .role("text")
         .label(tr("forge.projects.picker_search"))
         .focusable(true)
-        .size(Size::Fixed(inner), Size::Fixed(32.0))
+        .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
         .border(
             if searching {
                 t().ring
@@ -116,11 +118,11 @@ fn picker_search(state: &State, width: f32, key_prefix: &str) -> El {
     }
 
     row()
-        .size(Size::Fixed(width), Size::Fixed(44.0))
+        .size(Size::Fixed(width), Size::Fixed(ROW_DETAIL_H))
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .child(search)
-        .child(hairline(over(divider(), t().surface), 1.0).absolute(0.0, 43.0))
+        .child(hairline(over(divider(), t().surface), 1.0).absolute(0.0, ROW_DETAIL_H - 1.0))
 }
 
 /// The projects that match, or why there are none.
@@ -133,14 +135,14 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
     if projects.loading_list && rows.is_empty() {
         panel = panel.child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(34.0))
-                .padding(Edges::xy(SPACE_XL, 0.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(text_line(
                     tr("forge.projects.loading"),
                     FS_SMALL,
                     muted(),
-                    16.0,
+                    LINE_H_SMALL,
                 )),
         );
     } else if let Some(error) = &projects.list_error
@@ -149,23 +151,23 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
         let shown = fit_text(error, FS_SMALL, width - 24.0, false);
         panel = panel.child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(40.0))
-                .padding(Edges::xy(SPACE_XL, 0.0))
+                .size(Size::Fixed(width), Size::Fixed(ROW_DETAIL_H))
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .fill(mix(yellow(), t().surface, 10.0))
                 .align(Align::Center)
-                .child(text_line(shown, FS_SMALL, yellow(), 16.0)),
+                .child(text_line(shown, FS_SMALL, yellow(), LINE_H_SMALL)),
         );
     } else if rows.is_empty() {
         panel = panel.child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(34.0))
-                .padding(Edges::xy(SPACE_XL, 0.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(text_line(
                     tr("forge.projects.picker_none"),
                     FS_SMALL,
                     dim(),
-                    16.0,
+                    LINE_H_SMALL,
                 )),
         );
     } else {
@@ -180,7 +182,7 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
             let title = fit_text(&title_source, FS_SMALL, width - 24.0, true);
             let subtitle = fit_text(
                 &format!("{} · #{}", project.owner, project.number),
-                FS_TINY,
+                FS_CAPTION,
                 width - 24.0,
                 false,
             );
@@ -196,13 +198,13 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(width), Size::Fixed(44.0))
-                        .padding(Edges::xy(SPACE_XL, 0.0))
+                        .size(Size::Fixed(width), Size::Fixed(ROW_DETAIL_H))
+                        .padding(Edges::xy(SPACE_LG, 0.0))
                         .child(
                             col()
-                                .size(Size::Fixed(width - 24.0), Size::Fixed(34.0))
+                                .size(Size::Fixed(width - 24.0), Size::Fixed(2.0 * LINE_H_SMALL))
                                 .justify(Justify::Center)
-                                .gap(HAIRLINE)
+                                .gap(0.0)
                                 .child(
                                     El::text(title, FS_SMALL, fg_text())
                                         .medium()
@@ -210,9 +212,9 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
                                         .height(Size::Fixed(16.0)),
                                 )
                                 .child(
-                                    El::text(subtitle, FS_TINY, muted())
+                                    El::text(subtitle, FS_CAPTION, muted())
                                         .fit_content()
-                                        .height(Size::Fixed(13.0)),
+                                        .height(Size::Fixed(LINE_H_SMALL)),
                                 ),
                         ),
                     move |s: &mut State| s.projects_pick(index),
@@ -247,7 +249,7 @@ fn picker_paste(state: &State, mut panel: El, width: f32, key_prefix: &str) -> E
         .role("text")
         .label(tr("forge.projects.paste_placeholder"))
         .focusable(true)
-        .size(Size::Fixed(inner - 52.0), Size::Fixed(28.0))
+        .size(Size::Fixed(inner - 52.0), Size::Fixed(CONTROL))
         .border(
             if pasting {
                 t().ring
@@ -287,7 +289,7 @@ fn picker_paste(state: &State, mut panel: El, width: f32, key_prefix: &str) -> E
     let add_label = tr("forge.projects.add");
     let add_w = label_w(&add_label, FS_SMALL, true) + 20.0;
     let paste_row = row()
-        .size(Size::Fixed(width), Size::Fixed(44.0))
+        .size(Size::Fixed(width), Size::Fixed(ROW_DETAIL_H))
         .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
@@ -302,7 +304,7 @@ fn picker_paste(state: &State, mut panel: El, width: f32, key_prefix: &str) -> E
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(add_w), Size::Fixed(28.0))
+                        .size(Size::Fixed(add_w), Size::Fixed(CONTROL))
                         .radius(RADIUS_SM)
                         .center()
                         .child(
@@ -316,14 +318,14 @@ fn picker_paste(state: &State, mut panel: El, width: f32, key_prefix: &str) -> E
         );
     panel = panel.child(paste_row);
     if let Some(error) = &projects.paste_error {
-        let shown = fit_text(error, FS_TINY, width - 16.0, false);
+        let shown = fit_text(error, FS_CAPTION, width - 16.0, false);
         panel = panel.child(
             row()
                 .key(k("projects.picker.paste_error"))
                 .role("status")
-                .size(Size::Fixed(width), Size::Fixed(18.0))
+                .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .padding(Edges::xy(SPACE_MD, 0.0))
-                .child(text_line(shown, FS_TINY, red(), 14.0)),
+                .child(text_line(shown, FS_CAPTION, red(), LINE_H_SMALL)),
         );
     }
 
@@ -365,18 +367,18 @@ pub(super) fn option_overlay(
         .gap(0.0);
     panel = panel.child(
         row()
-            .size(Size::Fixed(width - 16.0), Size::Fixed(24.0))
+            .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL_COMPACT))
             .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
             .child(
                 El::text(
-                    fit_text(&field.name, FS_TINY, width - 32.0, true),
-                    FS_TINY,
+                    fit_text(&field.name, FS_CAPTION, width - 32.0, true),
+                    FS_CAPTION,
                     muted(),
                 )
                 .medium()
                 .fit_content()
-                .height(Size::Fixed(14.0)),
+                .height(Size::Fixed(LINE_H_SMALL)),
             ),
     );
     let mut rows = 0usize;
@@ -400,7 +402,7 @@ pub(super) fn option_overlay(
                     .build(
                         row()
                             .checked(active)
-                            .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+                            .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL))
                             .radius(RADIUS_SM)
                             .padding(Edges::xy(SPACE_MD, 0.0))
                             .gap(SPACE_MD)
@@ -422,7 +424,7 @@ pub(super) fn option_overlay(
                             )
                             .child(spacer())
                             .child(if active {
-                                text_line("✓", FS_SMALL, fg_text(), 16.0)
+                                text_line("✓", FS_SMALL, fg_text(), LINE_H_SMALL)
                             } else {
                                 row().size(Size::Fixed(1.0), Size::Fixed(1.0))
                             }),
@@ -450,7 +452,7 @@ pub(super) fn option_overlay(
                     .build(
                         row()
                             .checked(active)
-                            .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+                            .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL))
                             .radius(RADIUS_SM)
                             .padding(Edges::xy(SPACE_MD, 0.0))
                             .align(Align::Center)
@@ -465,7 +467,7 @@ pub(super) fn option_overlay(
                             )
                             .child(spacer())
                             .child(if active {
-                                text_line("✓", FS_SMALL, fg_text(), 16.0)
+                                text_line("✓", FS_SMALL, fg_text(), LINE_H_SMALL)
                             } else {
                                 row().size(Size::Fixed(1.0), Size::Fixed(1.0))
                             }),
@@ -486,7 +488,7 @@ pub(super) fn option_overlay(
             })
             .build(
                 row()
-                    .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+                    .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL))
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)
@@ -494,7 +496,7 @@ pub(super) fn option_overlay(
                         tr("forge.projects.clear_field"),
                         FS_SMALL,
                         muted(),
-                        16.0,
+                        LINE_H_SMALL,
                     )),
                 |s: &mut State| s.projects_clear_edit_field(),
             ),

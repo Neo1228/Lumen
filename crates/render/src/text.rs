@@ -110,6 +110,8 @@ pub fn measure_text_numeric(text: &str, size: f32, mono: bool, weight: u16) -> f
 }
 
 fn measure_text_weight_value(text: &str, size: f32, mono: bool, weight: u16) -> f32 {
+    // Measured as it will be drawn (`El::text` raises small Hangul).
+    let size = lumen_ui::scale::drawn_size(text, size);
     measure_text_weight_family(text, size, mono, weight, None)
 }
 
@@ -184,7 +186,7 @@ pub(crate) fn ink_offset(text: &TextPrimitive, buffer: &Buffer) -> (f32, f32) {
 #[must_use]
 pub fn cap_center(size: f32) -> f32 {
     let size = safe_font_size(size);
-    let line_height = (size * lumen_ui::TEXT_LINE_HEIGHT_RATIO).ceil().max(size);
+    let line_height = lumen_ui::scale::line_height(size).max(size);
     let ui = ui_family_override();
     let mut fonts = font_system();
     let attrs = Attrs::new().family(family_for(&fonts, false, ui));

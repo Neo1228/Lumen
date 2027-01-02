@@ -1,15 +1,18 @@
 //! The category and status filters of the shortcuts list.
 
 use super::*;
-use crate::view::theme::SPACE_MD;
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_SMALL, RADIUS_SM,
+    SPACE_MD, fg_text, muted,
+};
 
 /// Width of the filter panel, and the gap to the list.
 pub(super) const RAIL_W: f32 = 256.0;
 
 /// Height of a status item and its gap; category and scope items are denser.
-pub(super) const STATUS_ITEM_H: f32 = 28.0;
+pub(super) const STATUS_ITEM_H: f32 = CONTROL;
 
-pub(super) const FACET_ITEM_H: f32 = 24.0;
+pub(super) const FACET_ITEM_H: f32 = CONTROL_COMPACT;
 
 // ---- filters ---------------------------------------------------------------------------
 
@@ -157,9 +160,9 @@ pub(super) fn facets(rows: &[&ShortcutRow], filters: Filters<'_>) -> Facets {
 
 pub(super) fn small_caps_label(text: &str) -> El {
     let shown = tr(text).to_uppercase();
-    El::text(shown, FS_TINY, muted())
+    El::text(shown, FS_CAPTION, muted())
         .semibold()
-        .size(Size::Grow(1.0), Size::Fixed(16.0))
+        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
 }
 
 /// `Find shortcuts  n/m` over the search field.
@@ -171,14 +174,14 @@ pub(super) fn search_block(state: &State, kp: &str, width: f32, shown: usize, to
         .gap(SPACE_MD)
         .child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(16.0))
+                .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
                 .child(
                     El::text(label, FS_SMALL, fg_text())
                         .medium()
-                        .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 )
-                .child(fixed_label(&counter, 11.0, muted(), 16.0)),
+                .child(fixed_label(&counter, FS_CAPTION, muted(), LINE_H_SMALL)),
         )
         .child(text_field_sized(
             state,
@@ -187,7 +190,7 @@ pub(super) fn search_block(state: &State, kp: &str, width: f32, shown: usize, to
             "settings.shortcuts_search_command_or_keys",
             width,
             32.0,
-            14.0,
+            FS_BODY,
         ))
 }
 
@@ -215,14 +218,14 @@ pub(super) fn facet_item(
         muted()
     };
     let count_text = count.to_string();
-    let count_w = text_width_px(&count_text, 11.0, false) + 1.0;
+    let count_w = text_width_px(&count_text, FS_CAPTION, false) + 1.0;
     let shown = fit_text(
         label,
         FS_SMALL,
         (width - 16.0 - count_w - 8.0).max(24.0),
         selected,
     );
-    let name = El::text(shown, FS_SMALL, color).size(Size::Grow(1.0), Size::Fixed(16.0));
+    let name = El::text(shown, FS_SMALL, color).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL));
     crate::view::widgets::press::Pressable::new(key, format!("{label} {count}"))
         .rest(if selected {
             t().selected
@@ -240,8 +243,8 @@ pub(super) fn facet_item(
                 .radius(RADIUS_SM)
                 .child(if selected { name.medium() } else { name })
                 .child(
-                    El::text(count_text, FS_TINY, color)
-                        .size(Size::Fixed(count_w), Size::Fixed(16.0)),
+                    El::text(count_text, FS_CAPTION, color)
+                        .size(Size::Fixed(count_w), Size::Fixed(LINE_H_SMALL)),
                 ),
             press,
         )

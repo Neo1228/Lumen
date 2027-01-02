@@ -11,18 +11,20 @@ use crate::view::prelude::*;
 use crate::view::shell::dialog_kit::{FIELD_BLOCK_H, field};
 use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::{
-    FS_SMALL, RADIUS_LG, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, edges, fg_text, muted, over, red,
+    CONTROL, CONTROL_COMPACT, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_LG, SPACE_MD,
+    SPACE_XS, edges, fg_text, muted, over, red,
 };
 use crate::view::widgets::text_area::text_area;
 use crate::view::widgets::{
-    fixed_label, fixed_label_semibold, paragraph, segment_group, segment_group_height, spacer,
+    fixed_label, fixed_label_semibold, line_label, paragraph, segment_group, segment_group_height,
+    spacer,
 };
 use lumen_core::textfield::TextField;
 use lumen_core::visible::reveal;
 use lumen_i18n::Arg;
 use lumen_provider::approval_risk::{ApprovalRisk, classify};
 
-const ROW_H: f32 = 28.0;
+const ROW_H: f32 = CONTROL;
 
 /// The card's blocks and their height.
 struct Blocks {
@@ -61,10 +63,10 @@ fn stepper(
         .size(Size::Fixed(width), Size::Fixed(ROW_H))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label(label, FS_SMALL, fg_text(), 18.0))
+        .child(fixed_label(label, FS_SMALL, fg_text(), LINE_H_SMALL))
         .child(spacer())
         .child(button("down", "\u{2212}", -1))
-        .child(fixed_label(value, FS_SMALL, muted(), 18.0))
+        .child(fixed_label(value, FS_SMALL, muted(), LINE_H_SMALL))
         .child(button("up", "+", 1))
 }
 
@@ -77,7 +79,7 @@ fn settings_rows(state: &State, form: &OrchestrationStart<'_>, width: f32, block
     ];
     let name = tr("orchestration.start.kind");
     let kind_h = segment_group_height(&options, width, true).max(24.0);
-    blocks.push(fixed_label(&name, FS_SMALL, muted(), 16.0), 16.0);
+    blocks.push(fixed_label(&name, FS_SMALL, muted(), LINE_H_SMALL), 16.0);
     let kind = segment_group(
         state,
         &name,
@@ -93,7 +95,7 @@ fn settings_rows(state: &State, form: &OrchestrationStart<'_>, width: f32, block
     } else {
         "orchestration.start.kind_command"
     });
-    let (help, help_h) = paragraph(&help, FS_SMALL, muted(), width, 18.0);
+    let (help, help_h) = paragraph(&help, FS_SMALL, muted(), width, LINE_H_SMALL);
     blocks.push(help, help_h);
     let budget = match form.budget_microusd {
         0 => tr("orchestration.settings.budget_off"),
@@ -141,7 +143,7 @@ fn plan_rows(state: &State, form: &OrchestrationStart<'_>, width: f32, blocks: &
             title = format!("{title} · {after}");
         }
         let id_w = (text_width_px(&id, FS_SMALL, true) + 4.0).min(width * 0.3);
-        let title_w = (width - id_w - remove_w - 2.0 * SPACE_LG).max(40.0);
+        let title_w = (width - id_w - remove_w - 2.0 * SPACE_MD).max(40.0);
         let button = decision_button(
             state,
             &format!("orchestration.start.remove.{index}"),
@@ -152,14 +154,13 @@ fn plan_rows(state: &State, form: &OrchestrationStart<'_>, width: f32, blocks: &
         );
         let head = row()
             .size(Size::Fixed(width), Size::Fixed(ROW_H))
-            .gap(SPACE_LG)
+            .gap(SPACE_MD)
             .align(Align::Center)
-            .child(fixed_label_semibold(&id, FS_SMALL, fg_text(), 18.0))
-            .child(fixed_label(
+            .child(fixed_label_semibold(&id, FS_SMALL, fg_text(), LINE_H_SMALL))
+            .child(line_label(
                 &fit_text(&title, FS_SMALL, title_w, false),
                 FS_SMALL,
                 fg_text(),
-                18.0,
             ))
             .child(spacer())
             .child(button);
@@ -193,14 +194,21 @@ fn command_block(line: &str, risk: Option<ApprovalRisk>, width: f32) -> (El, f32
         .max(8.0);
     let shown = reveal(line);
     let rows = approval_rows(&shown, cells as usize);
-    let mut height = 18.0 * rows.len() as f32;
+    let mut height = LINE_H_SMALL * rows.len() as f32;
     let mut block = col();
     for (_, line) in rows {
-        block = block
-            .child(El::mono(line, FS_SMALL, fg_text()).size(Size::Fixed(width), Size::Fixed(18.0)));
+        block = block.child(
+            El::mono(line, FS_SMALL, fg_text()).size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL)),
+        );
     }
     if let Some(risk) = risk {
-        let (warning, h) = paragraph(&tr(risk.message_key()), FS_SMALL, red(), width, 18.0);
+        let (warning, h) = paragraph(
+            &tr(risk.message_key()),
+            FS_SMALL,
+            red(),
+            width,
+            LINE_H_SMALL,
+        );
         height += h;
         block = block.child(warning.role("alert"));
     }
@@ -213,9 +221,9 @@ pub(super) fn commands_card(state: &State, run: &Run, width: f32) -> Option<(El,
     if waiting.is_empty() {
         return None;
     }
-    let inner = width - 2.0 * SPACE_XL;
+    let inner = width - 2.0 * SPACE_LG;
     let title = tr("orchestration.commands.title");
-    let (title, mut height) = paragraph(&title, FS_SMALL, fg_text(), inner, 18.0);
+    let (title, mut height) = paragraph(&title, FS_SMALL, fg_text(), inner, LINE_H_SMALL);
     let mut rows = vec![title];
     let mut shown: Vec<String> = Vec::new();
     for (task, line) in waiting {
@@ -224,9 +232,9 @@ pub(super) fn commands_card(state: &State, run: &Run, width: f32) -> Option<(El,
                 &reveal(&task),
                 FS_SMALL,
                 fg_text(),
-                18.0,
+                LINE_H_BODY,
             ));
-            height += 18.0;
+            height += LINE_H_BODY;
             shown.push(task);
         }
         let (block, h) = command_block(&line, classify("run_command", &line), inner);
@@ -264,7 +272,7 @@ fn agent_row(review: &PlanTaskReview, width: f32, blocks: &mut Blocks) {
     if let Some(agent) = &review.agent {
         let agent = reveal(agent);
         let text = tr_args("orchestration.start.agent", &[("agent", Arg::Str(&agent))]);
-        let (text, h) = paragraph(&text, FS_SMALL, fg_text(), width, 18.0);
+        let (text, h) = paragraph(&text, FS_SMALL, fg_text(), width, LINE_H_SMALL);
         blocks.push(text, h);
     }
 }
@@ -281,7 +289,7 @@ fn check_rows(
         return;
     }
     let checks = tr("orchestration.start.checks");
-    blocks.push(fixed_label(&checks, FS_SMALL, muted(), 16.0), 16.0);
+    blocks.push(fixed_label(&checks, FS_SMALL, muted(), LINE_H_SMALL), 16.0);
     let remove = tr("orchestration.start.remove_command");
     let remove_w = button_width(&remove, 64.0, width / 2.0);
     for (at, command) in review.commands.iter().enumerate() {
@@ -302,7 +310,7 @@ fn check_rows(
         let line = row()
             .size(Size::Fixed(width), Size::Fixed(ROW_H))
             .align(Align::Center)
-            .child(fixed_label(&origin, FS_SMALL, muted(), 18.0))
+            .child(fixed_label(&origin, FS_SMALL, muted(), LINE_H_SMALL))
             .child(spacer())
             .child(button);
         blocks.push(line, ROW_H);
@@ -348,7 +356,7 @@ fn multiline(
     let block = col()
         .size(Size::Fixed(width), Size::Fixed(h + 16.0 + SPACE_XS))
         .gap(SPACE_XS)
-        .child(fixed_label(shown, FS_SMALL, muted(), 16.0))
+        .child(fixed_label(shown, FS_SMALL, muted(), LINE_H_SMALL))
         .child(field);
     (block, h + 16.0 + SPACE_XS)
 }
@@ -376,7 +384,7 @@ fn actions(state: &State, form: &OrchestrationStart<'_>, width: f32) -> El {
             "orchestration.start.planner_count",
             &[("n", Arg::Usize(planned))],
         );
-        line = line.child(fixed_label(&count, FS_SMALL, fg_text(), 18.0));
+        line = line.child(fixed_label(&count, FS_SMALL, fg_text(), LINE_H_SMALL));
     }
     line = line.child(button(
         "orchestration.start.close",
@@ -424,12 +432,15 @@ fn actions(state: &State, form: &OrchestrationStart<'_>, width: f32) -> El {
 /// The open form as one card.
 pub(super) fn start_card(state: &State, width: f32) -> Option<(El, f32)> {
     let form = state.orchestration_start_form()?;
-    let inner = width - 2.0 * SPACE_XL;
+    let inner = width - 2.0 * SPACE_LG;
     let mut blocks = Blocks {
         rows: Vec::new(),
-        height: 2.0 * SPACE_LG - SPACE_MD,
+        height: 2.0 * SPACE_MD - SPACE_MD,
     };
-    blocks.push(section_title(&tr("orchestration.start.title"), inner), 26.0);
+    blocks.push(
+        section_title(&tr("orchestration.start.title"), inner),
+        CONTROL_COMPACT,
+    );
     let goal = multiline(
         state,
         ORCHESTRATION_GOAL_KEY,
@@ -442,7 +453,7 @@ pub(super) fn start_card(state: &State, width: f32) -> Option<(El, f32)> {
     );
     blocks.push(goal.0, goal.1);
     if let Some(error) = form.error {
-        let (text, h) = paragraph(error, FS_SMALL, red(), inner, 18.0);
+        let (text, h) = paragraph(error, FS_SMALL, red(), inner, LINE_H_SMALL);
         blocks.push(text.role("alert").label(error), h);
     }
     blocks.push(
@@ -464,8 +475,8 @@ pub(super) fn start_card(state: &State, width: f32) -> Option<(El, f32)> {
     if form.planning {
         let line = tr("orchestration.start.planning");
         blocks.push(
-            fixed_label(&line, FS_SMALL, muted(), 18.0).role("status"),
-            18.0,
+            fixed_label(&line, FS_SMALL, muted(), LINE_H_SMALL).role("status"),
+            LINE_H_SMALL,
         );
     }
     plan_rows(state, &form, inner, &mut blocks);
@@ -475,11 +486,11 @@ pub(super) fn start_card(state: &State, width: f32) -> Option<(El, f32)> {
         .role("group")
         .label(tr("orchestration.start.title"))
         .size(Size::Fixed(width), Size::Fixed(blocks.height))
-        .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_LG))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .gap(SPACE_MD)
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .children(blocks.rows);
     Some((card, blocks.height))
 }

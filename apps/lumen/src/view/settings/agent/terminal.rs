@@ -1,7 +1,10 @@
 //! The terminal pane.
 
 use super::*;
-use crate::view::theme::{Elevation, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, ALPHA_SOFT, ALPHA_TINT, CONTROL_INNER, Elevation, FS_CAPTION, FS_SMALL,
+    LINE_H_SMALL, RADIUS_PILL, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_XS, fg_text, wash,
+};
 
 mod look;
 use look::{look_rows, scrollback_rows};
@@ -33,25 +36,25 @@ pub(super) fn scroll_mini_card(
     let hovered = crate::view::widgets::is_hovered(state, &key);
     let inner_w = (width - 24.0).max(40.0);
     let desc_lines =
-        crate::view::text::wrap_to_width(&tr(desc), 11.0, (inner_w - 62.0).max(8.0), false);
+        crate::view::text::wrap_to_width(&tr(desc), FS_CAPTION, (inner_w - 62.0).max(8.0), false);
     let desc_h = desc_lines.len().max(1) as f32 * 16.0;
     let header_h = 20.0 + desc_h;
     let mut desc_col = col().size(Size::Grow(1.0), Size::Fixed(desc_h)).gap(0.0);
     for line in desc_lines {
         desc_col = desc_col.child(
-            El::text(line, FS_TINY, crate::view::theme::muted())
-                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+            El::text(line, FS_CAPTION, crate::view::theme::muted())
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         );
     }
     let value_pill = row()
-        .size(Size::Fixed(52.0), Size::Fixed(20.0))
+        .size(Size::Fixed(52.0), Size::Fixed(CONTROL_INNER))
         .radius(RADIUS_SM)
         .fill(crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER))
         .border(t().border, 1.0)
         .center()
         .child(
-            El::mono(speed_label(value), 11.0, fg_text())
-                .size(Size::Fixed(44.0), Size::Fixed(16.0)),
+            El::mono(speed_label(value), FS_CAPTION, fg_text())
+                .size(Size::Fixed(44.0), Size::Fixed(LINE_H_SMALL)),
         );
     let header = row()
         .size(Size::Grow(1.0), Size::Fixed(header_h))
@@ -65,7 +68,7 @@ pub(super) fn scroll_mini_card(
                     El::text(
                         crate::view::text::fit_text(
                             &tr(title),
-                            12.0,
+                            FS_SMALL,
                             (inner_w - 62.0).max(8.0),
                             true,
                         ),
@@ -73,7 +76,7 @@ pub(super) fn scroll_mini_card(
                         fg_text(),
                     )
                     .medium()
-                    .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(desc_col),
         )
@@ -114,20 +117,20 @@ pub(super) fn scroll_mini_card(
                     f64::from(step),
                 ),
         )
-        .size(Size::Fixed(inner_w), Size::Fixed(16.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL))
         .on_press(move |s: &mut State| s.set_terminal_scroll_speed(which, next))
         .on_adjust(move |s: &mut State, dir: i32| s.step_terminal_scroll_speed(which, dir > 0))
         .child(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(track_h))
-                .radius(track_h / 2.0)
+                .radius(RADIUS_PILL)
                 .fill(track_color)
                 .absolute(0.0, (16.0 - track_h) / 2.0),
         )
         .child(
             row()
                 .size(Size::Fixed(fill_w), Size::Fixed(track_h))
-                .radius(track_h / 2.0)
+                .radius(RADIUS_PILL)
                 .fill(t().accent)
                 .absolute(0.0, (16.0 - track_h) / 2.0),
         )
@@ -143,19 +146,19 @@ pub(super) fn scroll_mini_card(
     let min_label = speed_label(min);
     let max_label = speed_label(max);
     let range = row()
-        .size(Size::Grow(1.0), Size::Fixed(14.0))
+        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
         .child(
-            El::mono(min_label, 10.0, crate::view::theme::muted())
-                .size(Size::Grow(1.0), Size::Fixed(14.0)),
+            El::mono(min_label, FS_CAPTION, crate::view::theme::muted())
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
-            El::mono(max_label, 10.0, crate::view::theme::muted())
-                .size(Size::Auto, Size::Fixed(14.0)),
+            El::mono(max_label, FS_CAPTION, crate::view::theme::muted())
+                .size(Size::Auto, Size::Fixed(LINE_H_SMALL)),
         );
     let height = 24.0 + header_h + 12.0 + 16.0 + 4.0 + 14.0;
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(Edges::all(SPACE_XL))
+        .padding(Edges::all(SPACE_LG))
         .gap(0.0)
         .radius(RADIUS_SM)
         .fill(crate::view::theme::over(
@@ -323,7 +326,7 @@ fn rendering_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             &format!("{kp}settings.term.bold_bright"),
             State::set_terminal_bold_bright,
         ),
-        15.0,
+        LINE_H_SMALL,
     ));
     rows.push(taller(
         settings_switch_row(
@@ -335,7 +338,7 @@ fn rendering_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             &format!("{kp}settings.term.inline_images"),
             State::set_terminal_inline_images,
         ),
-        15.0,
+        LINE_H_SMALL,
     ));
     rows.push(taller(
         settings_switch_row(
@@ -347,7 +350,7 @@ fn rendering_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             &format!("{kp}settings.term.image_previews"),
             State::set_terminal_image_previews,
         ),
-        15.0,
+        LINE_H_SMALL,
     ));
     rows
 }
@@ -370,7 +373,7 @@ fn floating_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             &format!("{kp}settings.term.floating_enabled"),
             State::set_floating_terminal_enabled,
         ),
-        15.0,
+        LINE_H_SMALL,
     ));
     rows.push(taller(
         settings_switch_row(
@@ -382,7 +385,7 @@ fn floating_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             &format!("{kp}settings.term.floating_status_button"),
             State::set_floating_terminal_status_button,
         ),
-        15.0,
+        LINE_H_SMALL,
     ));
     rows
 }
@@ -754,7 +757,7 @@ pub(super) fn scrollback_row(
                 Size::Fixed(group_w.max(field_w)),
                 Size::Fixed(group_h + 6.0 + 36.0),
             )
-            .gap(SPACE_SM)
+            .gap(SPACE_XS)
             .child(control)
             .child(text_field(
                 state,

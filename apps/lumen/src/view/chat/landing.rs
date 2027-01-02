@@ -6,15 +6,15 @@
 
 use crate::icons::AppIcon;
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ALPHA_FAINT, FS_DISPLAY};
 use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, divider, fg_text, muted, wash, yellow,
+    ALPHA_FAINT, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_DISPLAY, FS_SMALL, ICON_LG, ICON_SM,
+    LINE_H_BODY, LINE_H_DISPLAY, LINE_H_SMALL, RADIUS_MD, divider, fg_text, muted, reading_height,
+    reading_line, wash, yellow,
 };
-use crate::view::theme::{ICON_LG, ICON_SM};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::fixed_label;
 use crate::view::widgets::keys::{KeyStyle, key_cap};
@@ -40,12 +40,12 @@ const EXTERNAL_LINK: &str = lucide!(
     r#"<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#
 );
 
-const LOGO: f32 = 80.0;
+const LOGO: f32 = 80.0; // token-ignore: the logo
 /// Below this window height the full landing does not fit above the composer.
 const SHORT_VIEWPORT_H: f32 = 700.0;
-const GAP: f32 = SPACE_2XL;
-const BUTTON_H: f32 = 36.0;
-const KEYCAP_H: f32 = 22.0;
+const GAP: f32 = SPACE_XL;
+const BUTTON_H: f32 = CONTROL_LARGE;
+const KEYCAP_H: f32 = CONTROL_COMPACT;
 const SHEET_W: f32 = 320.0;
 
 /// True when the landing replaces the empty-chat intro: no project in the workspace list, with no
@@ -87,8 +87,13 @@ pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El
     }
     items.push(buttons_row(state, content_w));
     let chat_hint = tr("sidebar_home.landing.chat_hint");
-    for line in wrap_to_width(&chat_hint, FS_CAPTION, content_w, false) {
-        items.push((16.0, centered(&line, FS_CAPTION, muted(), 16.0, content_w)));
+    let hint_lines = wrap_to_width(&chat_hint, FS_SMALL, content_w, false);
+    let hint_h = reading_line(FS_SMALL, hint_lines.len());
+    for line in hint_lines {
+        items.push((
+            hint_h,
+            centered(&line, FS_SMALL, muted(), hint_h, content_w),
+        ));
     }
     let sheet = if short {
         None
@@ -133,14 +138,14 @@ pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El
     )
 }
 
-/// The wordmark: bold 28 px, the largest step of the type scale, on a 40 px line.
+/// The wordmark: the display step, the largest of the type scale.
 fn wordmark() -> El {
     let label = tr("sidebar_home.landing.wordmark");
-    let width = text_width_px_weight(&label, 28.0, FontWeight::Bold) + 1.0;
+    let width = text_width_px_weight(&label, FS_DISPLAY, FontWeight::Bold) + 1.0;
     El::text(label, FS_DISPLAY, fg_text())
         .bold()
         .key("home.landing.wordmark")
-        .size(Size::Fixed(width), Size::Fixed(40.0))
+        .size(Size::Fixed(width), Size::Fixed(LINE_H_DISPLAY))
 }
 
 fn centered(text: &str, size: f32, color: Color, height: f32, width: f32) -> El {
@@ -172,40 +177,45 @@ fn git_banner(width: f32) -> (f32, El) {
     let title = tr("sidebar_home.landing.git_missing");
     let desc_lines = wrap_to_width(
         &tr("sidebar_home.landing.git_missing_desc"),
-        FS_CAPTION + 0.0,
+        FS_SMALL,
         inner,
         false,
     );
     let link = tr("sidebar_home.landing.install_git");
-    let height = 24.0 + 18.0 + 2.0 + (16.0 + 2.0) * desc_lines.len() as f32 + 2.0 + 16.0 + 2.0;
+    let desc_h = reading_height(FS_SMALL, desc_lines.len());
+    let height = 2.0 * SPACE_LG + 2.0 * (LINE_H_SMALL + SPACE_XS) + desc_h;
     let mut text = col()
         .size(Size::Grow(1.0), Size::Fixed(height - 24.0))
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .child(
             El::text(fit_text(&title, FS_SMALL, inner, true), FS_SMALL, fg_text())
                 .medium()
-                .size(Size::Fixed(inner), Size::Fixed(18.0)),
+                .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)),
         );
+    let mut desc = col().size(Size::Fixed(inner), Size::Fixed(desc_h));
+    let line_h = reading_line(FS_SMALL, desc_lines.len());
     for line in &desc_lines {
-        text = text.child(fixed_label(line, FS_CAPTION, muted(), 16.0));
+        desc = desc.child(fixed_label(line, FS_SMALL, muted(), line_h));
     }
-    let link_w = text_width_px_weight(&link, FS_CAPTION, FontWeight::Medium);
-    text = text
-        .child(row().size(Size::Fixed(1.0), Size::Fixed(2.0)))
-        .child(
-            crate::view::widgets::press::Pressable::new("home.landing.install_git", link.clone())
-                .frame(row())
-                .size(Size::Fixed(link_w + 4.0 + 12.0 + 2.0), Size::Fixed(16.0))
-                .gap(SPACE_XS)
-                .align(Align::Center)
-                .on_press(|s: &mut State| s.open_git_download_page())
-                .child(
-                    El::text(link, FS_CAPTION, t().accent)
-                        .medium()
-                        .size(Size::Fixed(link_w + 1.0), Size::Fixed(16.0)),
-                )
-                .child(El::icon(EXTERNAL_LINK, ICON_SM, t().accent)),
-        );
+    text = text.child(desc);
+    let link_w = text_width_px_weight(&link, FS_SMALL, FontWeight::Medium);
+    text = text.child(
+        crate::view::widgets::press::Pressable::new("home.landing.install_git", link.clone())
+            .frame(row())
+            .size(
+                Size::Fixed(link_w + 4.0 + 12.0 + 2.0),
+                Size::Fixed(LINE_H_SMALL),
+            )
+            .gap(SPACE_XS)
+            .align(Align::Center)
+            .on_press(|s: &mut State| s.open_git_download_page())
+            .child(
+                El::text(link, FS_SMALL, t().accent)
+                    .medium()
+                    .size(Size::Fixed(link_w + 1.0), Size::Fixed(LINE_H_SMALL)),
+            )
+            .child(El::icon(EXTERNAL_LINK, ICON_SM, t().accent)),
+    );
     (
         height,
         row()
@@ -214,11 +224,11 @@ fn git_banner(width: f32) -> (f32, El) {
             .fill(fg_u8(ALPHA_FAINT))
             .border(divider(), 1.0)
             .radius(RADIUS_MD)
-            .padding(Edges::all(SPACE_XL))
-            .gap(SPACE_XL)
+            .padding(Edges::all(SPACE_LG))
+            .gap(SPACE_LG)
             .child(
                 col()
-                    .size(Size::Fixed(16.0), Size::Fixed(18.0))
+                    .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL))
                     .padding(Edges {
                         left: 0.0,
                         top: 2.0,
@@ -239,19 +249,19 @@ fn landing_action(
     max_w: f32,
     press: fn(&mut State),
 ) -> (f32, El) {
-    // 24px of padding and an 18px icon slot around the label.
+    // Padding and an icon slot around the label.
     let label = fit_text(
         label,
-        ButtonSize::Lg36.font(),
+        ButtonSize::Md32.font(),
         (max_w - 44.0).max(24.0),
         true,
     );
-    let width = (text_width_px_weight(&label, ButtonSize::Lg36.font(), FontWeight::Medium) + 43.0)
+    let width = (text_width_px_weight(&label, ButtonSize::Md32.font(), FontWeight::Medium) + 43.0)
         .ceil()
         .min(max_w);
     let spec = ButtonSpec::new(key, &label)
         .variant(variant)
-        .size(ButtonSize::Lg36)
+        .size(ButtonSize::Md32)
         .icon(icon)
         .width(width);
     (width, Button::new(spec).on_press(press).build(state))
@@ -264,7 +274,7 @@ fn buttons_row(state: &State, width: f32) -> (f32, El) {
     if let Some(name) = state.launch_folder_name() {
         let name = fit_text(
             &name,
-            ButtonSize::Lg36.font(),
+            ButtonSize::Md32.font(),
             (width * 0.4).max(40.0),
             false,
         );
@@ -297,24 +307,24 @@ fn buttons_row(state: &State, width: f32) -> (f32, El) {
         State::open_add_repo,
     ));
     let count = buttons.len() as f32;
-    let row_w = buttons.iter().map(|(w, _)| w).sum::<f32>() + 10.0 * (count - 1.0);
+    let row_w = buttons.iter().map(|(w, _)| w).sum::<f32>() + SPACE_MD * (count - 1.0);
     let buttons = buttons.into_iter().map(|(_, button)| button);
     if row_w <= width {
         return (
             BUTTON_H,
             row()
                 .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
-                .gap(SPACE_LG)
+                .gap(SPACE_MD)
                 .justify(Justify::Center)
                 .children(buttons),
         );
     }
-    let height = count * BUTTON_H + 10.0 * (count - 1.0);
+    let height = count * BUTTON_H + SPACE_MD * (count - 1.0);
     (
         height,
         col()
             .size(Size::Fixed(width), Size::Fixed(height))
-            .gap(SPACE_LG)
+            .gap(SPACE_MD)
             .align(Align::Center)
             .children(buttons),
     )
@@ -387,16 +397,16 @@ fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
                     .size(Size::Fixed(width), Size::Fixed(row_h))
                     .gap(SPACE_XS)
                     .align(Align::Start)
-                    .child(fixed_label(&label, FS_BODY, muted(), 20.0))
+                    .child(fixed_label(&label, FS_BODY, muted(), LINE_H_BODY))
                     .child(caps),
             );
         } else {
             rows.push(
                 row()
                     .size(Size::Fixed(width), Size::Fixed(row_h))
-                    .gap(SPACE_XL)
+                    .gap(SPACE_LG)
                     .align(Align::Center)
-                    .child(fixed_label(&label, FS_BODY, muted(), 20.0))
+                    .child(fixed_label(&label, FS_BODY, muted(), LINE_H_BODY))
                     .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
                     .child(caps),
             );

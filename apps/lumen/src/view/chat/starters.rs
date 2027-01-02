@@ -5,7 +5,7 @@ use crate::theme_tokens::SPACE_MD;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_MD, fg_text};
+use crate::view::theme::{FS_EMPHASIS, fg_text};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{blank, sized_label};
 use lumen_framework::FontWeight;
@@ -22,7 +22,7 @@ pub(super) fn item(state: &State, chat_w: f32, starters: &[Starter]) -> (f32, El
     // A narrow lane cuts the heading with an ellipsis.
     let heading = fit_text(
         &tr("chat.empty.heading"),
-        FS_MD,
+        FS_EMPHASIS,
         (chat_w - 24.0).max(40.0),
         true,
     );
@@ -34,7 +34,7 @@ pub(super) fn item(state: &State, chat_w: f32, starters: &[Starter]) -> (f32, El
         .child(blank(24.0))
         .child(sized_label(
             &heading,
-            FS_MD,
+            FS_EMPHASIS,
             fg_text(),
             TITLE_H,
             FontWeight::Medium,

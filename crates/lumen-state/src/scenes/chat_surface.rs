@@ -62,6 +62,26 @@ impl State {
 
     /// A finished turn with completed tools, then a table, quote, link, heading, lists and a
     /// fenced block: the markdown surface in one reply.
+    /// A Korean answer under the Korean interface: where Hangul wraps, and how its lines sit.
+    pub(crate) fn scene_chat_korean(&mut self) {
+        self.new_session();
+        let ask = Msg::user(
+            "노트북을 덮었다 열면 이벤트 스트림이 끊기고 사이드바가 갱신되지 않습니다. 원인을 찾아 고쳐 주세요.",
+        );
+        let mut answer = Msg::assistant(
+            "서버는 10초마다 하트비트를 보내지만 `stream.ts`는 `error` 이벤트가 있을 때만 다시 연결합니다. 기기가 잠들면 TCP 연결이 반만 열린 상태로 남아 브라우저는 오류를 보지 못하고 계속 기다립니다.\n\n\
+             ## 원인\n\n문제를 키우는 작은 결함이 두 가지 더 있습니다.\n\n\
+             - 재시도 코드가 메시지를 받을 때마다 지연 시간을 처음으로 되돌려, 불안정한 서버에 최고 속도로 재시도합니다.\n\
+             - 첫 목록을 받기 전에 도착한 `session.updated` 이벤트는 사이드바가 버립니다.\n\n\
+             ## 수정\n\n25초 동안 이벤트나 하트비트가 없으면 실패로 보고 스트림을 닫은 뒤 지연을 두고 다시 연결합니다.",
+        );
+        answer.timestamp = SCENE_NOW - 10 * 60;
+        self.transcript.chat_extras.clock_pin = Some(SCENE_NOW as i64);
+        if let Some(session) = self.active_session_mut() {
+            session.messages = vec![ask, answer];
+        }
+    }
+
     pub(crate) fn scene_chat_md(&mut self) {
         self.new_session();
         let ask = Msg::user("Compare the two retry policies and run the tests.");

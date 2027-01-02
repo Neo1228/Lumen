@@ -1,9 +1,13 @@
 //! Confirm and rename dialogs.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::view::dialog_scroll::scroll_body;
-use crate::view::theme::ICON_XL;
+use crate::view::theme::{
+    CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, ICON_LG, ICON_MD, ICON_XL, LINE_H_BODY, RADIUS_MD,
+    RADIUS_SM, SPACE_XS, red, yellow,
+};
+use crate::view::widgets::line_label;
 
 // ---- confirmation ------------------------------------------------------------------
 
@@ -20,6 +24,7 @@ pub(super) fn confirm_checkbox(state: &State, confirm: &ConfirmState) -> El {
         .build(
             row()
                 .role("checkbox")
+                .control()
                 .checked(confirm.dont_ask)
                 .size(
                     Size::Fixed(snap4(
@@ -33,11 +38,10 @@ pub(super) fn confirm_checkbox(state: &State, confirm: &ConfirmState) -> El {
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(boxed)
-                .child(fixed_label(
+                .child(line_label(
                     &tr("overlay.confirm.dont_ask"),
                     FS_BODY,
                     muted(),
-                    18.0,
                 )),
             |s: &mut State| {
                 s.confirm_toggle_dont_ask();
@@ -66,7 +70,9 @@ pub(super) fn confirm_warning_row(warning: &str, inner_w: f32) -> (El, f32) {
     let words = lines.into_iter().fold(
         col().size(Size::Fixed(room), Size::Fixed(height)),
         |words, (line, color)| {
-            words.child(El::text(line, FS_BODY, color).size(Size::Fixed(room), Size::Fixed(20.0)))
+            words.child(
+                El::text(line, FS_BODY, color).size(Size::Fixed(room), Size::Fixed(LINE_H_BODY)),
+            )
         },
     );
     let block = row()
@@ -142,7 +148,7 @@ const CONSENT_CHROME_H: f32 = 240.0;
 pub(super) const CONFIRM_FILE_ROWS: usize = 8;
 
 pub(super) fn confirm_file_list(files: &[String], width: f32) -> (El, f32) {
-    let line_h = 18.0;
+    let line_h = LINE_H_BODY;
     let mut lines: Vec<String> = files
         .iter()
         .take(CONFIRM_FILE_ROWS)
@@ -192,27 +198,27 @@ pub(super) fn confirm_overlay(
     let panel_w = (width - 48.0).clamp(320.0, 420.0);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let focus = confirm.focus;
-    // Unified dialog typography: 18px semibold title over a 13px/19.5 description line.
+    // Unified dialog typography: 18px semibold title over a 13px description line.
     let title_h = 24.0;
-    let desc_line_h = 19.5;
+    let desc_line_h = LINE_H_BODY;
     let (body_el, body_h) = confirm_body(state, confirm, inner_w, desc_line_h, height);
-    let title_fit = fit_text(&confirm.title, FS_XL, inner_w, true);
-    let header_h = title_h + 2.0 + body_h;
+    let title_fit = fit_text(&confirm.title, FS_TITLE, inner_w, true);
+    let header_h = title_h + SPACE_XS + body_h;
     let mut content = col()
         .size(Size::Fixed(inner_w), Size::Grow(1.0))
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .child(
             col()
                 .size(Size::Fixed(inner_w), Size::Fixed(header_h))
-                .gap(SPACE_2XS)
+                .gap(SPACE_XS)
                 .child(
-                    El::text(title_fit, FS_XL, fg_text())
+                    El::text(title_fit, FS_TITLE, fg_text())
                         .semibold()
                         .size(Size::Fixed(inner_w), Size::Fixed(title_h)),
                 )
                 .child(body_el),
         );
-    let mut used_h = 2.0 + 2.0 * PANEL_PAD + header_h;
+    let mut used_h = 2.0 * PANEL_PAD + header_h;
     if let ConfirmKind::DeleteWorkspaceIgnored { files, .. } = &confirm.kind {
         let (el, h) = confirm_file_list(files, inner_w);
         content = content.child(el);
@@ -251,23 +257,23 @@ pub(super) fn confirm_overlay(
                 .role("textbox")
                 .label(tr("overlay.confirm.rename_label"))
                 .focusable(true)
-                .size(Size::Fixed(inner_w), Size::Fixed(36.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
                 .radius(RADIUS_MD)
                 .fill(t().surface)
                 .border(border, 1.0)
-                .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+                .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Input))
                 .child(
                     El::text(text, FS_BODY, color)
-                        .size(Size::Fixed(inner_w - 24.0), Size::Fixed(18.0)),
+                        .size(Size::Fixed(inner_w - 24.0), Size::Fixed(LINE_H_BODY)),
                 ),
         );
-        used_h += 12.0 + 36.0;
+        used_h += SPACE_LG + CONTROL_LARGE;
     }
     if let Some(error) = &confirm.error {
         // A path and the system's reason are read whole.
-        let (el, h) = wrapped_lines(error, FS_BODY, red(), inner_w, 18.0);
+        let (el, h) = wrapped_lines(error, FS_BODY, red(), inner_w, LINE_H_BODY);
         content = content.child(el);
         used_h += 12.0 + h;
     }

@@ -3,7 +3,7 @@
 
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{CONTROL_SM, FS_SMALL, RADIUS_SM, SPACE_SM, TextRole, muted};
+use crate::view::theme::{CONTROL_COMPACT, FS_SMALL, RADIUS_SM, SPACE_SM, TextRole, muted};
 use lumen_framework::AccessInfo;
 
 /// Description of one inline field. Build it with `InlineEdit::new`, then draw it with `view`.
@@ -38,7 +38,7 @@ impl InlineEdit<'_> {
                     .with_value(self.text)
                     .with_selection(caret, caret),
             )
-            .size(Size::Fixed(self.width), Size::Fixed(CONTROL_SM))
+            .size(Size::Fixed(self.width), Size::Fixed(CONTROL_COMPACT))
             .padding(Edges::xy(SPACE_SM, 0.0))
             .border(t().accent, 1.0)
             .radius(RADIUS_SM)
@@ -57,7 +57,7 @@ impl InlineEdit<'_> {
             field = field.child(
                 row()
                     .size(Size::Fixed(1.0), Size::Fixed(line))
-                    .absolute(SPACE_SM + x, (CONTROL_SM - line) / 2.0)
+                    .absolute(SPACE_SM + x, (CONTROL_COMPACT - line) / 2.0)
                     .fill(t().text),
             );
         }

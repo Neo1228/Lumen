@@ -4,7 +4,11 @@
 //! not part of the page flow: it is parked here until the page knows where the trigger landed
 //! ([`place`]) and the window root draws it above everything ([`settings_select_overlay`]).
 
-use crate::view::theme::ICON_MD;
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_EMPHASIS,
+    FS_SMALL, ICON_MD, LINE_H_BODY, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD,
+    SPACE_XS, control_border, fg_text, green, muted,
+};
 use std::cell::RefCell;
 
 use crate::icons::{self, AppIcon};
@@ -13,14 +17,10 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::control_fill;
 use crate::view::settings::i18n::tr;
 use crate::view::text::fit_text_weight;
-use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_SOFT, FS_SMALL, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_XL,
-    control_border, fg_text, green, muted,
-};
 use crate::view::widgets::{is_hovered, overlay_root, popover_surface, scrim};
 
 /// Height of the trigger (`min-height: 28px` in the settings shell).
-pub(in crate::view) const TRIGGER_H: f32 = 28.0;
+pub(in crate::view) const TRIGGER_H: f32 = CONTROL;
 /// Width the trigger spends besides the label: 12px on both sides, the chevron and its gap. The
 /// chevron is painted 14px wide; the two spare pixels match the 1px border on each side.
 pub(in crate::view) const TRIGGER_CHROME_W: f32 = 12.0 + 12.0 + 16.0 + 8.0;
@@ -29,13 +29,12 @@ const TRIGGER_TEXT_CHROME_W: f32 = 12.0 + 12.0 + 14.0 + 8.0;
 /// Chrome around an option label: 8px sides, the 8px gap and the 14px check slot.
 const OPTION_TEXT_CHROME_W: f32 = 8.0 + 8.0 + 8.0 + 14.0;
 /// Font of the trigger and its choices.
-pub(in crate::view) const FS_TITLE: f32 = 14.0;
 /// Height of a select that filters a page: the height of the toolbar pills beside it.
-pub(in crate::view) const FILTER_TRIGGER_H: f32 = 26.0;
+pub(in crate::view) const FILTER_TRIGGER_H: f32 = CONTROL_COMPACT;
 /// Height of one choice.
-const ITEM_H: f32 = 32.0;
+const ITEM_H: f32 = CONTROL_LARGE;
 /// Panel padding: 4px plus the 1px border.
-const PANEL_PAD: f32 = 5.0;
+const PANEL_PAD: f32 = SPACE_XS;
 /// Gap between trigger and list.
 const OFFSET: f32 = 4.0;
 /// Narrowest choice panel.
@@ -114,7 +113,7 @@ pub(in crate::view) fn button(
         selected_label,
         width,
         open,
-        (FS_TITLE, TRIGGER_H),
+        (FS_EMPHASIS, TRIGGER_H),
     )
 }
 
@@ -160,6 +159,7 @@ fn sized_button(
     let mut trigger = row()
         .key(key)
         .role("button")
+        .control()
         .label(title.to_owned())
         .focusable(true)
         .size(Size::Fixed(width), Size::Fixed(height))
@@ -177,7 +177,7 @@ fn sized_button(
             1.0,
         )
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center);
     if full_access {
@@ -187,7 +187,7 @@ fn sized_button(
         .child(
             El::text(shown, font, if full_access { green() } else { fg_text() })
                 .medium()
-                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER)),
         )
         .child(El::icon(
             icons::svg(AppIcon::ChevronsUpDown),
@@ -279,7 +279,7 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
         .map(|entry| {
             lumen_framework::render::measure_text_weight(
                 &entry.label,
-                FS_TITLE,
+                FS_EMPHASIS,
                 false,
                 lumen_framework::FontWeight::Medium,
             )
@@ -333,7 +333,7 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
         };
         let label = fit_text_weight(
             &entry.label,
-            FS_TITLE,
+            FS_EMPHASIS,
             (inner_w - OPTION_TEXT_CHROME_W).max(24.0),
             weight,
         );
@@ -341,6 +341,7 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
             row()
                 .key(entry.key.clone())
                 .role("option")
+                .control()
                 .label(entry.label.clone())
                 .selected(entry.selected)
                 .focusable(true)
@@ -361,13 +362,13 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
                     action(s);
                 })
                 .child(
-                    El::text(label, FS_TITLE, fg_text())
+                    El::text(label, FS_EMPHASIS, fg_text())
                         .weight(if entry.selected {
                             lumen_framework::FontWeight::Medium
                         } else {
                             lumen_framework::FontWeight::Regular
                         })
-                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                 )
                 .child(if entry.selected {
                     El::icon(icons::svg(AppIcon::Check), ICON_MD, fg_text())

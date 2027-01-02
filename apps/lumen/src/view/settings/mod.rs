@@ -57,7 +57,9 @@ use crate::view::settings::nav::{
     HEADER_H, NARROW_W, SHEET_W, SIDEBAR_W, settings_header, settings_sidebar,
 };
 use crate::view::settings::rows::{SettingsCols, settings_group_cards};
-use crate::view::theme::{SPACE_2XL, edges, fg_text, muted};
+use crate::view::theme::{
+    FS_BODY, FS_DISPLAY, FS_EMPHASIS, LINE_H_BODY, SPACE_3XL, SPACE_XL, edges, fg_text, muted,
+};
 use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, spacer};
 
 pub(super) fn settings_page(
@@ -163,10 +165,10 @@ fn report_sidebar_search(state: &State, key_prefix: &str, sidebar: &El, origin: 
         &key,
         FieldBox {
             x: origin.0 + x + 1.0 + 11.0 + 16.0 + 8.0,
-            y: origin.1 + y + (h - 18.0) / 2.0,
+            y: origin.1 + y + (h - LINE_H_BODY) / 2.0,
             w: inner.max(24.0),
-            h: 18.0,
-            font: crate::view::theme::FS_BODY,
+            h: LINE_H_BODY,
+            font: FS_BODY,
         },
     );
 }
@@ -230,15 +232,9 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     // 720px of content. A group card adds its 1px border and 20px padding on each side. Every pane,
     // Plugins included, keeps the one settings column.
     let outer_w = outer_w.min(720.0);
-    // A sub-page's back-arrow title row keeps the 24px; a pane title sits 2px higher.
-    let top = if state.settings_ui().sub().is_some() {
-        24.0
-    } else {
-        22.0
-    };
     page = page
         .size(Size::Fixed(outer_w), Size::Fixed(height))
-        .padding(edges(0.0, top, 0.0, SPACE_2XL));
+        .padding(edges(0.0, SPACE_3XL, 0.0, SPACE_XL));
     // The card's padding and border take 42px.
     let content_w = outer_w - 42.0;
     let control_w = 214.0_f32;
@@ -258,10 +254,10 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
             .label(title.clone())
             .size(Size::Grow(1.0), Size::Fixed(PAGE_TITLE_H_PX))
             .align(Align::Center)
-            // 24px semibold on a 30px line, then 24px to the first group.
+            // 24px semibold on a 32px line, then 24px to the first group.
             .child(fixed_label_semibold(
                 &title,
-                24.0,
+                FS_DISPLAY,
                 fg_text(),
                 PAGE_TITLE_H_PX,
             )),
@@ -284,10 +280,10 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     page = page.child(title_row);
     page = match description {
         Some(text) => {
-            let lines = crate::view::text::wrap_to_width(&text, 14.0, outer_w, false);
+            let lines = crate::view::text::wrap_help(&text, FS_EMPHASIS, outer_w);
             let mut block = col().size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 20.0));
             for line in &lines {
-                block = block.child(fixed_label(line, 14.0, muted(), 20.0));
+                block = block.child(fixed_label(line, FS_EMPHASIS, muted(), LINE_H_BODY));
             }
             page.child(blank(4.0)).child(block).child(blank(24.0))
         }
@@ -295,14 +291,17 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     };
     let notes = state.admin_notes(pane);
     for (index, note) in notes.iter().enumerate() {
-        let lines = crate::view::text::wrap_to_width(note, 13.0, outer_w, false);
+        let lines = crate::view::text::wrap_help(note, FS_BODY, outer_w);
         let mut block = col()
             .key(format!("{key_prefix}settings.admin.{index}"))
             .label(note.clone())
-            .size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 19.0));
+            .size(
+                Size::Grow(1.0),
+                Size::Fixed(lines.len() as f32 * LINE_H_BODY),
+            );
         for line in &lines {
             let color = if index == 0 { fg_text() } else { muted() };
-            block = block.child(fixed_label(line, 13.0, color, 19.0));
+            block = block.child(fixed_label(line, FS_BODY, color, LINE_H_BODY));
         }
         page = page.child(block).child(blank(4.0));
     }
@@ -343,9 +342,9 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
             key,
             FieldBox {
                 x: page_x + x + 1.0 + fields::FIELD_PAD_X,
-                y: page_y + y + (h - 18.0) / 2.0,
+                y: page_y + y + (h - LINE_H_BODY) / 2.0,
                 w: (w - 2.0 - 2.0 * fields::FIELD_PAD_X).max(24.0),
-                h: 18.0,
+                h: LINE_H_BODY,
                 font: fields::FIELD_FS,
             },
         );

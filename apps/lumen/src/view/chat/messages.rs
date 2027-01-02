@@ -3,7 +3,7 @@
 use crate::icons::{self, AppIcon};
 use crate::markdown::Block;
 use crate::state::Msg;
-use crate::theme_tokens::SPACE_3XL_PLUS;
+use crate::theme_tokens::SPACE_3XL;
 use crate::theme_tokens::SPACE_MD;
 use crate::view::chat::blocks::{InChat, Lines, build_markdown_items_in, plain_len, wrapped_plain};
 use crate::view::chat::inline::{rich_line, rich_line_boundaries, wrap_inline_to_width};
@@ -15,11 +15,9 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, RADIUS_MD, bubble_fill, dim, edges, fg_body, fg_text, inline_code, muted,
-    over, red,
+    CONTROL, CONTROL_INNER, FS_BODY, FS_EMPHASIS, LINE_H_BODY, SPACE_XS, dim, edges, fg_body,
+    fg_text, muted, prose_measure, red,
 };
-use crate::view::theme::{FS_MD, RADIUS_XL};
-use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::feedback::error_box;
 use crate::view::widgets::{
@@ -43,7 +41,7 @@ pub(in crate::view) use actions::{
     ASSISTANT_ACTIONS_H, USER_ACTIONS_H, assistant_actions_item, user_actions_item,
 };
 pub(in crate::view) use bubble::{
-    ATTACH_ROW_H, USER_FOLD_BTN_H, USER_FOLD_MAX_H, message_body, user_item,
+    ATTACH_ROW_H, QUOTE_H, USER_FOLD_BTN_H, USER_FOLD_MAX_H, message_body, user_item,
 };
 pub(in crate::view) use errors::DECISION_H;
 use errors::{
@@ -94,7 +92,7 @@ pub(in crate::view) fn assistant_items(
     if !intro.is_empty() {
         let mark = select::mark();
         let built =
-            build_markdown_items_in(state, intro, chat_w, 13.0, fg_body(), chat, items.rest());
+            build_markdown_items_in(state, intro, chat_w, FS_BODY, fg_body(), chat, items.rest());
         select::shift(mark, items.len(), 0);
         items.append(built);
     }
@@ -115,13 +113,13 @@ pub(in crate::view) fn assistant_items(
     }
     decision_lines(state, &mut items, msg, (&key, chat_w));
     if msg.text.trim().is_empty() && streaming {
-        items.push(30.0, |_| {
+        items.push(CONTROL, |_| {
             row()
-                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(
-                    El::text(tr("chat.working"), FS_MD, muted())
+                    El::text(tr("chat.working"), FS_EMPHASIS, muted())
                         .shimmer(fg_text())
                         .fit_content()
                         .height(Size::Fixed(20.0)),
@@ -138,7 +136,7 @@ pub(in crate::view) fn assistant_items(
             state,
             blocks,
             chat_w,
-            13.0,
+            FS_BODY,
             text_color,
             InChat {
                 first_code: intro
@@ -169,7 +167,7 @@ pub(in crate::view) fn assistant_items(
             state, session_id, index, &claims, chat_w,
         ));
     }
-    items.push(22.0, |_| blank(22.0));
+    items.push(SPACE_3XL, |_| blank(SPACE_3XL));
     items.finish()
 }
 
@@ -252,16 +250,22 @@ fn process_summary(
         });
         if expanded && !msg.thought.trim().is_empty() {
             // Faint prose at 13px / 20px, 4px under its row and indented to the row's text.
-            items.push(4.0, |_| blank(4.0));
-            for line in wrapped_plain(msg.thought.trim(), FS_BODY, chat_w - 22.0).iter() {
+            items.push(SPACE_XS, |_| blank(SPACE_XS));
+            for line in wrapped_plain(
+                msg.thought.trim(),
+                FS_BODY,
+                (chat_w - 22.0).min(prose_measure(FS_BODY)),
+            )
+            .iter()
+            {
                 items.push(20.0, |_| {
                     row()
-                        .size(Size::Grow(1.0), Size::Fixed(20.0))
-                        .padding(edges(SPACE_3XL_PLUS, 0.0, 0.0, 0.0))
-                        .child(fixed_label(line, FS_BODY, dim(), 20.0))
+                        .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
+                        .padding(edges(SPACE_3XL, 0.0, 0.0, 0.0))
+                        .child(fixed_label(line, FS_BODY, dim(), LINE_H_BODY))
                 });
             }
-            items.push(6.0, |_| blank(6.0));
+            items.push(SPACE_MD, |_| blank(SPACE_MD));
         }
     }
     process_shown
@@ -342,7 +346,7 @@ fn tool_run(
         chat_w,
     );
     items.push(header_h, |_| header);
-    // Each plain 26px line owns its detail disclosure (closed by default); a tool with output gets
+    // Each plain 24px line owns its detail disclosure (closed by default); a tool with output gets
     // a chevron and opens its card on press. A folded run still shows the subagents at work.
     let (group_h, rows) =
         subagents::tool_rows(state, key, &msg.tools, streaming, !expanded, chat_w);

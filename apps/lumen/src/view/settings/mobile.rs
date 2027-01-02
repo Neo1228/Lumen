@@ -26,7 +26,8 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::{fit_text, short_time_ago};
 use crate::view::theme::{
-    FS_LABEL, RADIUS_MD, SPACE_2XL, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XL, dim, fg_body, fg_text,
+    FS_SMALL, RADIUS_MD, ROW_DETAIL_H, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, dim,
+    fg_body,
 };
 use crate::view::widgets::controls::ConfirmButton;
 use lumen_core::qr;
@@ -130,25 +131,25 @@ fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str, 
     };
     let label = settings_label_col(
         "settings.pairing_qr_code",
-        fit_text(&description, FS_LABEL, desc_w, false),
+        fit_text(&description, FS_SMALL, desc_w, false),
         LABEL_H_PX,
         4.0,
     );
     let height = QR_SIZE + 24.0;
     if cols.stacked {
         col()
-            .size(Size::Grow(1.0), Size::Fixed(height + 54.0))
+            .size(Size::Grow(1.0), Size::Fixed(height + LABEL_H_PX + SPACE_MD))
             .align(Align::Start)
             .gap(SPACE_MD)
-            .padding(Edges::xy(0.0, SPACE_XL))
+            .padding(Edges::xy(0.0, SPACE_LG))
             .child(label)
             .child(card)
     } else {
         row()
             .size(Size::Grow(1.0), Size::Fixed(height))
             .align(Align::Center)
-            .gap(SPACE_2XL)
-            .padding(Edges::xy(0.0, SPACE_XL))
+            .gap(SPACE_XL)
+            .padding(Edges::xy(0.0, SPACE_LG))
             .child(label)
             .child(card)
     }
@@ -169,10 +170,10 @@ fn device_row(
         tr_args("settings.last_seen_ago_ago", &[("ago", Arg::Str(&ago))])
     };
     row()
-        .size(Size::Grow(1.0), Size::Fixed(44.0))
+        .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
         .align(Align::Center)
         .gap(SPACE_SM)
-        .padding(Edges::xy(SPACE_3XL, 0.0))
+        .padding(Edges::xy(SPACE_2XL, 0.0))
         .child(
             El::text(
                 fit_text(name, TITLE_FS_PX, (cols.content_w - 220.0).max(40.0), false),
@@ -182,7 +183,7 @@ fn device_row(
             .size(Size::Grow(1.0), Size::Fixed(TITLE_LINE_H_PX)),
         )
         .child(
-            El::text(fit_text(&seen, FS_LABEL, 140.0, false), FS_LABEL, dim())
+            El::text(fit_text(&seen, FS_SMALL, 140.0, false), FS_SMALL, dim())
                 .size(Size::Fixed(140.0), Size::Fixed(DESC_LINE_H_PX)),
         )
         .child(

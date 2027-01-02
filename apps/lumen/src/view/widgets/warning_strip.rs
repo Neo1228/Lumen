@@ -6,7 +6,8 @@ use crate::view::is_hovered;
 use crate::view::prelude::*;
 use crate::view::text::{text_width_px, wrap_to_width};
 use crate::view::theme::{
-    ALPHA_HOVER, FS_SMALL, ICON_MD, SPACE_2XL, SPACE_MD, SPACE_XL, SPACE_XS, fg_text, over,
+    ALPHA_HOVER, CONTROL_COMPACT, FS_SMALL, ICON_MD, LINE_H_SMALL, SPACE_LG, SPACE_MD, SPACE_XL,
+    SPACE_XS, fg_text, over, reading_height, reading_line,
 };
 use crate::view::widgets::hairline;
 
@@ -36,8 +37,7 @@ pub(in crate::view) fn warning_strip(
     let inner_w = (width - 32.0).max(80.0);
     let text_budget = (inner_w - 14.0 - 8.0 - 12.0 - actions_w).max(60.0);
     let lines = wrap_to_width(message, FS_SMALL, text_budget, true);
-    let line_count = lines.len().max(1) as f32;
-    let text_h = (line_count * 16.0).max(24.0);
+    let text_h = reading_height(FS_SMALL, lines.len()).max(24.0);
     let row_h = (text_h + 16.0).max(40.0);
     let total_h = row_h + 1.0;
     let amber = crate::view::brand::SEARCH_AMBER;
@@ -56,15 +56,16 @@ pub(in crate::view) fn warning_strip(
         .size(Size::Fixed(text_budget), Size::Fixed(text_h))
         .gap(0.0)
         .justify(Justify::Center);
+    let line_h = reading_line(FS_SMALL, lines.len());
     for line in lines {
         text_col = text_col.child(
             El::text(line, FS_SMALL, fg_text())
                 .medium()
-                .size(Size::Fixed(text_budget), Size::Fixed(16.0)),
+                .size(Size::Fixed(text_budget), Size::Fixed(line_h)),
         );
     }
     let mut actions_row = row()
-        .size(Size::Fixed(actions_w), Size::Fixed(24.0))
+        .size(Size::Fixed(actions_w), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_XS)
         .align(Align::Center);
     for (action, w) in actions.into_iter().zip(widths) {
@@ -77,7 +78,7 @@ pub(in crate::view) fn warning_strip(
         let hovered = is_hovered(state, key);
         let mut btn = crate::view::widgets::press::Pressable::new(key, &label)
             .frame(row())
-            .size(Size::Fixed(w), Size::Fixed(24.0))
+            .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
             .radius(RADIUS_SM)
             .center();
         if ghost {
@@ -100,7 +101,7 @@ pub(in crate::view) fn warning_strip(
                 El::text(label, FS_SMALL, fg_text())
                     .medium()
                     .fit_content()
-                    .height(Size::Fixed(16.0)),
+                    .height(Size::Fixed(LINE_H_SMALL)),
             ),
         );
     }
@@ -113,7 +114,7 @@ pub(in crate::view) fn warning_strip(
         .align(Align::Center)
         .child(
             El::icon(icons::svg(AppIcon::TriangleAlert), ICON_MD, icon_color)
-                .size(Size::Fixed(14.0), Size::Fixed(14.0)),
+                .size(Size::Fixed(ICON_MD), Size::Fixed(ICON_MD)),
         )
         .child(text_col);
     let banner = col()
@@ -126,8 +127,8 @@ pub(in crate::view) fn warning_strip(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(row_h))
                 .fill(bg)
-                .padding(Edges::xy(SPACE_2XL, SPACE_MD))
-                .gap(SPACE_XL)
+                .padding(Edges::xy(SPACE_XL, SPACE_MD))
+                .gap(SPACE_LG)
                 .align(Align::Center)
                 .child(left)
                 .child(actions_row),

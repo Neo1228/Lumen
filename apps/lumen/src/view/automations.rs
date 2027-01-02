@@ -9,11 +9,9 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{ALPHA_HOVER, FS_XL};
-use crate::view::theme::{ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, divider, edges, fg_text, green, muted,
-    red, yellow,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL, ICON_MD, RADIUS_SM, SPACE_LG, divider,
+    fg_text, reading_line,
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::{
@@ -21,21 +19,19 @@ use crate::view::widgets::controls::{
     footer_button, row_overflow,
 };
 use crate::view::widgets::{
-    dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, icon_button,
-    is_hovered, modal_overlay, scrim, spacer,
+    dialog_surface, fixed_label, fixed_label_semibold, hairline, icon_button, is_hovered,
+    modal_overlay, scrim, spacer,
 };
 use lumen_i18n::Arg;
 
 const HEADER_H: f32 = 48.0;
-const ROW_H: f32 = 58.0;
-const GROUP_H: f32 = 32.0;
-const RUN_ROW_H: f32 = 54.0;
+const ROW_H: f32 = 56.0;
+const GROUP_H: f32 = CONTROL_LARGE;
+const RUN_ROW_H: f32 = 56.0;
 const EMPTY_H: f32 = 176.0;
-const GAP: f32 = 12.0;
-/// Line height of the delete confirmation's wrapped sentence.
-const DETAIL_LINE_H: f32 = 18.0;
+const GAP: f32 = SPACE_LG;
 /// Height of a dialog's footer buttons.
-const FOOTER_H: f32 = 32.0;
+const FOOTER_H: f32 = CONTROL_LARGE;
 
 fn tab_label(tab: AutomationTab) -> String {
     match tab {
@@ -73,7 +69,7 @@ fn primary_button(state: &State, label: &str, key: &str, icon: Option<AppIcon>, 
     use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let mut spec = ButtonSpec::new(key, label)
         .variant(ButtonVariant::Primary)
-        .height(30.0)
+        .height(CONTROL)
         .width(width)
         .font(FS_SMALL);
     if let Some(icon) = icon {
@@ -88,7 +84,7 @@ fn outline_button(state: &State, label: &str, key: &str, width: f32) -> El {
         .variant(ButtonVariant::Ghost)
         .ink(fg_text())
         .border(divider())
-        .height(28.0)
+        .height(CONTROL)
         .width(width)
         .font(FS_SMALL);
     Button::new(spec).build(state)
@@ -101,7 +97,7 @@ fn checkable_button(state: &State, label: &str, key: &str, active: bool, width: 
         .variant(ButtonVariant::Ghost)
         .semantics(ButtonSemantics::Checked, active)
         .border(divider())
-        .height(26.0)
+        .height(CONTROL_COMPACT)
         .width(width)
         .font(FS_SMALL)
         .radius(RADIUS_SM);
@@ -112,6 +108,7 @@ fn checkable_button(state: &State, label: &str, key: &str, active: bool, width: 
 }
 
 mod editor_dialog;
+mod empty;
 mod list;
 mod sidebar;
 pub(in crate::view) use editor_dialog::automations_overlay;
@@ -122,6 +119,7 @@ use sidebar::editor_sidebar;
 /// Explanatory text on as many lines as `width` needs, so no language loses its ending.
 fn wrapped_text(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El, f32) {
     let lines = wrap_to_width(text, size, width, false);
+    let line_h = line_h.max(reading_line(size, lines.len()));
     let height = lines.len().max(1) as f32 * line_h;
     let mut column = col().size(Size::Fixed(width), Size::Fixed(height)).gap(0.0);
     for line in lines {

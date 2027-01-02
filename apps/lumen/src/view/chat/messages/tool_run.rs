@@ -2,6 +2,10 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_SM};
+use crate::view::theme::{
+    CONTROL_INNER, FS_BODY, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
+};
+use crate::view::widgets::line_label;
 
 /// The seconds a settled turn's process folds under, `None` while it runs or without tool calls.
 pub(in crate::view) fn worked_fold(msg: &Msg, streaming: bool) -> Option<u32> {
@@ -65,7 +69,7 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
     let counts_ink = if failed > 0 { red() } else { dim() };
     let count_label = |text: String| {
         let w = (text_width_px(&text, FS_SMALL, false) + 1.0).ceil();
-        El::text(text, FS_SMALL, counts_ink).size(Size::Fixed(w), Size::Fixed(16.0))
+        El::text(text, FS_SMALL, counts_ink).size_px(w, LINE_H_SMALL)
     };
     let counts = (!marks.is_empty()).then(|| count_label(format!("· {}", marks.join(", "))));
     let counts_w = counts.as_ref().map_or(0.0, |_| {
@@ -123,14 +127,15 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         }
         return (META_TOGGLE_H, toggle);
     }
+    let color = if hovered { fg_text() } else { dim() };
     if single_line {
-        let color = if hovered { fg_text() } else { dim() };
         let budget = (line_w - if succeeded { 18.0 } else { 0.0 } - latest_w - 4.0).max(40.0);
         let label = fit_text(sentence, FS_BODY, budget, false);
         let label_w = (text_width_px(&label, FS_BODY, false) + 1.0).ceil();
         let mut toggle = row()
             .key(toggle_key)
             .role("button")
+            .control()
             .label(sentence)
             .checked(expanded)
             .focusable(true)
@@ -140,7 +145,7 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
             .align(Align::Center)
             .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
             .child(El::icon(icons::svg(icon), ICON_MD, dim()))
-            .child(El::text(label, FS_BODY, color).size(Size::Fixed(label_w), Size::Fixed(21.0)));
+            .child(El::text(label, FS_BODY, color).size_px(label_w, LINE_H_BODY));
         if let Some(counts) = counts {
             toggle = toggle.child(counts);
         }
@@ -148,23 +153,22 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
             toggle = toggle.child(El::icon(icons::svg(AppIcon::Check), ICON_SM, dim()));
         }
         if let Some(latest) = latest_text {
-            toggle = toggle.child(
-                El::text(latest, FS_SMALL, dim()).size(Size::Fixed(latest_w), Size::Fixed(16.0)),
-            );
+            toggle =
+                toggle.child(El::text(latest, FS_SMALL, dim()).size_px(latest_w, LINE_H_SMALL));
         }
         return (META_TOGGLE_H, toggle);
     }
     let height = META_TOGGLE_H + (lines.len().saturating_sub(1)) as f32 * 20.0;
-    let color = if hovered { fg_text() } else { dim() };
     let mut text = col()
         .size(Size::Grow(1.0), Size::Fixed(height - 4.0))
         .gap(0.0);
     for line in &lines {
-        text = text.child(fixed_label(line, FS_BODY, color, 20.0));
+        text = text.child(line_label(line, FS_BODY, color));
     }
     let mut toggle = row()
         .key(toggle_key)
         .role("button")
+        .control()
         .label(sentence)
         .checked(expanded)
         .focusable(true)
@@ -176,7 +180,7 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
         .child(
             row()
-                .size(Size::Fixed(14.0), Size::Fixed(20.0))
+                .size_px(14.0, CONTROL_INNER)
                 .align(Align::Center)
                 .child(El::icon(icons::svg(icon), ICON_MD, color)),
         )

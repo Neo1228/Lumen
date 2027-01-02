@@ -2,15 +2,19 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_MD;
-use crate::view::theme::ICON_MD;
+use crate::view::theme::{
+    CONTROL, FS_BODY, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_3XL, SPACE_LG,
+    cyan,
+};
+use crate::view::widgets::line_label;
 
 // ---- new workspace ---------------------------------------------------------------------------
 
 pub(in super::super) const NEW_W: f32 = 512.0;
 
-pub(in super::super) const NEW_PAD: f32 = 24.0;
+pub(in super::super) const NEW_PAD: f32 = SPACE_3XL;
 
-pub(super) const NEW_GAP: f32 = 12.0;
+pub(super) const NEW_GAP: f32 = SPACE_LG;
 
 pub(super) fn compact_panel(key: &str) -> El {
     dialog_surface(key)
@@ -31,7 +35,7 @@ pub(super) fn stack_with_gap(
     for (block, _) in blocks {
         panel_el = panel_el.child(block);
     }
-    let total = 2.0 * pad + content + gap * count.saturating_sub(1) as f32 + 2.0;
+    let total = 2.0 * pad + content + gap * count.saturating_sub(1) as f32;
     (panel_el, total)
 }
 
@@ -52,14 +56,14 @@ pub(in super::super) fn new_workspace_creating(
     let progress = fit_text(&view.progress, FS_BODY, inner - 24.0, false);
     blocks.push((
         row()
-            .size(Size::Grow(1.0), Size::Fixed(28.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL))
             .align(Align::Center)
             .gap(SPACE_MD)
             .child(crate::view::widgets::loading_spinner(ICON_MD, cyan()))
-            .child(fixed_label(&progress, FS_BODY, fg_body(), 18.0)),
+            .child(fixed_label(&progress, FS_BODY, fg_body(), LINE_H_BODY)),
         28.0,
     ));
-    let log_h = 18.0 * view.log.len().max(1) as f32 + 16.0;
+    let log_h = LINE_H_SMALL * view.log.len().max(1) as f32 + 16.0;
     let mut output = col()
         .key("newws.output")
         .role("log")
@@ -71,16 +75,11 @@ pub(in super::super) fn new_workspace_creating(
         .border(over(t().border_raised, t().surface_raised), 1.0)
         .padding(Edges::all(SPACE_MD));
     if view.log.is_empty() {
-        output = output.child(fixed_label(
-            &tr("newws.waiting_output"),
-            FS_CAPTION,
-            dim(),
-            18.0,
-        ));
+        output = output.child(line_label(&tr("newws.waiting_output"), FS_SMALL, dim()));
     }
     for line in &view.log {
-        let shown = fit_text(line, FS_CAPTION, inner - 18.0, false);
-        output = output.child(fixed_label(&shown, FS_CAPTION, muted(), 18.0));
+        let shown = fit_text(line, FS_SMALL, inner - 18.0, false);
+        output = output.child(fixed_label(&shown, FS_SMALL, muted(), LINE_H_SMALL));
     }
     blocks.push((output, log_h));
     let cancel_label = if view.cancelling {

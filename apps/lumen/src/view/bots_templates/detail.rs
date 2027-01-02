@@ -1,56 +1,58 @@
 //! The detail pane of the chosen template.
 
 use super::*;
-use crate::theme_tokens::SPACE_XL_PLUS;
-use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_LG,
+    ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_XS, ROW_DETAIL_H, SPACE_LG, SPACE_MD,
+    SPACE_SM, SPACE_XS, edges, fg_text, muted, select_fill,
+};
 use crate::view::widgets::paragraph;
+use crate::view::widgets::{line_label, line_label_medium, line_label_semibold};
 
 pub(super) fn section_title(text: &str, w: f32) -> El {
     row()
-        .size(Size::Fixed(w), Size::Fixed(18.0))
+        .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
         .align(Align::Center)
-        .child(fixed_label(&tr(text), FS_SMALL, muted(), 16.0))
+        .child(fixed_label(&tr(text), FS_SMALL, muted(), LINE_H_SMALL))
 }
 
 pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f32, h: f32) -> El {
     let inner_w = w - 2.0 * PAD;
     let Some(template) = chosen else {
-        return col().size(Size::Fixed(w), Size::Fixed(h));
+        return col().size_px(w, h);
     };
     let title = name(template);
     let by = format!("{} · {}", category_label(template.category), tr("by Lumen"));
     let mut pane = col()
-        .size(Size::Fixed(w), Size::Fixed(h))
+        .size_px(w, h)
         .padding(edges(PAD, PAD, PAD, 0.0))
-        .gap(SPACE_XL_PLUS)
+        .gap(SPACE_LG)
         .clip();
     pane = pane.child(
         row()
-            .size(Size::Fixed(inner_w), Size::Fixed(56.0))
+            .size_px(inner_w, 56.0)
             .align(Align::Center)
-            .gap(SPACE_XL)
+            .gap(SPACE_LG)
             .child(avatar(template.id, &title, 56.0))
             .child(
                 col()
-                    .size(Size::Fixed(inner_w - 68.0), Size::Fixed(42.0))
+                    .size_px(inner_w - 68.0, ROW_DETAIL_H)
                     .justify(Justify::Center)
-                    .gap(SPACE_2XS)
-                    .child(fixed_label_semibold(
-                        &fit_text(&title, 18.0, inner_w - 68.0, true),
-                        18.0,
+                    .gap(SPACE_XS)
+                    .child(line_label_semibold(
+                        &fit_text(&title, FS_TITLE, inner_w - 68.0, true),
+                        FS_TITLE,
                         fg_text(),
-                        24.0,
                     ))
                     .child(
                         row()
-                            .size(Size::Fixed(inner_w - 68.0), Size::Fixed(18.0))
+                            .size_px(inner_w - 68.0, LINE_H_SMALL)
                             .align(Align::Center)
                             .gap(SPACE_XS)
-                            .child(fixed_label(
-                                &fit_text(&by, FS_LABEL, (inner_w - 68.0 - 18.0).max(40.0), false),
-                                FS_LABEL,
+                            .child(line_label(
+                                &fit_text(&by, FS_SMALL, (inner_w - 68.0 - 18.0).max(40.0), false),
+                                FS_SMALL,
                                 muted(),
-                                18.0,
                             ))
                             .child(El::icon(
                                 icons::svg(AppIcon::CircleCheck),
@@ -62,20 +64,20 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
                                 let label_w = text_width_px(&label, FS_SMALL, false) + 1.0;
                                 row_el.child(
                                     row()
-                                        .size(Size::Fixed(label_w + 12.0), Size::Fixed(18.0))
+                                        .size_px(label_w + 12.0, LINE_H_SMALL)
                                         .fill(select_fill())
                                         .radius(RADIUS_XS)
                                         .center()
                                         .child(
-                                            El::text(label, FS_TINY, muted())
-                                                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                                            El::text(label, FS_CAPTION, muted())
+                                                .size_px(label_w, LINE_H_SMALL),
                                         ),
                                 )
                             }),
                     ),
             ),
     );
-    pane = pane.child(wrapped(&summary(template), inner_w, 15.0, fg_text()));
+    pane = pane.child(wrapped(&summary(template), inner_w, FS_EMPHASIS, fg_text()));
     let hovered = is_hovered(state, "bots.templates.use_selected");
     let use_label = tr("Use template…");
     let label_w = text_width_px(&use_label, FS_BODY, true) + 1.0;
@@ -91,46 +93,45 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
         })
         .build(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(38.0))
+                .size_px(inner_w, CONTROL_LARGE)
                 .radius(RADIUS_MD)
                 .center()
                 .child(
                     El::text(use_label, FS_BODY, t().surface)
                         .medium()
-                        .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+                        .size_px(label_w, LINE_H_BODY),
                 ),
             |s: &mut State| s.bots_use_selected_template(),
         ),
     );
     // A preview of the bot in its chat.
-    let card_w = inner_w - 30.0;
-    let mut card_h = 24.0 + 20.0;
+    let card_w = inner_w - 2.0 * SPACE_LG;
+    let mut card_h = 2.0 * SPACE_LG + CONTROL_INNER;
     let preview = preview_lines(template);
     for line in &preview {
         card_h += 8.0 + wrapped_h(line, card_w, FS_BODY);
     }
     let mut chat = col()
-        .size(Size::Fixed(inner_w), Size::Fixed(card_h))
+        .size_px(inner_w, card_h)
         .fill(crate::theme_tokens::mix_alpha(t().text, 4.0, 255))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_XL_PLUS, SPACE_XL))
+        .padding(Edges::xy(SPACE_LG, SPACE_LG))
         .gap(SPACE_MD)
         .child(
             row()
-                .size(Size::Fixed(inner_w - 30.0), Size::Fixed(20.0))
+                .size_px(inner_w - 2.0 * SPACE_LG, CONTROL_INNER)
                 .align(Align::Center)
                 .gap(SPACE_SM)
                 .child(avatar(template.id, &title, 16.0))
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &fit_text(&title, FS_SMALL, 160.0, true),
                     FS_SMALL,
                     fg_text(),
-                    18.0,
                 ))
-                .child(fixed_label(&tr("in its chat"), FS_SMALL, muted(), 18.0)),
+                .child(line_label(&tr("in its chat"), FS_SMALL, muted())),
         );
     for line in &preview {
-        chat = chat.child(wrapped(line, inner_w - 30.0, FS_BODY, fg_text()));
+        chat = chat.child(wrapped(line, inner_w - 2.0 * SPACE_LG, FS_BODY, fg_text()));
     }
     pane = pane.child(chat);
     pane = pane.child(section_title("What it does first", inner_w));
@@ -181,12 +182,19 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
 
 /// Height of `text` wrapped to `w` by [`wrapped`].
 pub(super) fn wrapped_h(text: &str, w: f32, font: f32) -> f32 {
-    (font * 1.45).round() * wrap_to_width(text, font, w, false).len() as f32
+    lumen_framework::scale::reading_height(font, wrap_to_width(text, font, w, false).len())
 }
 
 /// Text wrapped to `w`, one fixed-height line per row.
 pub(super) fn wrapped(text: &str, w: f32, font: f32, color: Color) -> El {
-    paragraph(text, font, color, w, (font * 1.45).round()).0
+    paragraph(
+        text,
+        font,
+        color,
+        w,
+        lumen_framework::scale::line_height(font),
+    )
+    .0
 }
 
 pub(super) fn comes_with(
@@ -207,32 +215,32 @@ pub(super) fn comes_with(
     let detail_h = if detail.is_empty() {
         0.0
     } else {
-        2.0 + wrapped_h(detail, text_w, FS_LABEL)
+        SPACE_XS + wrapped_h(detail, text_w, FS_SMALL)
     };
     let mut text = col()
         .size(Size::Fixed(text_w), Size::Fixed(20.0 + detail_h))
-        .gap(SPACE_2XS);
+        .gap(SPACE_XS);
     let shown = fit_text(title, FS_BODY, text_w, false);
     text = text.child(if mono {
-        El::mono(shown, FS_BODY, fg_text()).size(Size::Fixed(text_w), Size::Fixed(20.0))
+        El::mono(shown, FS_BODY, fg_text()).size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY))
     } else {
-        fixed_label(&shown, FS_BODY, fg_text(), 20.0)
+        fixed_label(&shown, FS_BODY, fg_text(), LINE_H_BODY)
     });
     if !detail.is_empty() {
-        text = text.child(wrapped(detail, text_w, FS_LABEL, muted()));
+        text = text.child(wrapped(detail, text_w, FS_SMALL, muted()));
     }
     let mut item = row()
         .size(Size::Fixed(w), Size::Fixed(20.0 + detail_h + 8.0))
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .padding(edges(0.0, SPACE_XS, 0.0, SPACE_XS))
         .child(
             col()
-                .size(Size::Fixed(16.0), Size::Fixed(20.0))
+                .size(Size::Fixed(16.0), Size::Fixed(CONTROL_INNER))
                 .child(El::icon(icons::svg(icon), ICON_LG, muted())),
         )
         .child(text);
     if !tag.is_empty() {
-        item = item.child(fixed_label(tag, FS_SMALL, muted(), 18.0));
+        item = item.child(fixed_label(tag, FS_SMALL, muted(), LINE_H_SMALL));
     }
     item
 }

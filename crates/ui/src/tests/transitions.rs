@@ -16,6 +16,7 @@ fn view(_: &State, _: &mut Cx<State>) -> El {
             .focusable(true)
             .size_px(100.0, 40.0)
             .absolute(10.0, 10.0)
+            .control()
             .on_press(|_: &mut State| {}),
     )
 }
@@ -139,4 +140,109 @@ fn pulse_breathes_between_the_floor_and_full_and_offsets_by_phase() {
     let (a, b) = (fill_alpha(&rt, "a"), fill_alpha(&rt, "b"));
     assert!((98..=102).contains(&a), "{a}");
     assert!((198..=200).contains(&b), "{b}");
+}
+
+/// The edge painted over a held target.
+fn edge(rt: &Runtime<State>) -> Option<crate::geometry::Color> {
+    let rect = rt.presented("btn").unwrap();
+    rt.scene()
+        .rects
+        .iter()
+        .find(|r| r.rect == rect && r.border_width > 0.0 && r.fill.a == 0)
+        .map(|r| r.border_color)
+}
+
+#[test]
+fn a_press_shows_in_its_own_frame_and_its_release_fades() {
+    let mut rt = runtime();
+    let settle = |rt: &mut Runtime<State>| {
+        for _ in 0..20 {
+            rt.frame(0.016);
+        }
+    };
+    rt.pointer_move(20.0, 20.0);
+    settle(&mut rt);
+    assert_eq!(tint(&rt), 8);
+    assert!(edge(&rt).is_none(), "a hover has no edge");
+    rt.pointer_down(20.0, 20.0);
+    rt.frame(0.0);
+    assert_eq!(tint(&rt), 31, "the whole pressed layer, at once");
+    assert_eq!(edge(&rt).unwrap().a, 255, "and its edge");
+    rt.pointer_up(20.0, 20.0);
+    rt.frame(0.016);
+    rt.frame(0.048);
+    let fading = tint(&rt);
+    assert!((9..31).contains(&fading), "the release fades: {fading}");
+    settle(&mut rt);
+    assert_eq!(tint(&rt), 8);
+    assert!(edge(&rt).is_none());
+}
+
+fn filled(_: &State, _: &mut Cx<State>) -> El {
+    let button = |key: &str, y: f32, level: u8| {
+        el().key(key)
+            .focusable(true)
+            .size_px(100.0, 40.0)
+            .absolute(10.0, y)
+            .fill(crate::geometry::Color::rgb(level, level, level))
+            .control()
+            .on_press(|_: &mut State| {})
+    };
+    col()
+        .w_full()
+        .h_full()
+        .child(button("light", 10.0, 240))
+        .child(button("dark", 60.0, 20))
+}
+
+/// A light button on a dark page and a dark one on a light page both answer a press: the layer
+/// takes the colour its own fill needs, not the one of the theme.
+#[test]
+fn a_held_button_stands_out_from_its_own_fill() {
+    for dark in [true, false] {
+        for (key, level) in [("light", 240_u8), ("dark", 20)] {
+            let mut rt = Runtime::new(State, filled, (300.0, 200.0), Env::default());
+            rt.set_theme(dark);
+            rt.frame(0.0);
+            assert!(rt.press_key(key));
+            rt.frame(0.0);
+            let rect = rt.presented(key).unwrap();
+            let held = rt
+                .scene()
+                .rects
+                .iter()
+                .find(|r| r.rect == rect && r.fill.a == 31)
+                .unwrap();
+            let want = if level > 128 { 0 } else { 255 };
+            assert_eq!(held.fill.r, want, "{key} in dark={dark}");
+            assert!(
+                rt.scene()
+                    .rects
+                    .iter()
+                    .any(|r| r.rect == rect && r.border_width > 0.0),
+                "{key} has its edge"
+            );
+        }
+    }
+}
+
+/// A container takes presses to move the focus; only a control answers with a layer.
+#[test]
+fn a_held_container_shows_no_layer() {
+    fn pane(_: &State, _: &mut Cx<State>) -> El {
+        col().w_full().h_full().child(
+            el().key("btn")
+                .role("group")
+                .size_px(100.0, 40.0)
+                .absolute(10.0, 10.0)
+                .on_press(|_: &mut State| {}),
+        )
+    }
+    let mut rt = Runtime::new(State, pane, (300.0, 200.0), Env::default());
+    rt.frame(0.0);
+    let resting = rt.scene().rects.len();
+    assert!(rt.press_key("btn"));
+    rt.frame(0.0);
+    rt.frame(1.0);
+    assert_eq!(rt.scene().rects.len(), resting);
 }

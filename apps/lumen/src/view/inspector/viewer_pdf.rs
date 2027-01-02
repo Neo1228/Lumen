@@ -1,10 +1,10 @@
 //! PDF viewer: one drawn page with page navigation, zoom and fit modes, an optional strip of
 //! page thumbnails and an information bar. A document that cannot be opened shows why, with a
 //! button for the default application.
-use crate::theme_tokens::SPACE_XL_PLUS;
-use crate::view::theme::ALPHA_ROW_HOVER;
 use crate::view::theme::{
-    ALPHA_EDGE, ALPHA_FAINT, ALPHA_GHOST, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+    ALPHA_EDGE, ALPHA_FAINT, ALPHA_GHOST, ALPHA_ROW_HOVER, CONTROL_COMPACT, FS_CAPTION, FS_SMALL,
+    LINE_H_SMALL, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_XS, accent, divider, fg_text, muted,
+    reading_height, reading_line, sidebar_surface,
 };
 
 use super::viewer::{
@@ -17,10 +17,6 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_bytes};
-use crate::view::theme::{
-    FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_XS, accent, divider, fg_text, muted,
-    sidebar_surface,
-};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{hairline, small_button, spacer};
 use lumen_i18n::Arg;
@@ -76,7 +72,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
         El::text(counter, FS_SMALL, fg_text())
             .key("viewer.pdf.counter")
             .medium()
-            .size(Size::Fixed(counter_w), Size::Fixed(16.0)),
+            .size_px(counter_w, LINE_H_SMALL),
         image_tool_icon(
             icons::svg(AppIcon::ChevronRight),
             &tr("inspector.pdf.next"),
@@ -134,7 +130,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
     let mut tools = Vec::new();
     let mut zoom_row = if one_row {
         let mut joined = nav;
-        joined.push(row().size(Size::Fixed(12.0), Size::Fixed(1.0)));
+        joined.push(row().size_px(12.0, 1.0));
         joined.extend(zooms);
         joined
     } else {
@@ -164,11 +160,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
     if thumbs_w > 0.0 {
         middle = middle
             .child(thumb_strip(state, page, pages, content_h))
-            .child(
-                col()
-                    .size(Size::Fixed(1.0), Size::Fixed(content_h))
-                    .fill(divider()),
-            );
+            .child(col().size_px(1.0, content_h).fill(divider()));
     }
     middle = middle.child(canvas);
 
@@ -200,20 +192,28 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
         row()
             .key("viewer.pdf.bar")
             .size(Size::Grow(1.0), Size::Fixed(IMAGE_BAR_H))
-            .padding(Edges::xy(SPACE_XL, 0.0))
+            .padding(Edges::xy(SPACE_LG, 0.0))
             .gap(SPACE_MD)
             .align(Align::Center)
             .child(
-                El::text(fit_text(&title, FS_TINY, name_w, false), FS_TINY, fg_text())
-                    .key("viewer.pdf.name")
-                    .medium()
-                    .size(Size::Fixed(name_w), Size::Fixed(16.0)),
+                El::text(
+                    fit_text(&title, FS_CAPTION, name_w, false),
+                    FS_CAPTION,
+                    fg_text(),
+                )
+                .key("viewer.pdf.name")
+                .medium()
+                .size_px(name_w, LINE_H_SMALL),
             )
             .child(spacer())
             .child(
-                El::text(fit_text(&meta, FS_TINY, meta_w, false), FS_TINY, muted())
-                    .key("viewer.pdf.details")
-                    .size(Size::Fixed(meta_w), Size::Fixed(16.0)),
+                El::text(
+                    fit_text(&meta, FS_CAPTION, meta_w, false),
+                    FS_CAPTION,
+                    muted(),
+                )
+                .key("viewer.pdf.details")
+                .size_px(meta_w, LINE_H_SMALL),
             ),
     )
 }
@@ -375,12 +375,12 @@ fn thumb_strip(state: &State, page: usize, pages: usize, height: f32) -> El {
                     .child(tile_box)
                     .child(
                         row()
-                            .size(Size::Fixed(THUMB_W), Size::Fixed(16.0))
+                            .size(Size::Fixed(THUMB_W), Size::Fixed(LINE_H_SMALL))
                             .center()
                             .child(
                                 El::text(
                                     number.to_string(),
-                                    FS_CAPTION,
+                                    FS_SMALL,
                                     if current { fg_text() } else { muted() },
                                 )
                                 .fit_content(),
@@ -408,17 +408,18 @@ fn pdf_fallback_card(
     let title = name.to_owned();
     let hint_lines = crate::view::text::wrap_to_width(
         &document_error_text(error),
-        FS_CAPTION,
+        FS_SMALL,
         card_w - 28.0,
         false,
     );
-    let hint_h = 16.0 * hint_lines.len() as f32;
+    let hint_h = reading_height(FS_SMALL, hint_lines.len());
     let mut hint = col()
         .key("viewer.pdf.hint")
         .size(Size::Grow(1.0), Size::Fixed(hint_h));
+    let line_h = reading_line(FS_SMALL, hint_lines.len());
     for line in hint_lines {
         hint = hint
-            .child(El::text(line, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)));
+            .child(El::text(line, FS_SMALL, muted()).size(Size::Grow(1.0), Size::Fixed(line_h)));
     }
     let card = col()
         .key("viewer.pdf.card")
@@ -426,21 +427,23 @@ fn pdf_fallback_card(
         .label(tr("inspector.pdf.viewer"))
         .size(
             Size::Fixed(card_w),
-            Size::Fixed(24.0 + 20.0 + 18.0 + 24.0 + hint_h + 24.0 + 18.0),
+            Size::Fixed(
+                2.0 * SPACE_LG + 2.0 * LINE_H_SMALL + hint_h + CONTROL_COMPACT + 3.0 * SPACE_XS,
+            ),
         )
         .fill(sidebar_surface())
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
-        .padding(Edges::xy(SPACE_XL_PLUS, SPACE_XL))
-        .gap(SPACE_SM)
+        .padding(Edges::xy(SPACE_LG, SPACE_LG))
+        .gap(SPACE_XS)
         .child(
             El::text(
-                fit_text(&title, FS_LABEL, card_w - 28.0, false),
-                FS_LABEL,
+                fit_text(&title, FS_SMALL, card_w - 28.0, false),
+                FS_SMALL,
                 fg_text(),
             )
             .medium()
-            .size(Size::Grow(1.0), Size::Fixed(20.0)),
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
             El::text(
@@ -449,7 +452,7 @@ fn pdf_fallback_card(
                 accent(),
             )
             .key("viewer.pdf.dims")
-            .size(Size::Grow(1.0), Size::Fixed(18.0)),
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(hint)
         .child(

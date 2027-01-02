@@ -2,7 +2,7 @@
 //! used to host, sized to the pane, then the facts footer while reading. A second file pane,
 //! whose buffer is not the live one, shows its text and takes over when pressed.
 
-use crate::theme_tokens::{SPACE_LG, SPACE_MD};
+use crate::theme_tokens::SPACE_MD;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::viewer::inspector_viewer_body;
 use crate::view::inspector::viewer_header::{
@@ -11,7 +11,7 @@ use crate::view::inspector::viewer_header::{
 use crate::view::inspector::viewer_markdown::set_preview_anchor;
 use crate::view::prelude::*;
 use crate::view::text::{file_lang, mono_width};
-use crate::view::theme::{FS_CAPTION, FS_LABEL, canvas, fg_text, muted};
+use crate::view::theme::{CONTROL, FS_BODY, FS_SMALL, LINE_H_SMALL, canvas, fg_text, muted};
 use lumen_i18n::Arg;
 
 /// The diff or conflict view of the Source Control tab, drawn in the centre pane.
@@ -51,7 +51,7 @@ fn peek_pane(
     width: f32,
     height: f32,
 ) -> El {
-    const HEAD_H: f32 = 28.0;
+    const HEAD_H: f32 = CONTROL;
     let row_h = state.editor_row_height();
     let body_h = (height - HEAD_H - 1.0).max(row_h);
     let first = (peek.scroll / row_h).floor().max(0.0) as usize;
@@ -63,19 +63,19 @@ fn peek_pane(
         let mut text = row()
             .size(Size::Fixed(width), Size::Fixed(row_h))
             .absolute(0.0, y)
-            .padding(Edges::xy(SPACE_LG, 0.0))
+            .padding(Edges::xy(SPACE_MD, 0.0))
             .gap(0.0)
             .child(
-                El::mono(format!("{:>4}  ", index + 1), FS_CAPTION, muted())
+                El::mono(format!("{:>4}  ", index + 1), FS_SMALL, muted())
                     .size(Size::Fixed(44.0), Size::Fixed(row_h)),
             );
         for (chunk, color) in crate::view::chat::code::highlight_code_line(line, lang) {
             if chunk.is_empty() {
                 continue;
             }
-            let w = mono_width(&chunk, 13.0) + 0.35;
+            let w = mono_width(&chunk, FS_BODY) + 0.35;
             text = text.child(
-                El::mono(chunk, 13.0, color).size(Size::Fixed(w.max(1.0)), Size::Fixed(row_h)),
+                El::mono(chunk, FS_BODY, color).size(Size::Fixed(w.max(1.0)), Size::Fixed(row_h)),
             );
         }
         body = body.child(text);
@@ -88,17 +88,17 @@ fn peek_pane(
     };
     let head = row()
         .size(Size::Fixed(width), Size::Fixed(HEAD_H))
-        .padding(Edges::xy(SPACE_LG, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(
-            El::text(title, FS_LABEL, fg_text())
+            El::text(title, FS_SMALL, fg_text())
                 .fit_content()
                 .height(Size::Fixed(16.0)),
         )
         .child(
-            El::text(tr("sidebar_home.pane.press_to_edit"), FS_CAPTION, muted())
-                .size(Size::Grow(1.0), Size::Fixed(14.0)),
+            El::text(tr("sidebar_home.pane.press_to_edit"), FS_SMALL, muted())
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         );
     let key = format!("dock.{group}.peek");
     crate::view::widgets::press::Pressable::new(

@@ -10,17 +10,12 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::text_field;
 use crate::view::settings::i18n::{lang, tr};
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_SMALL, RADIUS_MD, SCRIM_ALPHA, control_border, divider, edges, fg_text,
-    muted, select_fill,
-};
-use crate::view::theme::{FS_TINY, FS_XL, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
-use crate::view::theme::{ICON_LG_PLUS, RADIUS_3XL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, SPACE_3XL, SPACE_XL};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::{ButtonVariant, footer_button};
 use crate::view::widgets::{
-    ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
-    is_hovered, modal_overlay, scrim, scroll_thumb, thumb_len,
+    ScrollThumb, dialog_surface, fixed_label, hairline, is_hovered, modal_overlay, scrim,
+    scroll_thumb, thumb_len,
 };
 
 mod detail;
@@ -35,18 +30,18 @@ use list::{header, list_pane};
 
 const PANEL_W: f32 = 1080.0;
 const PANEL_MAX_H: f32 = 780.0;
-const HEADER_H: f32 = 61.0;
+const HEADER_H: f32 = 60.0;
 const DETAIL_W: f32 = 400.0;
-const PAD: f32 = 24.0;
+const PAD: f32 = SPACE_3XL;
 /// Space above the search field and below it before the chips.
-const LIST_PAD_TOP: f32 = 15.0;
+const LIST_PAD_TOP: f32 = SPACE_XL;
 const ROW_H: f32 = 52.0;
-const HEAD_H: f32 = 24.0;
-const CHIP_H: f32 = 26.0;
-const SEARCH_H: f32 = 37.0;
+const HEAD_H: f32 = CONTROL_COMPACT;
+const CHIP_H: f32 = CONTROL_COMPACT;
+const SEARCH_H: f32 = CONTROL_LARGE;
 /// Space above the list: padding, search, gap, chips, gap.
 /// Space between the chip row and the first list heading.
-const CHIPS_GAP: f32 = 15.5;
+const CHIPS_GAP: f32 = SPACE_XL;
 const LIST_TOP: f32 = LIST_PAD_TOP + SEARCH_H + 8.0 + CHIP_H + CHIPS_GAP;
 
 /// The template's own Korean text, or the catalog's wording of the English text.

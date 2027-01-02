@@ -22,6 +22,7 @@ mod geometry;
 mod image;
 mod layout;
 mod runtime;
+pub mod scale;
 mod scene;
 mod scroll;
 mod shadow;

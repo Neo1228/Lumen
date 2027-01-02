@@ -10,9 +10,10 @@ use crate::theme_tokens::{SPACE_2XS, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_DIM, RADIUS_CHIP};
-use crate::view::theme::{FS_BODY, FS_TINY, RADIUS_MD, dim, edges, fg_text, inline_code, muted};
-use crate::view::theme::{ICON_SM, ICON_XS, RADIUS_LG};
+use crate::view::theme::{
+    ALPHA_DIM, CONTROL, FS_BODY, FS_CAPTION, HAIRLINE, ICON_SM, LINE_H_SMALL, RADIUS_MD, RADIUS_XS,
+    dim, edges, fg_text, inline_code, muted,
+};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::spacer;
@@ -53,15 +54,15 @@ pub(super) fn composer_image_chips(state: &State, chat_w: f32) -> El {
         // padding 8 and a 4px gap between neighbours; the size column drops out when tight.
         let show_size = chip_w >= 140.0;
         let size_w = if show_size {
-            text_width_px(&size, FS_TINY, false) + 1.0
+            text_width_px(&size, FS_CAPTION, false) + 1.0
         } else {
             0.0
         };
         let fixed = 12.0 + 24.0 + 8.0 + 4.0 * 2.0 + if show_size { size_w + 4.0 } else { 0.0 };
         let name_w = (chip_w - fixed).max(16.0);
-        let name = fit_text(&image.name, FS_TINY, name_w, false);
+        let name = fit_text(&image.name, FS_CAPTION, name_w, false);
         // The chip hugs its content; `chip_w` is only the most it may take.
-        let name_w = (text_width_px(&name, FS_TINY, false) + 1.0).min(name_w);
+        let name_w = (text_width_px(&name, FS_CAPTION, false) + 1.0).min(name_w);
         let chip_w = fixed + name_w;
         let remove_key = format!("composer.image.remove.{index}");
         let remove = crate::view::widgets::controls::icon_button(
@@ -74,21 +75,22 @@ pub(super) fn composer_image_chips(state: &State, chat_w: f32) -> El {
                 ),
                 icons::svg(AppIcon::Close),
             )
-            .icon_size(ICON_XS)
+            .icon_size(ICON_SM)
             .ink(dim())
-            .radius(RADIUS_LG),
+            .radius(RADIUS_MD),
             move |s: &mut State| s.remove_pending_image(index),
         );
         line = line.child(
             row()
                 .key(format!("composer.image.{index}"))
                 .role("listitem")
+                .control()
                 .focusable(true)
                 .label(tr_args(
                     "chat.composer.image_aria",
                     &[("name", Arg::Str(&image.name)), ("size", Arg::Str(&size))],
                 ))
-                .size(Size::Fixed(chip_w), Size::Fixed(28.0))
+                .size(Size::Fixed(chip_w), Size::Fixed(CONTROL))
                 .gap(SPACE_XS)
                 .align(Align::Center)
                 .padding(edges(SPACE_SM, 0.0, SPACE_2XS, 0.0))
@@ -99,12 +101,14 @@ pub(super) fn composer_image_chips(state: &State, chat_w: f32) -> El {
                 .hover_wash(state)
                 .child(El::icon(icons::svg(AppIcon::FileText), ICON_SM, muted()))
                 .child(
-                    El::text(name, FS_TINY, fg_text()).size(Size::Fixed(name_w), Size::Fixed(16.0)),
+                    El::text(name, FS_CAPTION, fg_text())
+                        .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(if show_size {
-                    El::text(size, FS_TINY, dim()).size(Size::Fixed(size_w), Size::Fixed(16.0))
+                    El::text(size, FS_CAPTION, dim())
+                        .size(Size::Fixed(size_w), Size::Fixed(LINE_H_SMALL))
                 } else {
-                    spacer().size(Size::Fixed(0.0), Size::Fixed(16.0))
+                    spacer().size(Size::Fixed(0.0), Size::Fixed(LINE_H_SMALL))
                 })
                 .child(remove),
         );
@@ -155,7 +159,7 @@ pub(super) fn composer_access(paint: &ComposerPaint) -> AccessInfo {
 /// Key of the painted text area, which line boxes are measured from.
 const FIELD_KEY: &str = "composer.field";
 /// 8px of editor padding inside the card's 7 px edge, less [`FIELD_EDGE`].
-const FIELD_PAD_X: f32 = 7.0;
+const FIELD_PAD_X: f32 = SPACE_SM + HAIRLINE;
 /// Brings the card's edge to the 8 px step around the field.
 const FIELD_EDGE: f32 = 1.0;
 
@@ -325,7 +329,7 @@ pub(super) fn composer_field(state: &State, paint: &ComposerPaint) -> El {
         if y >= top - 2.0 && y + 16.0 <= top + geometry.viewport_h() + 2.0 {
             field = field.child(
                 row()
-                    .size(Size::Fixed(1.5), Size::Fixed(16.0))
+                    .size(Size::Fixed(1.5), Size::Fixed(LINE_H_SMALL))
                     .fill(fg_text())
                     .absolute(((x0 + caret_x - lead) * 2.0).round() / 2.0, y)
                     .blink(),
@@ -352,7 +356,7 @@ fn field_thumb(geometry: &ComposerGeometry, scroll: f32) -> El {
     row()
         .size(Size::Fixed(5.0), Size::Fixed(thumb))
         .fill(crate::theme_tokens::fg_u8(ALPHA_DIM))
-        .radius(RADIUS_CHIP)
+        .radius(RADIUS_XS)
         .absolute(
             (geometry.text_w + 2.0 * FIELD_PAD_X - 5.0).max(0.0),
             FIELD_PAD_Y + at,

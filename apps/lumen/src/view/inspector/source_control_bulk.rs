@@ -13,18 +13,17 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::RADIUS_CHIP;
 use crate::view::theme::{
-    FS_SMALL, FS_TINY, RADIUS_MD, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, edges, fg_text,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, edges, fg_text,
     inspector_surface, muted, over,
 };
-use crate::view::theme::{ICON_MD, ICON_SM, ICON_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{is_hovered, spacer};
 use lumen_i18n::Arg;
 
 /// Height of the bar above the file list while files are selected.
-pub(super) const BULK_H: f32 = 34.0;
+pub(super) const BULK_H: f32 = CONTROL_LARGE;
 
 /// The bulk-action bar, when files are selected.
 pub(super) fn bulk_bar(state: &State, width: f32) -> Option<El> {
@@ -51,18 +50,18 @@ pub(super) fn bulk_bar(state: &State, width: f32) -> Option<El> {
         )
     });
     let label = tr_args("git.bulk.selected", &[("n", Arg::Usize(n))]);
-    let label_w = text_width(&label, FS_TINY, true).ceil() + 1.0;
+    let label_w = text_width(&label, FS_CAPTION, true).ceil() + 1.0;
     let mut bar = row()
         .key("scm.bulk")
         .size(Size::Fixed(width), Size::Fixed(BULK_H))
         .fill(mix_alpha(t().selected, 55.0, 255))
-        .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(
-            El::text(label, FS_TINY, fg_text())
+            El::text(label, FS_CAPTION, fg_text())
                 .semibold()
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(spacer());
     let icon_btn =
@@ -70,7 +69,7 @@ pub(super) fn bulk_bar(state: &State, width: f32) -> Option<El> {
             let hovered = is_hovered(state, key) && enabled;
             let el = crate::view::widgets::press::Pressable::new(key.to_owned(), tip)
                 .frame(row())
-                .size(Size::Fixed(26.0), Size::Fixed(26.0))
+                .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                 .fill(if hovered {
                     t().selected
                 } else {
@@ -134,12 +133,12 @@ pub(super) fn select_box(state: &State, key: &str, selected: bool, tone: Color) 
     // The visible box is 14px; the press target around it is 24px.
     let mut el = row()
         .size(Size::Fixed(14.0), Size::Fixed(14.0))
-        .radius(RADIUS_CHIP)
+        .radius(RADIUS_XS)
         .center();
     el = if selected {
         el.fill(t().accent).border(t().accent, 1.0).child(El::icon(
             icons::svg(AppIcon::Check),
-            ICON_XS,
+            ICON_SM,
             t().on_accent,
         ))
     } else {
@@ -153,7 +152,7 @@ pub(super) fn select_box(state: &State, key: &str, selected: bool, tone: Color) 
     crate::view::widgets::press::Pressable::new(key.to_owned(), tr("git.bulk.select"))
         .frame(row())
         .checked(selected)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .justify(Justify::End)
         .align(Align::Center)
         .child(el)
@@ -172,17 +171,20 @@ fn operation_label(kind: OperationKind) -> &'static str {
 /// A card that says what state the repository is in, with what can be done about it.
 fn operation_card(title: &str, lines: Vec<String>, pills: El, inner: f32) -> (El, f32) {
     let tone = git_color(ScmKind::Modified);
-    let h = 10.0 + 18.0 + lines.len() as f32 * 15.0 + 6.0 + PILL_H + 10.0;
+    let h = 3.0 * SPACE_MD + (1 + lines.len()) as f32 * LINE_H_SMALL + PILL_H;
     let mut card = col()
         .key("scm.op")
         .size(Size::Fixed(inner), Size::Fixed(h))
         .fill(mix_alpha(tone, 10.0, 255))
         .border(mix_alpha(tone, 45.0, 255), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG))
+        .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
         .child(
             row()
-                .size(Size::Fixed(inner - 20.0), Size::Fixed(18.0))
+                .size(
+                    Size::Fixed(inner - 2.0 * SPACE_MD),
+                    Size::Fixed(LINE_H_SMALL),
+                )
                 .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(El::icon(glyphs::WARNING, ICON_SM, tone))
@@ -193,16 +195,17 @@ fn operation_card(title: &str, lines: Vec<String>, pills: El, inner: f32) -> (El
                         fg_text(),
                     )
                     .semibold()
-                    .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     for line in lines {
-        card = card.child(
-            El::text(line, FS_TINY, muted()).size(Size::Fixed(inner - 20.0), Size::Fixed(15.0)),
-        );
+        card = card.child(El::text(line, FS_CAPTION, muted()).size(
+            Size::Fixed(inner - 2.0 * SPACE_MD),
+            Size::Fixed(LINE_H_SMALL),
+        ));
     }
     card = card
-        .child(row().size(Size::Fixed(1.0), Size::Fixed(6.0)))
+        .child(row().size(Size::Fixed(1.0), Size::Fixed(SPACE_MD)))
         .child(pills);
     (card, h)
 }
@@ -214,12 +217,12 @@ fn found_banner(state: &State, kind: OperationKind, contents: &[String], inner: 
     let title = tr_args("git.op.found", &[("what", Arg::Str(&what))]);
     let lines = contents
         .iter()
-        .map(|line| fit_text(line, FS_TINY, inner - 20.0, false))
+        .map(|line| fit_text(line, FS_CAPTION, inner - 2.0 * SPACE_MD, false))
         .collect();
     let mine = tr("git.op.mine");
     let pills = row()
         .size(
-            Size::Fixed(pill_w(&mine).min(inner - 20.0)),
+            Size::Fixed(pill_w(&mine).min(inner - 2.0 * SPACE_MD)),
             Size::Fixed(PILL_H),
         )
         .child(pill(
@@ -290,8 +293,11 @@ pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
     }
     pill_widths.push(pill_w(&tr("git.op.abort")));
     let pills_w = pill_widths.iter().sum::<f32>() + 6.0 * (pill_widths.len() - 1) as f32;
-    let pills = pills.size(Size::Fixed(pills_w.min(inner - 20.0)), Size::Fixed(PILL_H));
-    let hint_lines: Vec<String> = wrap_to_width(&hint, FS_TINY, inner - 20.0, false)
+    let pills = pills.size(
+        Size::Fixed(pills_w.min(inner - 2.0 * SPACE_MD)),
+        Size::Fixed(PILL_H),
+    );
+    let hint_lines: Vec<String> = wrap_to_width(&hint, FS_CAPTION, inner - 2.0 * SPACE_MD, false)
         .into_iter()
         .take(2)
         .collect();
@@ -335,7 +341,7 @@ pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
         .take(2)
         .collect();
     // Pills flow onto lines of at most `inner - 20` wide.
-    let avail = inner - 20.0;
+    let avail = inner - 2.0 * SPACE_MD;
     let mut lines: Vec<Vec<RecoveryAction>> = vec![Vec::new()];
     let mut used = 0.0_f32;
     for action in &recovery.actions {
@@ -349,29 +355,24 @@ pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
             last.push(*action);
         }
     }
-    let h = 10.0 + title_lines.len() as f32 * 17.0 + 8.0 + lines.len() as f32 * 28.0 + 4.0;
+    let title_h = title_lines.len() as f32 * LINE_H_SMALL;
+    let h = 2.0 * SPACE_MD + title_h + lines.len() as f32 * (PILL_H + SPACE_XS) + SPACE_XS;
     let mut card = col()
         .key("scm.recovery")
         .size(Size::Fixed(inner), Size::Fixed(h))
         .fill(mix_alpha(tone, 8.0, 255))
         .border(mix_alpha(tone, 40.0, 255), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(SPACE_LG, SPACE_LG, SPACE_LG, 0.0));
+        .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, 0.0));
     let mut head = row()
-        .size(
-            Size::Fixed(avail),
-            Size::Fixed(title_lines.len() as f32 * 17.0),
-        )
+        .size(Size::Fixed(avail), Size::Fixed(title_h))
         .gap(SPACE_SM);
-    let mut text = col().size(
-        Size::Fixed(avail - 22.0),
-        Size::Fixed(title_lines.len() as f32 * 17.0),
-    );
+    let mut text = col().size(Size::Fixed(avail - 22.0), Size::Fixed(title_h));
     for line in title_lines {
         text = text.child(
             El::text(line, FS_SMALL, fg_text())
                 .semibold()
-                .size(Size::Fixed(avail - 22.0), Size::Fixed(17.0)),
+                .size(Size::Fixed(avail - 22.0), Size::Fixed(LINE_H_SMALL)),
         );
     }
     // The 24px target hangs over the head row's top-right corner (inside the card's padding).
@@ -383,7 +384,7 @@ pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
                 &tr("scm.dismiss"),
                 icons::svg(AppIcon::Close),
             )
-            .icon_size(ICON_XS)
+            .icon_size(ICON_SM)
             .ink(muted())
             .radius(crate::view::theme::RADIUS_NONE),
             |s: &mut State| s.scm_recovery_dismiss(),
@@ -395,7 +396,7 @@ pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
         .child(row().size(Size::Fixed(1.0), Size::Fixed(8.0)));
     for line in lines {
         let mut r = row()
-            .size(Size::Fixed(avail), Size::Fixed(28.0))
+            .size(Size::Fixed(avail), Size::Fixed(CONTROL))
             .gap(SPACE_SM)
             .align(Align::Center);
         for action in line {

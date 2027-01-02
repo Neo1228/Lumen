@@ -11,9 +11,10 @@ use crate::view::settings::rows::{
     settings_info_row, settings_select_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, short_time_ago, text_width_px};
-use crate::view::theme::FS_BODY;
-use crate::view::theme::ICON_LG;
-use crate::view::theme::{FS_LABEL, FS_SMALL, SPACE_2XS, SPACE_LG, dim, fg_body, green};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, LINE_H_BODY, LINE_H_SMALL,
+    ROW_DETAIL_H, SPACE_MD, SPACE_XS, dim, fg_body, green,
+};
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::small_button;
 use lumen_core::timeutil::now_secs;
@@ -75,21 +76,21 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
             let mark = crate::view::brand_marks::mark_el(&profile.provider, ICON_MARK, fg_body());
             let budget = budget - mark.as_ref().map_or(0.0, |_| ICON_MARK + 10.0);
             let text = col()
-                .size(Size::Grow(1.0), Size::Fixed(40.0))
+                .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
                 .justify(Justify::Center)
-                .gap(SPACE_2XS)
+                .gap(SPACE_XS)
                 .child(
-                    El::text(fit_text(&name, 13.0, budget, false), FS_BODY, fg_body())
-                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                    El::text(fit_text(&name, FS_BODY, budget, false), FS_BODY, fg_body())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                 )
                 .child(
-                    El::text(fit_text(&detail, FS_LABEL, budget, false), FS_LABEL, dim())
-                        .size(Size::Grow(1.0), Size::Fixed(17.0)),
+                    El::text(fit_text(&detail, FS_SMALL, budget, false), FS_SMALL, dim())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 );
             let line = row()
-                .size(Size::Grow(1.0), Size::Fixed(40.0))
+                .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
                 .align(Align::Center)
-                .gap(SPACE_LG);
+                .gap(SPACE_MD);
             match mark {
                 Some(mark) => line.child(mark),
                 None => line,
@@ -132,7 +133,7 @@ fn cli_account_row(
     if account.active {
         trailing.push(status_word("settings.active", green(), use_slot_w()));
     } else if !account.signed_in {
-        trailing.push(row().size(Size::Fixed(use_slot_w()), Size::Fixed(24.0)));
+        trailing.push(row().size(Size::Fixed(use_slot_w()), Size::Fixed(CONTROL_COMPACT)));
     } else {
         let id = account.id.clone();
         trailing.push(
@@ -184,16 +185,16 @@ fn cli_entry_row(cols: SettingsCols, name: String, detail: String, trailing: Vec
         40.0,
         move |budget| {
             col()
-                .size(Size::Grow(1.0), Size::Fixed(40.0))
+                .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
                 .justify(Justify::Center)
-                .gap(SPACE_2XS)
+                .gap(SPACE_XS)
                 .child(
-                    El::text(fit_text(&name, 13.0, budget, false), FS_BODY, fg_body())
-                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                    El::text(fit_text(&name, FS_BODY, budget, false), FS_BODY, fg_body())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                 )
                 .child(
-                    El::text(fit_text(&detail, FS_LABEL, budget, false), FS_LABEL, dim())
-                        .size(Size::Grow(1.0), Size::Fixed(17.0)),
+                    El::text(fit_text(&detail, FS_SMALL, budget, false), FS_SMALL, dim())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 )
         },
         trailing,
@@ -255,7 +256,7 @@ fn cli_section(state: &State, kp: &str, cols: SettingsCols, kind: CliKind) -> Ve
             .on_press(move |s: &mut State| s.cli_account_select(kind, None)),
         );
     }
-    trailing.push(row().size(Size::Fixed(OVERFLOW_W), Size::Fixed(24.0)));
+    trailing.push(row().size(Size::Fixed(OVERFLOW_W), Size::Fixed(CONTROL_COMPACT)));
     out.push(cli_entry_row(
         cols,
         tr("settings_a.accounts.cli_default_name"),
@@ -309,14 +310,14 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         .collect();
     let search_row = row()
         .key(format!("{kp}settings.accounts.search"))
-        .size(Size::Fixed(cols.content_w), Size::Fixed(36.0))
+        .size(Size::Fixed(cols.content_w), Size::Fixed(CONTROL_LARGE))
         .child(crate::view::settings::fields::search_field(
             state,
             kp,
             SettingsField::AccountSearch,
             "settings_a.accounts.search_placeholder",
             cols.content_w,
-            36.0,
+            CONTROL_LARGE,
         ));
     out.push(anchored(state, kp, "accounts-search", search_row));
     let active_note = tr_args(
@@ -550,7 +551,7 @@ fn footer_rows(state: &State) -> Vec<El> {
                 ("text", Arg::Str(&note.text)),
                 (
                     "session",
-                    Arg::Str(&fit_text(&note.session, FS_LABEL, 160.0, false)),
+                    Arg::Str(&fit_text(&note.session, FS_SMALL, 160.0, false)),
                 ),
                 ("age", Arg::Str(&age)),
             ],
@@ -576,7 +577,7 @@ fn form_opener(state: &State, kp: &str) -> El {
         kp,
         "accounts-form",
         row()
-            .size(Size::Fixed(width), Size::Fixed(32.0))
+            .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
             .align(Align::Center)
             .child(button),
     )

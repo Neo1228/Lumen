@@ -4,10 +4,10 @@
 //! column, translucent right inspector (workspace files or file viewer).
 
 use crate::state::PageKind;
+use crate::theme_tokens::SPACE_LG;
 use crate::theme_tokens::SPACE_XS;
-use crate::theme_tokens::{HAIRLINE, SPACE_LG_PLUS};
-use crate::view::theme::RADIUS_LG;
 use crate::view::widgets::press::Pressable;
+use crate::view::widgets::{line_label, line_label_medium};
 use lumen_framework::Cx;
 
 use self::browser::browser_overlay;
@@ -26,7 +26,8 @@ use self::tasks_page::tasks_page;
 use self::text::fit_text;
 use self::theme::{FS_BODY, FS_SMALL, RADIUS_MD, fg_text, muted};
 use self::theme::{bg, canvas};
-use self::widgets::{fixed_label, fixed_label_medium, is_hovered, lift};
+use self::widgets::{is_hovered, lift};
+use crate::view::theme::CONTROL_INNER;
 
 pub(crate) mod about_dialog;
 pub(crate) mod access;
@@ -314,20 +315,18 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         let mut body = col()
             .size(Size::Fixed(card_w), Size::Fixed(card_h))
             .justify(Justify::Center)
-            .gap(HAIRLINE)
-            .padding(Edges::xy(SPACE_LG_PLUS, SPACE_XS))
-            .child(fixed_label_medium(
+            .gap(0.0)
+            .padding(Edges::xy(SPACE_LG, SPACE_XS))
+            .child(line_label_medium(
                 &fit_text(&name, FS_BODY, card_w - 48.0, true),
                 FS_BODY,
                 fg_text(),
-                18.0,
             ));
         if !branch.is_empty() {
-            body = body.child(fixed_label(
+            body = body.child(line_label(
                 &fit_text(&branch, FS_SMALL, card_w - 48.0, false),
                 FS_SMALL,
                 muted(),
-                16.0,
             ));
         }
         let mut preview = row()
@@ -346,9 +345,9 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
             preview = preview.child(
                 row()
                     .key("ws.drag.count")
-                    .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                    .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
                     .fill(t().accent)
-                    .radius(RADIUS_LG)
+                    .radius(RADIUS_MD)
                     .center()
                     .absolute(card_w - 28.0, 4.0)
                     .child(El::text(count.to_string(), FS_SMALL, t().on_accent)),

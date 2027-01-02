@@ -1,7 +1,11 @@
 //! The pull request side column: reviewers, assignees, labels and other sections.
 
 use super::*;
-use crate::view::theme::{SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_LG, ICON_MD,
+    ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, SPACE_2XL, SPACE_LG, SPACE_MD,
+    SPACE_SM, SPACE_XS, TEXT_PAIR_H, accent, canvas, divider, green, muted, over, red, yellow,
+};
 use crate::view::widgets::surfaces::Banner;
 
 pub(super) fn pr_detail_sections(
@@ -120,7 +124,7 @@ pub(super) fn conversation_right(
     let mut column = col()
         .key(format!("{key_prefix}pr.conversation_right"))
         .size(Size::Fixed(width), Size::Auto)
-        .gap(SPACE_3XL);
+        .gap(SPACE_2XL);
     let mut heights: Vec<f32> = Vec::new();
 
     let mut push = |(section, h): (El, f32)| {
@@ -147,12 +151,17 @@ fn assignee_section(
     // Assignees.
     let assignees_editor =
         super::super::forge_pr_edit::list_editor(state, PrEditScope::Assignees, width, key_prefix);
-    let mut assignees = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_SM);
+    let mut assignees = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_XS);
     assignees = assignees.child(section_heading(
         &format!("{key_prefix}pr.assignees_heading"),
         &tr("git.forge.pr.assignees"),
         width,
-        super::super::forge_pr_edit::edit_pencil(state, PrEditScope::Assignees, key_prefix, 20.0),
+        super::super::forge_pr_edit::edit_pencil(
+            state,
+            PrEditScope::Assignees,
+            key_prefix,
+            CONTROL_INNER,
+        ),
     ));
     let assignees_editor_h = assignees_editor.as_ref().map(|(_, h)| *h);
     if let Some((editor, _)) = assignees_editor {
@@ -168,7 +177,7 @@ fn assignee_section(
             .key(format!("{key_prefix}pr.assignees"))
             .role("list")
             .label(tr("git.forge.pr.assignees"))
-            .gap(SPACE_SM);
+            .gap(SPACE_XS);
         for (index, assignee) in detail.assignees.iter().enumerate() {
             list = list.child(avatar_row(
                 &format!("{key_prefix}pr.assignee.{index}"),
@@ -178,13 +187,14 @@ fn assignee_section(
         assignees = assignees.child(list);
     }
     let assignees_h = if let Some(editor_h) = assignees_editor_h {
-        20.0 + 6.0 + editor_h
+        LINE_H_BODY + SPACE_XS + editor_h
     } else if detail.assignees.is_empty() {
-        20.0 + 6.0 + 20.0
+        2.0 * LINE_H_BODY + SPACE_XS
     } else {
-        20.0 + 6.0
-            + detail.assignees.len() as f32 * 24.0
-            + detail.assignees.len().saturating_sub(1) as f32 * 6.0
+        LINE_H_BODY
+            + SPACE_XS
+            + detail.assignees.len() as f32 * CONTROL_COMPACT
+            + detail.assignees.len().saturating_sub(1) as f32 * SPACE_XS
     };
     (
         assignees.size(Size::Fixed(width), Size::Fixed(assignees_h)),
@@ -201,12 +211,17 @@ fn reviewer_section(
     // Reviewers (pull requests only).
     let reviewers_editor =
         super::super::forge_pr_edit::list_editor(state, PrEditScope::Reviewers, width, key_prefix);
-    let mut reviewers = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_SM);
+    let mut reviewers = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_XS);
     reviewers = reviewers.child(section_heading(
         &format!("{key_prefix}pr.reviewers_heading"),
         &tr("forge.pr.reviewers.heading"),
         width,
-        super::super::forge_pr_edit::edit_pencil(state, PrEditScope::Reviewers, key_prefix, 20.0),
+        super::super::forge_pr_edit::edit_pencil(
+            state,
+            PrEditScope::Reviewers,
+            key_prefix,
+            CONTROL_INNER,
+        ),
     ));
     let reviewers_editor_h = reviewers_editor.as_ref().map(|(_, h)| *h);
     if let Some((editor, _)) = reviewers_editor {
@@ -222,7 +237,7 @@ fn reviewer_section(
             .key(format!("{key_prefix}pr.reviewers"))
             .role("list")
             .label(tr("forge.pr.reviewers.heading"))
-            .gap(SPACE_SM);
+            .gap(SPACE_XS);
         for (index, reviewer) in detail.reviewers.iter().enumerate() {
             let word_key = format!("forge.pr.reviewers.{}", reviewer.state);
             let word = {
@@ -251,13 +266,14 @@ fn reviewer_section(
         reviewers = reviewers.child(list);
     }
     let reviewers_h = if let Some(editor_h) = reviewers_editor_h {
-        20.0 + 6.0 + editor_h
+        LINE_H_BODY + SPACE_XS + editor_h
     } else if detail.reviewers.is_empty() {
-        20.0 + 6.0 + 20.0
+        2.0 * LINE_H_BODY + SPACE_XS
     } else {
-        20.0 + 6.0
-            + detail.reviewers.len() as f32 * 24.0
-            + detail.reviewers.len().saturating_sub(1) as f32 * 6.0
+        LINE_H_BODY
+            + SPACE_XS
+            + detail.reviewers.len() as f32 * CONTROL_COMPACT
+            + detail.reviewers.len().saturating_sub(1) as f32 * SPACE_XS
     };
     (
         reviewers.size(Size::Fixed(width), Size::Fixed(reviewers_h)),
@@ -274,58 +290,63 @@ fn label_section(
     // Labels.
     let labels_editor =
         super::super::forge_pr_edit::list_editor(state, PrEditScope::Labels, width, key_prefix);
-    let mut labels = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_SM);
+    let mut labels = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_XS);
     labels = labels.child(section_heading(
         &format!("{key_prefix}pr.labels_heading"),
         &tr("git.forge.pr.labels"),
         width,
-        super::super::forge_pr_edit::edit_pencil(state, PrEditScope::Labels, key_prefix, 20.0),
+        super::super::forge_pr_edit::edit_pencil(
+            state,
+            PrEditScope::Labels,
+            key_prefix,
+            CONTROL_INNER,
+        ),
     ));
     let label_rows = labels_wrap(&detail.labels, width);
     let labels_h = if let Some((editor, editor_h)) = labels_editor {
         labels = labels.child(editor);
-        20.0 + 6.0 + editor_h
+        LINE_H_BODY + SPACE_XS + editor_h
     } else if detail.labels.is_empty() {
         labels = labels.child(
             El::text(tr("git.forge.pr.no_labels"), FS_BODY, muted())
                 .fit_content()
                 .height(Size::Fixed(20.0)),
         );
-        20.0 + 6.0 + 20.0
+        2.0 * LINE_H_BODY + SPACE_XS
     } else {
         let rows = label_rows.len() as f32;
         let mut list = col()
             .key(format!("{key_prefix}pr.labels"))
             .role("list")
             .label(tr("git.forge.pr.labels"))
-            .gap(SPACE_SM);
+            .gap(SPACE_XS);
         for (index, names) in label_rows.iter().enumerate() {
             let mut line_el = row()
-                .size(Size::Fixed(width), Size::Fixed(22.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
                 .gap(SPACE_SM);
             for (offset, name) in names.iter().enumerate() {
-                let shown = fit_text(name, FS_TINY, width - 14.0, false);
-                let w = text_width(&shown, FS_TINY, false).ceil() + 15.0;
+                let shown = fit_text(name, FS_CAPTION, width - 14.0, false);
+                let w = text_width(&shown, FS_CAPTION, false).ceil() + 15.0;
                 line_el = line_el.child(
                     row()
                         .key(format!("{key_prefix}pr.label.{}", index * 1000 + offset))
                         .role("listitem")
                         .label(name.clone())
-                        .size(Size::Fixed(w), Size::Fixed(22.0))
+                        .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                         .fill(over(t().wash, canvas()))
                         .border(divider(), 1.0)
-                        .radius(RADIUS_CARD)
+                        .radius(RADIUS_LG)
                         .center()
                         .child(
-                            El::text(shown, FS_TINY, fg_text())
-                                .size(Size::Fixed(w - 14.0), Size::Fixed(16.0)),
+                            El::text(shown, FS_CAPTION, fg_text())
+                                .size(Size::Fixed(w - 14.0), Size::Fixed(LINE_H_SMALL)),
                         ),
                 );
             }
             list = list.child(line_el);
         }
         labels = labels.child(list);
-        20.0 + 6.0 + rows * 22.0 + (rows - 1.0).max(0.0) * 6.0
+        LINE_H_BODY + SPACE_XS + rows * CONTROL_COMPACT + (rows - 1.0).max(0.0) * SPACE_XS
     };
     (
         labels.size(Size::Fixed(width), Size::Fixed(labels_h)),
@@ -337,8 +358,8 @@ fn label_section(
 fn checks_section(state: &State, width: f32, key_prefix: &str) -> (El, f32) {
     // Checks card.
     let card_w = width;
-    let header_h = 54.0;
-    let row_h = 32.0;
+    let header_h = TEXT_PAIR_H + 2.0 * SPACE_MD;
+    let row_h = CONTROL_LARGE;
     let checks = &state.forge_pr().checks;
     let rows_h = checks.len().max(1) as f32 * row_h;
     let checks_h = 2.0 + header_h + 1.0 + rows_h;
@@ -352,12 +373,12 @@ fn checks_section(state: &State, width: f32, key_prefix: &str) -> (El, f32) {
     } else if rerun_icon_only {
         24.0
     } else {
-        (12.0 + 12.0 + 4.0 + text_width(&rerun_label, FS_TINY, true).ceil() + 12.0).ceil()
+        (12.0 + 12.0 + 4.0 + text_width(&rerun_label, FS_CAPTION, true).ceil() + 12.0).ceil()
     };
     let rerun_gap = if can_rerun { 10.0 } else { 0.0 };
     let header_col_w =
         (card_w - 2.0 - 24.0 - 16.0 - 10.0 - 24.0 - 10.0 - rerun_w - rerun_gap).max(40.0);
-    let summary_shown = fit_text(&summary_label, FS_TINY, header_col_w, false);
+    let summary_shown = fit_text(&summary_label, FS_CAPTION, header_col_w, false);
     let mut card = col()
         .key(format!("{key_prefix}pr.checks_card"))
         .role("list")
@@ -365,13 +386,13 @@ fn checks_section(state: &State, width: f32, key_prefix: &str) -> (El, f32) {
         .size(Size::Fixed(card_w), Size::Fixed(checks_h))
         .fill(t().surface_raised)
         .border(divider(), 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .clip()
         .child(
             row()
                 .size(Size::Fixed(card_w - 2.0), Size::Fixed(header_h))
-                .padding(Edges::xy(SPACE_XL, SPACE_LG))
-                .gap(SPACE_LG)
+                .padding(Edges::xy(SPACE_LG, SPACE_MD))
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(El::icon(
                     icons::svg(AppIcon::CircleCheck),
@@ -380,18 +401,18 @@ fn checks_section(state: &State, width: f32, key_prefix: &str) -> (El, f32) {
                 ))
                 .child(
                     col()
-                        .size(Size::Grow(1.0), Size::Fixed(34.0))
+                        .size(Size::Grow(1.0), Size::Fixed(TEXT_PAIR_H))
                         .gap(0.0)
                         .child({
                             let title = tr("forge.checks.checks");
                             let w = text_width(&title, FS_BODY, true).ceil() + 2.0;
                             El::text(title, FS_BODY, fg_text())
                                 .semibold()
-                                .size(Size::Fixed(w), Size::Fixed(18.0))
+                                .size(Size::Fixed(w), Size::Fixed(LINE_H_BODY))
                         })
                         .child(
-                            El::text(summary_shown, FS_TINY, muted())
-                                .size(Size::Fixed(header_col_w), Size::Fixed(16.0)),
+                            El::text(summary_shown, FS_CAPTION, muted())
+                                .size(Size::Fixed(header_col_w), Size::Fixed(LINE_H_SMALL)),
                         ),
                 )
                 .child(crate::view::widgets::controls::icon_button(
@@ -414,7 +435,7 @@ fn checks_section(state: &State, width: f32, key_prefix: &str) -> (El, f32) {
                     )
                     .build(
                         row()
-                            .size(Size::Fixed(rerun_w), Size::Fixed(24.0))
+                            .size(Size::Fixed(rerun_w), Size::Fixed(CONTROL_COMPACT))
                             .border(t().border_raised, 1.0)
                             .radius(RADIUS_MD)
                             .gap(SPACE_XS)
@@ -424,11 +445,11 @@ fn checks_section(state: &State, width: f32, key_prefix: &str) -> (El, f32) {
                         |s: &mut State| s.forge_pr_lifecycle(PrLifecycle::RerunChecks),
                     );
                     if !rerun_icon_only {
-                        let lw = text_width(&rerun_label, FS_TINY, true).ceil() + 2.0;
+                        let lw = text_width(&rerun_label, FS_CAPTION, true).ceil() + 2.0;
                         rerun = rerun.child(
-                            El::text(rerun_label.clone(), FS_TINY, fg_text())
+                            El::text(rerun_label.clone(), FS_CAPTION, fg_text())
                                 .medium()
-                                .size(Size::Fixed(lw), Size::Fixed(16.0)),
+                                .size(Size::Fixed(lw), Size::Fixed(LINE_H_SMALL)),
                         );
                     }
                     el.child(rerun)
@@ -443,7 +464,7 @@ fn checks_section(state: &State, width: f32, key_prefix: &str) -> (El, f32) {
         card = card.child(
             row()
                 .size(Size::Fixed(card_w - 2.0), Size::Fixed(row_h))
-                .padding(Edges::xy(SPACE_XL, 0.0))
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(
                     El::text(tr("forge.checks.none"), FS_SMALL, muted())
@@ -474,7 +495,7 @@ fn side_check_row(
 ) -> El {
     let tone = check_tone(check);
     let label = tone.label();
-    let label_w = text_width(&label, FS_TINY, false).ceil() + 2.0;
+    let label_w = text_width(&label, FS_CAPTION, false).ceil() + 2.0;
     let name_budget = (card_w - 2.0 - 24.0 - 14.0 - 12.0 - label_w - 24.0).max(24.0);
     let shown_name = fit_middle(&check.name, FS_BODY, name_budget, true);
     let name_w = text_width(&shown_name, FS_BODY, true).ceil() + 2.0;
@@ -482,6 +503,7 @@ fn side_check_row(
     row()
         .key(format!("{key_prefix}pr.side_check.{index}"))
         .role("listitem")
+        .control()
         .focusable(true)
         .label(tr_args(
             "forge.comment_meta",
@@ -491,7 +513,7 @@ fn side_check_row(
             ],
         ))
         .size(Size::Fixed(card_w - 2.0), Size::Fixed(row_h))
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .on_press(|s: &mut State| s.set_forge_pr_tab(PrTab::Checks))
@@ -500,10 +522,13 @@ fn side_check_row(
         .child(
             El::text(shown_name, FS_BODY, fg_text())
                 .medium()
-                .size(Size::Fixed(name_w), Size::Fixed(18.0)),
+                .size(Size::Fixed(name_w), Size::Fixed(LINE_H_BODY)),
         )
         .child(spacer())
-        .child(El::text(label, FS_TINY, muted()).size(Size::Fixed(label_w), Size::Fixed(16.0)))
+        .child(
+            El::text(label, FS_CAPTION, muted())
+                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
+        )
         .child(El::icon(
             icons::svg(AppIcon::ChevronRight),
             ICON_SM,
@@ -516,8 +541,8 @@ pub(super) fn labels_wrap(labels: &[String], width: f32) -> Vec<Vec<String>> {
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut used = 0.0_f32;
     for name in labels {
-        let shown = fit_text(name, FS_TINY, (width - 14.0).max(20.0), false);
-        let w = text_width(&shown, FS_TINY, false).ceil() + 15.0;
+        let shown = fit_text(name, FS_CAPTION, (width - 14.0).max(20.0), false);
+        let w = text_width(&shown, FS_CAPTION, false).ceil() + 15.0;
         if rows.is_empty() || used + w > width {
             rows.push(Vec::new());
             used = 0.0;
@@ -533,16 +558,16 @@ pub(super) fn labels_wrap(labels: &[String], width: f32) -> Vec<Vec<String>> {
 /// Uppercase 11px section heading with a right-aligned edit pencil (when the page is editable).
 pub(super) fn section_heading(key: &str, label: &str, width: f32, edit: Option<El>) -> El {
     let upper = label.to_uppercase();
-    let upper_w = text_width(&upper, FS_TINY, true).ceil() + 2.0;
+    let upper_w = text_width(&upper, FS_CAPTION, true).ceil() + 2.0;
     row()
         .key(key.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(20.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_INNER))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(
-            El::text(upper, FS_TINY, muted())
+            El::text(upper, FS_CAPTION, muted())
                 .semibold()
-                .size(Size::Fixed(upper_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(upper_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(spacer())
         .then_if(edit.is_some(), |el| match edit {
@@ -556,7 +581,7 @@ pub(super) fn avatar_row(key: &str, name: &str) -> El {
     row()
         .key(key.to_owned())
         .role("listitem")
-        .size(Size::Fixed(1.0), Size::Fixed(24.0))
+        .size(Size::Fixed(1.0), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(crate::view::widgets::blob::blob_avatar(name, name, 24.0))
@@ -564,7 +589,7 @@ pub(super) fn avatar_row(key: &str, name: &str) -> El {
             let w = text_width(name, FS_BODY, true).ceil() + 2.0;
             El::text(name, FS_BODY, fg_text())
                 .medium()
-                .size(Size::Fixed(w), Size::Fixed(18.0))
+                .size(Size::Fixed(w), Size::Fixed(LINE_H_BODY))
         })
 }
 
@@ -584,17 +609,18 @@ pub(super) fn avatar_row_with_state(
             "forge.comment_meta",
             &[("author", Arg::Str(name)), ("created_at", Arg::Str(word))],
         ))
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(crate::view::widgets::blob::blob_avatar(name, name, 24.0))
         .child(
             El::text(fit_text(name, FS_BODY, name_w, true), FS_BODY, fg_text())
                 .medium()
-                .size(Size::Fixed(name_w), Size::Fixed(18.0)),
+                .size(Size::Fixed(name_w), Size::Fixed(LINE_H_BODY)),
         )
         .child(spacer())
         .child(
-            El::text(word.to_owned(), FS_SMALL, tone).size(Size::Fixed(word_w), Size::Fixed(16.0)),
+            El::text(word.to_owned(), FS_SMALL, tone)
+                .size(Size::Fixed(word_w), Size::Fixed(LINE_H_SMALL)),
         )
 }

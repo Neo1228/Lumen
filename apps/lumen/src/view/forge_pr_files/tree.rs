@@ -1,9 +1,13 @@
 //! The changed-file tree sidebar.
 
 use super::*;
-use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, canvas, edges,
+    fg_text, over,
+};
 
-pub(super) const TREE_ROW_H: f32 = 24.0;
+pub(super) const TREE_ROW_H: f32 = CONTROL_COMPACT;
 
 pub(super) struct PrTreeDir {
     pub(super) name: String,
@@ -147,13 +151,13 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
     let head_key = format!("{key_prefix}pr.tree.collapse");
     let head_hover = is_hovered(state, &head_key);
     let header = row()
-        .size(Size::Fixed(width), Size::Fixed(32.0))
-        .padding(edges(SPACE_LG, 0.0, SPACE_SM, 0.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
+        .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
         .align(Align::Center)
         .child(
-            El::text(tr("forge.pr.tab_files").to_uppercase(), FS_MICRO, muted())
+            El::text(tr("forge.pr.tab_files").to_uppercase(), FS_CAPTION, muted())
                 .semibold()
-                .size(Size::Auto, Size::Fixed(14.0)),
+                .size(Size::Auto, Size::Fixed(LINE_H_SMALL)),
         )
         .child(spacer())
         .child(crate::view::widgets::hit_target(
@@ -163,7 +167,7 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
             )
             .build(row(), |s: &mut State| s.pr_toggle_file_tree()),
             row()
-                .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
                 .fill(if head_hover {
                     t().selected
                 } else {
@@ -216,7 +220,7 @@ fn tree_row(state: &State, item: &PrTreeRow, width: f32, key_prefix: &str) -> El
             let name_budget = (width - indent - 14.0 - 4.0 - 12.0 - 16.0 - 8.0).max(20.0);
             let shown = fit_text(name, FS_SMALL, name_budget, false);
             let count_text = count.to_string();
-            let count_w = text_width(&count_text, FS_MICRO, false).ceil() + 1.0;
+            let count_w = text_width(&count_text, FS_CAPTION, false).ceil() + 1.0;
 
             crate::view::widgets::press::Pressable::new(key, path.clone())
                 .rest(if hovered {
@@ -228,7 +232,7 @@ fn tree_row(state: &State, item: &PrTreeRow, width: f32, key_prefix: &str) -> El
                     row()
                         .checked(!*collapsed)
                         .size(Size::Fixed(width), Size::Fixed(row_h))
-                        .padding(edges(indent, 0.0, SPACE_XL, 0.0))
+                        .padding(edges(indent, 0.0, SPACE_LG, 0.0))
                         .gap(SPACE_XS)
                         .align(Align::Center)
                         .child(El::icon(
@@ -241,11 +245,11 @@ fn tree_row(state: &State, item: &PrTreeRow, width: f32, key_prefix: &str) -> El
                             muted(),
                         ))
                         .child(El::icon(icons::svg(AppIcon::Folder), ICON_MD, muted()))
-                        .child(fixed_label(&shown, FS_SMALL, fg_text(), 16.0))
+                        .child(fixed_label(&shown, FS_SMALL, fg_text(), LINE_H_SMALL))
                         .child(spacer())
                         .child(
-                            El::text(count_text, FS_MICRO, muted())
-                                .size(Size::Fixed(count_w), Size::Fixed(14.0)),
+                            El::text(count_text, FS_CAPTION, muted())
+                                .size(Size::Fixed(count_w), Size::Fixed(LINE_H_SMALL)),
                         ),
                     move |s: &mut State| s.pr_toggle_dir(&dir_path),
                 )
@@ -269,7 +273,7 @@ fn tree_row(state: &State, item: &PrTreeRow, width: f32, key_prefix: &str) -> El
             let hint_w = if full_dir.is_empty() {
                 0.0
             } else {
-                text_width(full_dir, FS_TINY, false).min(76.0).ceil() + 1.0
+                text_width(full_dir, FS_CAPTION, false).min(76.0).ceil() + 1.0
             };
             let name_budget = (width
                 - indent
@@ -295,7 +299,7 @@ fn tree_row(state: &State, item: &PrTreeRow, width: f32, key_prefix: &str) -> El
                 .build(
                     row()
                         .size(Size::Fixed(width), Size::Fixed(row_h))
-                        .padding(edges(indent, 0.0, SPACE_XL, 0.0))
+                        .padding(edges(indent, 0.0, SPACE_LG, 0.0))
                         .gap(SPACE_XS)
                         .align(Align::Center)
                         .child(El::icon(
@@ -305,15 +309,16 @@ fn tree_row(state: &State, item: &PrTreeRow, width: f32, key_prefix: &str) -> El
                         ))
                         .child(
                             El::text(shown, FS_SMALL, fg_text())
-                                .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+                                .size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)),
                         ),
                     move |s: &mut State| s.pr_toggle_file(idx),
                 );
             if !full_dir.is_empty() && hint_w > 8.0 {
-                let hint = fit_text(full_dir, FS_TINY, hint_w - 1.0, false);
-                let hw = text_width(&hint, FS_TINY, false).ceil() + 1.0;
+                let hint = fit_text(full_dir, FS_CAPTION, hint_w - 1.0, false);
+                let hw = text_width(&hint, FS_CAPTION, false).ceil() + 1.0;
                 row_el = row_el.child(
-                    El::text(hint, FS_TINY, muted()).size(Size::Fixed(hw), Size::Fixed(16.0)),
+                    El::text(hint, FS_CAPTION, muted())
+                        .size(Size::Fixed(hw), Size::Fixed(LINE_H_SMALL)),
                 );
             }
             row_el = row_el.child(spacer()).child(
@@ -321,9 +326,9 @@ fn tree_row(state: &State, item: &PrTreeRow, width: f32, key_prefix: &str) -> El
                     .size(Size::Fixed(letter_w), Size::Fixed(row_h))
                     .center()
                     .child(
-                        El::text(letter, FS_MICRO, color)
+                        El::text(letter, FS_CAPTION, color)
                             .bold()
-                            .size(Size::Fixed(10.0), Size::Fixed(14.0)),
+                            .size(Size::Fixed(10.0), Size::Fixed(LINE_H_SMALL)),
                     ),
             );
             row_el
@@ -347,7 +352,7 @@ fn tree_filter_row(state: &State, (width, filter_h): (f32, f32), key_prefix: &st
         .role("textbox")
         .label(tr("inspector.files.filter"))
         .focusable(true)
-        .size(Size::Fixed(field_w), Size::Fixed(28.0))
+        .size(Size::Fixed(field_w), Size::Fixed(CONTROL))
         .fill(if t().dark {
             over(t().wash, canvas())
         } else {
@@ -397,7 +402,7 @@ fn tree_filter_row(state: &State, (width, filter_h): (f32, f32), key_prefix: &st
 
     row()
         .size(Size::Fixed(width), Size::Fixed(filter_h))
-        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(field)

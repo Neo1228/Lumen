@@ -1,6 +1,7 @@
 //! Natural text widths from glyph advances, and greedy word wrap.
 
 use super::*;
+use crate::view::theme::{FS_BODY as BODY, FS_SMALL as SMALL};
 
 /// Advance of printable ASCII (`0x20..=0x7e`) in the embedded sans at 13 px (measured with
 /// `the_glyph_table_matches_the_embedded_font` in `estimate.rs`).

@@ -1,8 +1,11 @@
 //! The read and edit code rows of the viewer, with gutter, diagnostics and scroll marks.
 
 use super::*;
-use crate::theme_tokens::SPACE_XL_PLUS;
-use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_SM, TARGET_MIN, code_line_h};
+use crate::theme_tokens::SPACE_LG;
+use crate::view::theme::{
+    ALPHA_FADED, ALPHA_PRESSED, ALPHA_SOFT, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, LINE_H_SMALL,
+    RADIUS_XS, SPACE_MD, TARGET_MIN, code_line_h, dim, edges, muted,
+};
 
 mod chrome;
 use chrome::{caret_popup, scroll_marks, sticky_row, truncated_note, visible_lines, wrap_chars};
@@ -28,7 +31,7 @@ fn fold_chevron(line_index: usize, glyph: &'static str, label: String, row_h: f3
             .absolute(0.0, ((row_h - TARGET_MIN) * 0.5).floor())
             .align(Align::Center)
             .child(
-                El::text(glyph, FS_TINY, muted())
+                El::text(glyph, FS_CAPTION, muted())
                     .size(Size::Fixed(12.0), Size::Fixed(LINE_H_SMALL)),
             ),
         move |s: &mut State| s.toggle_fold(line_index),
@@ -78,7 +81,7 @@ pub(super) fn viewer_line_row(flags: LineFlags, line: &str, row_h: f32) -> El {
     let line_row = row()
         .size(Size::Grow(1.0), Size::Fixed(row_h))
         .radius(RADIUS_XS)
-        .padding(Edges::xy(SPACE_LG, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(0.0)
         .align(Align::Center);
     if current_match {
@@ -136,7 +139,7 @@ pub(super) fn with_gutter_dot(
     line_row.child(
         row()
             .size(Size::Fixed(6.0), Size::Fixed(6.0))
-            .radius(RADIUS_CHIP)
+            .radius(RADIUS_XS)
             .fill(severity_color(*severity))
             .absolute(0.0, ((row_h - 6.0) * 0.5).floor()),
     )
@@ -144,7 +147,7 @@ pub(super) fn with_gutter_dot(
 
 /// The line number in the gutter column.
 pub(super) fn gutter_number(number: String) -> El {
-    El::mono(number, FS_CAPTION, dim()).size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL))
+    El::mono(number, FS_SMALL, dim()).size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL))
 }
 
 /// Source view: numbered, wrapped, syntax-tinted rows for the visible window only.
@@ -212,9 +215,9 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
     let mut text = EditorText::default();
     if viewer.lines.is_empty() && !extra_row {
         children.push(
-            El::text(tr("inspector.viewer.empty_file"), FS_LABEL, muted())
-                .size(Size::Grow(1.0), Size::Fixed(26.0))
-                .padding(Edges::xy(SPACE_XL_PLUS, 0.0)),
+            El::text(tr("inspector.viewer.empty_file"), FS_SMALL, muted())
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
+                .padding(Edges::xy(SPACE_LG, 0.0)),
         );
     } else {
         let first_visible = (scroll_top / row_h).ceil().max(0.0) as usize;
@@ -525,9 +528,7 @@ fn fold_row(
     );
 
     line_row
-        .child(
-            El::mono(number, FS_CAPTION, dim()).size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL)),
-        )
+        .child(El::mono(number, FS_SMALL, dim()).size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL)))
         .child(code_type(state, El::mono(placeholder, font_size, muted())))
         .child(fold_chevron(line_index, "▸", unfold, row_h))
 }
@@ -681,7 +682,7 @@ fn gutter_cell(number: String, row_h: f32, line_index: usize, first: bool) -> El
         .align(Align::Center)
         .child(gutter_number(number))
     } else {
-        El::mono(String::new(), FS_CAPTION, dim()).size(Size::Fixed(40.0), Size::Fixed(row_h))
+        El::mono(String::new(), FS_SMALL, dim()).size(Size::Fixed(40.0), Size::Fixed(row_h))
     }
 }
 
@@ -697,10 +698,10 @@ fn with_inline_blame(
         let left = 46.0 + mono_width(chunk, font_size) + 24.0;
         let room = (width - left - 20.0).max(0.0);
         if room >= 80.0 {
-            let shown = fit_text(&note, FS_CAPTION, room, false);
-            let shown_w = text_width_px(&shown, FS_CAPTION, false) + 1.0;
+            let shown = fit_text(&note, FS_SMALL, room, false);
+            let shown_w = text_width_px(&shown, FS_SMALL, false) + 1.0;
             line_row = line_row.child(
-                El::text(shown, FS_CAPTION, dim())
+                El::text(shown, FS_SMALL, dim())
                     .key(format!("viewer.blame.{line_index}"))
                     .absolute(left, (row_h - LINE_H_SMALL) * 0.5)
                     .size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)),

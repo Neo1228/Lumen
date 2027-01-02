@@ -1,12 +1,17 @@
 //! The jump dialog.
 
 use super::*;
-use crate::theme_tokens::HAIRLINE;
-use crate::theme_tokens::{SPACE_4XL, SPACE_XL_PLUS};
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
+use crate::theme_tokens::{SPACE_3XL, SPACE_LG};
+use crate::theme_tokens::{SPACE_MD, SPACE_SM};
 use crate::view::field::{FieldLook, query_line};
-use crate::view::theme::Elevation;
+use crate::view::theme::{
+    ALPHA_EDGE, ALPHA_FAINT, ALPHA_HOVER_STRONG, ALPHA_ROW_HOVER, ALPHA_TINT, CONTROL,
+    CONTROL_COMPACT, CONTROL_LARGE, Elevation, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL,
+    HAIRLINE, ICON_LG, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted,
+    over,
+};
 use crate::view::widgets::menu::MenuItem;
+use crate::view::widgets::{line_label, line_label_medium};
 
 /// Jump palette dialog: a 900px surface with a bordered 58px search field inset 12px that carries
 /// the Filter pill, uppercase section labels, 48px rows (status dot, bold name, age and branch,
@@ -18,21 +23,21 @@ pub(super) const JUMP_TOP_FRAC: f32 = 0.10;
 pub(super) const JUMP_TOP_MAX: f32 = 65.0;
 
 /// 12px with the 1px border folded into the inset.
-pub(super) const JUMP_INSET: f32 = 13.0;
+pub(super) const JUMP_INSET: f32 = SPACE_LG;
 
-pub(super) const JUMP_FIELD_H: f32 = 58.0;
+pub(super) const JUMP_FIELD_H: f32 = 56.0;
 
 pub(super) const JUMP_HEADER_H: f32 = JUMP_INSET + JUMP_FIELD_H;
 
-pub(super) const JUMP_FOOTER_H: f32 = 38.0;
+pub(super) const JUMP_FOOTER_H: f32 = CONTROL_LARGE;
 
-pub(super) const JUMP_CHIPS_H: f32 = 36.0;
+pub(super) const JUMP_CHIPS_H: f32 = CONTROL_LARGE;
 
-pub(super) const JUMP_LIST_PAD_BOTTOM: f32 = 10.0;
+pub(super) const JUMP_LIST_PAD_BOTTOM: f32 = SPACE_MD;
 
 pub(in super::super) const JUMP_ROW_H: f32 = 48.0;
 
-pub(in super::super) const JUMP_SECTION_H: f32 = 30.0;
+pub(in super::super) const JUMP_SECTION_H: f32 = CONTROL;
 
 pub(super) const JUMP_MAX_ROWS: usize = 14;
 
@@ -103,7 +108,7 @@ pub(super) fn jump_filter_menu(state: &State, left: f32, top: f32, width: f32, h
         .label(tr("picker.key.filter"))
         .size(
             Size::Fixed(JUMP_MENU_W),
-            Size::Fixed(2.0 * SPACE_MD + JumpFilter::ALL.len() as f32 * 26.0),
+            Size::Fixed(2.0 * SPACE_MD + JumpFilter::ALL.len() as f32 * CONTROL_COMPACT),
         );
     let item_w = JUMP_MENU_W - 2.0 * SPACE_MD;
     for filter in JumpFilter::ALL {
@@ -118,12 +123,13 @@ pub(super) fn jump_filter_menu(state: &State, left: f32, top: f32, width: f32, h
             format!("jump.filter.{}", filter.slug()),
             &label,
             item_w,
-            26.0,
+            CONTROL_COMPACT,
             FS_BODY,
         )
         .leading(check)
         .build(state, move |s: &mut State| s.set_jump_filter(filter))
         .role("menuitemradio")
+        .control()
         .checked(selected);
         menu = menu.child(item);
     }
@@ -145,8 +151,8 @@ pub(super) fn jump_filter_menu(state: &State, left: f32, top: f32, width: f32, h
         left,
         top,
         JUMP_MENU_W,
-        2.0 * SPACE_MD + JumpFilter::ALL.len() as f32 * 26.0,
-        RADIUS_CARD,
+        2.0 * SPACE_MD + JumpFilter::ALL.len() as f32 * CONTROL_COMPACT,
+        RADIUS_LG,
     ) {
         layer = layer.child(shadow);
     }
@@ -172,7 +178,7 @@ pub(super) fn jump_open_row(state: &State, dialog_w: f32, outer_h: f32) -> (El, 
     let title = picker_title(PickerKind::Jump);
     let list = picker_listbox(&title, count, items, "listbox")
         .size(Size::Grow(1.0), Size::Grow(1.0))
-        .padding(edges(JUMP_INSET - 1.0, 0.0, JUMP_INSET - 1.0, 0.0))
+        .padding(edges(JUMP_INSET, 0.0, JUMP_INSET, 0.0))
         .gap(0.0);
     let mut panel = picker_panel_shell(state, dialog_w, panel_h)
         .modal()
@@ -195,7 +201,7 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
     let preedit = state.picker().preedit;
     let filter_label = tr("picker.key.filter");
     let active = state.picker().jump_filter != JumpFilter::All;
-    let pill_w = (text_width_px(&filter_label, FS_TINY + 1.0, false) + 12.0 + 6.0 + 20.0).ceil();
+    let pill_w = (text_width_px(&filter_label, FS_SMALL, false) + 12.0 + 6.0 + 20.0).ceil();
     let hovered = is_hovered(state, "jump.filter.pill");
     let pill =
         crate::view::widgets::press::Pressable::new("jump.filter.pill", filter_label.clone())
@@ -208,10 +214,11 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
             .build(
                 row()
                     .role("button")
-                    .size(Size::Fixed(pill_w), Size::Fixed(26.0))
+                    .control()
+                    .size(Size::Fixed(pill_w), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_MD)
                     .border(over(t().border, t().surface_raised), 1.0)
-                    .padding(Edges::xy(SPACE_LG, 0.0))
+                    .padding(Edges::xy(SPACE_MD, 0.0))
                     .gap(SPACE_SM)
                     .align(Align::Center)
                     .child(El::icon(
@@ -219,16 +226,15 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
                         ICON_SM,
                         if active { fg_text() } else { muted() },
                     ))
-                    .child(fixed_label_medium(
+                    .child(line_label_medium(
                         &filter_label,
-                        FS_TINY + 1.0,
+                        FS_SMALL,
                         if active { fg_text() } else { muted() },
-                        16.0,
                     )),
                 |s: &mut State| s.toggle_jump_filter_menu(),
             );
     let text_budget = (list_w - 2.0 - 24.0 - 14.0 - 12.0 - pill_w - 24.0).max(40.0);
-    let font = FS_BODY + 1.0;
+    let font = FS_EMPHASIS;
     let field = row()
         .key("picker.query")
         .role("text")
@@ -236,11 +242,11 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
         .label(placeholder.to_owned())
         .access(query_access(state))
         .size(Size::Grow(1.0), Size::Fixed(JUMP_FIELD_H))
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .fill(fg_u8(ALPHA_ROW_HOVER))
         .border(over(fg_u8(ALPHA_FAINT), t().surface_raised), 1.0)
-        .padding(Edges::xy(SPACE_XL_PLUS, 0.0))
-        .gap(SPACE_LG)
+        .padding(Edges::xy(SPACE_LG, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, muted()));
     let look = FieldLook::sized(font, fg_text());
@@ -269,7 +275,7 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
 pub(super) fn jump_filter_chips(state: &State) -> El {
     let filter = state.picker().jump_filter;
     let label = jump_filter_label(filter);
-    let text_w = text_width_px(&label, FS_TINY + 1.0, false) + 1.0;
+    let text_w = text_width_px(&label, FS_SMALL, false) + 1.0;
     let chip_w = (text_w + 16.0 + 6.0 + 12.0).ceil();
     let hovered = is_hovered(state, "jump.filter.clear");
     row()
@@ -285,23 +291,23 @@ pub(super) fn jump_filter_chips(state: &State) -> El {
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(chip_w), Size::Fixed(24.0))
-                        .radius(RADIUS_CARD)
-                        .padding(Edges::xy(SPACE_LG, 0.0))
+                        .size(Size::Fixed(chip_w), Size::Fixed(CONTROL_COMPACT))
+                        .radius(RADIUS_LG)
+                        .padding(Edges::xy(SPACE_MD, 0.0))
                         .gap(SPACE_SM)
                         .align(Align::Center)
-                        .child(fixed_label_medium(&label, FS_TINY + 1.0, fg_text(), 16.0))
+                        .child(line_label_medium(&label, FS_SMALL, fg_text()))
                         .child(El::icon(icons::svg(AppIcon::Close), ICON_SM, muted())),
                     |s: &mut State| s.set_jump_filter(JumpFilter::All),
                 ),
         )
 }
 
-/// `Enter Open  Esc Close  ↑↓ Move  Tab Filter` in 10px, inset 25px.
+/// `Enter Open  Esc Close  ↑↓ Move  Tab Filter` in 11px, inset with the rows.
 pub(super) fn jump_footer() -> El {
     let mut footer = row()
-        .size(Size::Grow(1.0), Size::Fixed(JUMP_FOOTER_H - 1.0))
-        .padding(Edges::xy(SPACE_4XL + HAIRLINE, 0.0))
+        .size(Size::Grow(1.0), Size::Fixed(JUMP_FOOTER_H - HAIRLINE))
+        .padding(Edges::xy(SPACE_3XL, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .justify(Justify::End);
@@ -315,7 +321,7 @@ pub(super) fn jump_footer() -> El {
     for (key, caption) in captions {
         footer = footer
             .child(keycap(key))
-            .child(fixed_label(&caption, FS_3XS, muted(), 14.0));
+            .child(line_label(&caption, FS_CAPTION, muted()));
     }
     footer
 }

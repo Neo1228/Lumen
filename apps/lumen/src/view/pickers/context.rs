@@ -1,12 +1,13 @@
 //! Rows of the Context panel: tokens used against the model window, the input budget and output
 //! reserve, transcript tool calls, session usage and the bounded project memory files.
 
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_BODY, FS_TINY, PICKER_ROW_H, fg_text, muted, yellow};
+use crate::view::theme::{FS_BODY, FS_CAPTION, LINE_H_SMALL, PICKER_ROW_H, fg_text, muted, yellow};
 use crate::view::widgets::fixed_label;
+use crate::view::widgets::line_label;
 use lumen_i18n::Arg;
 
 pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
@@ -24,7 +25,7 @@ pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec
         .iter()
         .take(show)
         .map(|item| {
-            let label = fit_text(&item.label, FS_TINY, label_budget, false);
+            let label = fit_text(&item.label, FS_CAPTION, label_budget, false);
             let value = fit_text(&item.value, FS_BODY, value_budget, false);
             row()
                 .key(item.key.clone())
@@ -37,20 +38,19 @@ pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec
                     ],
                 ))
                 .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
-                .padding(Edges::xy(SPACE_LG, SPACE_XS))
+                .padding(Edges::xy(SPACE_MD, SPACE_XS))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 // Two columns: values start on one edge beside their labels.
                 .child(
                     row()
-                        .size(Size::Fixed(label_budget), Size::Fixed(16.0))
-                        .child(fixed_label(&label, FS_TINY, muted(), 16.0)),
+                        .size(Size::Fixed(label_budget), Size::Fixed(LINE_H_SMALL))
+                        .child(fixed_label(&label, FS_CAPTION, muted(), LINE_H_SMALL)),
                 )
-                .child(fixed_label(
+                .child(line_label(
                     &value,
                     FS_BODY,
                     if item.emphasis { yellow() } else { fg_text() },
-                    18.0,
                 ))
         })
         .collect();
@@ -59,15 +59,15 @@ pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec
             "a11y_i18n.plural.picker.context.more",
             &[("n", Arg::Usize(count.saturating_sub(show)))],
         );
-        let shown = fit_text(&more, FS_TINY, inner_w - 20.0, false);
+        let shown = fit_text(&more, FS_CAPTION, inner_w - 20.0, false);
         items.push(
             row()
                 .key("context.more")
                 .role("text")
                 .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
-                .padding(Edges::xy(SPACE_LG, SPACE_XS))
+                .padding(Edges::xy(SPACE_MD, SPACE_XS))
                 .align(Align::Center)
-                .child(fixed_label(&shown, FS_TINY, muted(), 16.0)),
+                .child(fixed_label(&shown, FS_CAPTION, muted(), LINE_H_SMALL)),
         );
     }
     (items, count)

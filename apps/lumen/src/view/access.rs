@@ -7,7 +7,7 @@
 //! * [`wants_ime`] / [`ime_cursor_area`]: the candidate window follows the composer, search and
 //!   picker caret (those fields are painted by the app, not `El::text_input`).
 
-use crate::view::theme::{ICON_LG, ICON_SM_PLUS};
+use crate::view::theme::{FS_SMALL, ICON_LG, ICON_MD, LINE_H_SMALL, SPACE_LG, SPACE_MD};
 use std::cell::{Cell, RefCell};
 
 use lumen_framework::{Announce, FocusRequest, Rect};
@@ -16,7 +16,6 @@ use crate::state::attention_list::AttentionOwner;
 use crate::state::{PickerKind, State};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::text::text_width_px;
-use crate::view::theme::FS_LABEL;
 use lumen_i18n::Arg;
 
 thread_local! {
@@ -203,9 +202,9 @@ pub(crate) fn wants_ime(state: &State) -> bool {
 /// 20% less a 6px offset; a 45px header with 12px sides and 8px gaps, 13px search glyph and 14px
 /// caret.
 const QUICK_DIALOG_W: f32 = 660.0;
-const QUICK_PAD_X: f32 = 12.0;
-const QUICK_ICON: f32 = ICON_SM_PLUS;
-const QUICK_GAP: f32 = 8.0;
+const QUICK_PAD_X: f32 = SPACE_LG;
+const QUICK_ICON: f32 = ICON_MD;
+const QUICK_GAP: f32 = SPACE_MD;
 
 /// Jump palette geometry (`pickers/mod.rs`): 900px wide, at most 96% of the window, its top at 10%
 /// capped at 65px; 13px inset, 58px search field with 14px sides and 10px gaps, 16px glyph and 20px
@@ -213,10 +212,10 @@ const QUICK_GAP: f32 = 8.0;
 const JUMP_DIALOG_W: f32 = 900.0;
 const JUMP_TOP_FRAC: f32 = 0.10;
 const JUMP_TOP_MAX: f32 = 65.0;
-const JUMP_INSET: f32 = 13.0;
-const JUMP_PAD_X: f32 = 14.0;
+const JUMP_INSET: f32 = SPACE_LG;
+const JUMP_PAD_X: f32 = SPACE_LG;
 const JUMP_ICON: f32 = ICON_LG;
-const JUMP_GAP: f32 = 10.0;
+const JUMP_GAP: f32 = SPACE_MD;
 
 /// Caret rect of the quick-open or jump-palette query field for viewport `width` x `height` and
 /// the visible query text `shown`.
@@ -228,12 +227,12 @@ fn picker_query_caret(kind: PickerKind, width: f32, height: f32, shown: &str) ->
             let left = ((width - dialog_w) / 2.0).round();
             let top = (height * 0.2).round();
             let budget = (dialog_w - 24.0 - QUICK_ICON - 16.0).max(40.0);
-            let query = text_width_px(shown, FS_LABEL, false).min(budget);
+            let query = text_width_px(shown, FS_SMALL, false).min(budget);
             Some(Rect::new(
                 left + QUICK_PAD_X + QUICK_ICON + QUICK_GAP + query,
                 top + 15.5,
                 1.5,
-                14.0,
+                LINE_H_SMALL,
             ))
         }
         PickerKind::Jump => {
@@ -241,19 +240,14 @@ fn picker_query_caret(kind: PickerKind, width: f32, height: f32, shown: &str) ->
             let left = ((width - dialog_w) / 2.0).round();
             let top = (height * JUMP_TOP_FRAC).min(JUMP_TOP_MAX).round();
             let list_w = (dialog_w - 2.0 * JUMP_INSET).max(120.0);
-            let pill_w = (text_width_px(
-                &tr("picker.key.filter"),
-                crate::view::theme::FS_TINY + 1.0,
-                false,
-            ) + 12.0
-                + 6.0
-                + 20.0)
-                .ceil();
+            let pill_w =
+                (text_width_px(&tr("picker.key.filter"), FS_SMALL, false) + 12.0 + 6.0 + 20.0)
+                    .ceil();
             let budget = (list_w - 2.0 - 24.0 - 14.0 - 12.0 - pill_w - 24.0).max(40.0);
-            let query = text_width_px(shown, crate::view::theme::FS_BODY + 1.0, false).min(budget);
+            let query = text_width_px(shown, crate::view::theme::FS_EMPHASIS, false).min(budget);
             Some(Rect::new(
                 left + JUMP_INSET + JUMP_PAD_X + JUMP_ICON + JUMP_GAP + query,
-                top + JUMP_INSET + 19.0,
+                top + JUMP_INSET + 18.0,
                 1.5,
                 20.0,
             ))

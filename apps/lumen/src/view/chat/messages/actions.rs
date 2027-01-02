@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_XS;
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, FS_SMALL, ICON_MD, LINE_H_SMALL, SPACE_LG};
 
 /// Hover group of a message row: any of its hit rows or its own action buttons
 /// (`msg.hit.{index}.{session_id}.…` / `msg.act.{index}.{session_id}.…`), matched in place
@@ -118,7 +119,7 @@ pub(super) fn copy_action_button(
 pub(in crate::view) const USER_ACTIONS_H: f32 = 4.0 + 24.0 + 16.0;
 
 /// Height of the control row under a response.
-pub(in crate::view) const ASSISTANT_ACTIONS_H: f32 = 28.0;
+pub(in crate::view) const ASSISTANT_ACTIONS_H: f32 = CONTROL;
 
 /// The action row under a prompt, 24px high with 4px gaps and end-aligned: Copy, Reply, timestamp,
 /// Rewind, revealed on row hover or focus.
@@ -168,7 +169,7 @@ pub(in crate::view) fn user_actions_item(
                 .role("label")
                 .label(label.clone())
                 .focusable(true)
-                .size(Size::Fixed(stamp_w), Size::Fixed(16.0))
+                .size(Size::Fixed(stamp_w), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
                 .child(El::text(
                     label,
@@ -192,19 +193,23 @@ pub(in crate::view) fn user_actions_item(
         },
     ));
     let buttons_w = 24.0 * 3.0 + 8.0 + if stamp_w > 0.0 { stamp_w + 4.0 } else { 0.0 };
-    let buttons = buttons.size(Size::Fixed(buttons_w), Size::Fixed(24.0));
-    let height = USER_ACTIONS_H;
+    let buttons = buttons.size(Size::Fixed(buttons_w), Size::Fixed(CONTROL_COMPACT));
+    // The strip ends with its buttons: the gap under it stays clear of a link on the first line
+    // of the response.
+    let strip = row()
+        .key(format!("msg.hit.{index}.{session_id}.actions"))
+        .role("presentation")
+        .label(tr("chat.composer.aria"))
+        .size(Size::Fixed(chat_w), Size::Fixed(USER_ACTIONS_H - SPACE_LG))
+        .padding(edges(0.0, SPACE_XS, 0.0, 0.0))
+        .on_press(|s: &mut State| s.focus_composer())
+        .child(spacer())
+        .child(buttons);
     (
-        height,
-        row()
-            .key(format!("msg.hit.{index}.{session_id}.actions"))
-            .role("presentation")
-            .label(tr("chat.composer.aria"))
-            .size(Size::Fixed(chat_w), Size::Fixed(height))
-            .padding(edges(0.0, SPACE_XS, 0.0, 0.0))
-            .on_press(|s: &mut State| s.focus_composer())
-            .child(spacer())
-            .child(buttons),
+        USER_ACTIONS_H,
+        col()
+            .size(Size::Fixed(chat_w), Size::Fixed(USER_ACTIONS_H))
+            .child(strip),
     )
 }
 
@@ -278,8 +283,9 @@ pub(in crate::view) fn assistant_actions_item(
     if shown && let Some(label) = state.message_time_label(index) {
         // Faint 12px tabular time, one gap after the last button.
         let label_w = text_width_px(&label, FS_SMALL, false).ceil() + 1.0;
-        buttons = buttons
-            .child(El::text(label, FS_SMALL, dim()).size(Size::Fixed(label_w), Size::Fixed(16.0)));
+        buttons = buttons.child(
+            El::text(label, FS_SMALL, dim()).size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
+        );
         buttons_w += 4.0 + label_w;
     }
     // The usage line may run to the row's end unless Retry sits beside it.
@@ -297,7 +303,7 @@ pub(in crate::view) fn assistant_actions_item(
     } else {
         Size::Fixed(buttons_w)
     };
-    let buttons = buttons.size(lane, Size::Fixed(24.0));
+    let buttons = buttons.size(lane, Size::Fixed(CONTROL_COMPACT));
     let mut item = col().size(Size::Grow(1.0), Size::Fixed(ASSISTANT_ACTIONS_H));
     // A failed latest turn also offers Retry (a small outline button), 8px after the icon actions.
     let mut x = buttons_w + 8.0;

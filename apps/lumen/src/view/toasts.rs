@@ -3,13 +3,15 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{State, Toast, ToastKind};
 use crate::theme_tokens::{Elevation, fg_u8};
-use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_SM, SPACE_XL};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ALPHA_PRESSED, ALPHA_STRONG, green, muted, red, yellow};
-use crate::view::theme::{FS_BODY, RADIUS_LG, edges, fg_text, over};
-use crate::view::theme::{ICON_LG, ICON_SM};
+use crate::view::theme::{
+    ALPHA_PRESSED, ALPHA_STRONG, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY,
+    FS_EMPHASIS, ICON_LG, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_XS, edges, fg_text,
+    green, muted, over, red, yellow,
+};
 use crate::view::widgets::is_hovered;
 use lumen_framework::FontWeight;
 use lumen_framework::{AccessInfo, Live};
@@ -21,18 +23,18 @@ const TOAST_RIGHT: f32 = 16.0;
 /// `1rem` of air above the status bar, or above the window edge while the bar is hidden.
 const TOAST_BOTTOM_AIR: f32 = 16.0;
 /// Card border and padding: 1px and 14px above and below, 1px and 16px at the right.
-const PAD_TOP: f32 = 15.0;
-const PAD_LEFT: f32 = 14.0;
-const PAD_RIGHT: f32 = SPACE_2XL;
-const ROW_GAP: f32 = 14.0;
-const TITLE_H: f32 = 18.0;
-const DESC_H: f32 = 19.0;
-const CONTENT_GAP: f32 = SPACE_SM;
-const ACTIONS_GAP: f32 = SPACE_XL;
-const ACTION_H: f32 = 32.0;
-const ACTION_RADIUS: f32 = 8.0;
-const ACTION_FONT: f32 = 14.0;
-const CLOSE_SIZE: f32 = 24.0;
+const PAD_TOP: f32 = SPACE_XL;
+const PAD_LEFT: f32 = SPACE_LG;
+const PAD_RIGHT: f32 = SPACE_XL;
+const ROW_GAP: f32 = SPACE_LG;
+const TITLE_H: f32 = LINE_H_BODY;
+const DESC_H: f32 = LINE_H_BODY;
+const CONTENT_GAP: f32 = SPACE_XS;
+const ACTIONS_GAP: f32 = SPACE_LG;
+const ACTION_H: f32 = CONTROL_LARGE;
+const ACTION_RADIUS: f32 = RADIUS_MD;
+const ACTION_FONT: f32 = FS_EMPHASIS;
+const CLOSE_SIZE: f32 = CONTROL_COMPACT;
 /// Collapsed-stack step between the front card and each toast tucked behind it.
 const SLIVER_STEP: f32 = 8.0;
 /// Close button inset from the card's top and right border: centred on the title line.
@@ -247,7 +249,7 @@ fn toast_card(
         .child(
             El::text(title, FS_BODY, fg_text())
                 .medium()
-                .size(Size::Fixed(title_w + 1.0), Size::Fixed(TITLE_H)),
+                .size_px(title_w + 1.0, TITLE_H),
         );
     if !body_lines.is_empty() {
         let mut body_col = col()
@@ -258,13 +260,12 @@ fn toast_card(
             .gap(0.0);
         for line in &body_lines {
             body_col = body_col.child(
-                El::text(line.clone(), FS_BODY, fg_u8(ALPHA_STRONG))
-                    .size(Size::Fixed(text_w), Size::Fixed(DESC_H)),
+                El::text(line.clone(), FS_BODY, fg_u8(ALPHA_STRONG)).size_px(text_w, DESC_H),
             );
         }
         text_col = text_col.child(body_col);
     }
-    let icon_box = row().size(Size::Fixed(16.0), Size::Fixed(16.0)).child(
+    let icon_box = row().size_px(LINE_H_SMALL, LINE_H_SMALL).child(
         if toast.kind == ToastKind::Test {
             // The icon turns while the test is under way.
             crate::view::widgets::loading_spinner(ICON_LG, fg_text())
@@ -278,17 +279,17 @@ fn toast_card(
         .absolute(0.0, 2.0),
     );
     let header = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(content_h))
+        .size_px(inner_w, content_h)
         .align(Align::Start)
         .gap(ROW_GAP)
         .child(icon_box)
         .child(text_col);
 
     let mut actions = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(ACTION_H))
+        .size_px(inner_w, ACTION_H)
         .align(Align::Center)
-        .gap(SPACE_LG)
-        .padding(edges(SPACE_2XL + ROW_GAP, 0.0, 0.0, 0.0));
+        .gap(SPACE_MD)
+        .padding(edges(SPACE_XL + ROW_GAP, 0.0, 0.0, 0.0));
     let undo = toast.kind == ToastKind::Deleted;
     let open_label = tr(if undo {
         "session.undo.action"
@@ -370,7 +371,7 @@ fn toast_card(
         })
         .build(
             row()
-                .size(Size::Fixed(CLOSE_SIZE), Size::Fixed(CLOSE_SIZE))
+                .size_px(CLOSE_SIZE, CLOSE_SIZE)
                 // Offsets count from the content box, inside the card's padding.
                 .absolute(
                     card_w - PAD_LEFT - CLOSE_RIGHT - CLOSE_SIZE,
@@ -401,10 +402,10 @@ fn toast_card(
             ],
         ))
         .access(AccessInfo::default().with_live(live))
-        .size(Size::Fixed(card_w), Size::Fixed(card_h))
+        .size_px(card_w, card_h)
         .fill(notice_surface())
         .border(notice_border(), 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .padding(edges(PAD_LEFT, PAD_TOP, PAD_RIGHT, PAD_TOP))
         .gap(ACTIONS_GAP);
     // Cards tucked behind the front card only paint a border sliver: their copy and buttons stay
@@ -452,6 +453,7 @@ fn disabled_button(key: &str, label: &str) -> El {
     row()
         .key(key.to_owned())
         .role("button")
+        .control()
         .label(label.to_owned())
         .access(AccessInfo::default().with_disabled(true))
         .size(Size::Fixed(label_w + 24.0), Size::Fixed(ACTION_H))
@@ -461,6 +463,6 @@ fn disabled_button(key: &str, label: &str) -> El {
         .child(
             El::text(label.to_owned(), ACTION_FONT, muted())
                 .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(CONTROL_INNER)),
         )
 }

@@ -2,7 +2,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::SettingsField;
-use crate::theme_tokens::SPACE_2XS_PLUS;
+use crate::theme_tokens::SPACE_XS;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -14,12 +14,11 @@ use crate::view::settings::rows::{
     settings_group_marker, settings_group_marker_desc, settings_info_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::ALPHA_SOFT;
 use crate::view::theme::{
-    CONTROL_SM, FS_BODY, FS_MD, ICON_LG, RADIUS_MD, RADIUS_SM, SPACE_2XS, SPACE_3XL, SPACE_MD,
-    SPACE_SM,
+    ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_EMPHASIS, FS_SMALL, ICON_LG,
+    LINE_H_BODY, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_SM, dim,
+    fg_body, green,
 };
-use crate::view::theme::{FS_LABEL, dim, fg_body, green};
 use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::small_button;
@@ -99,7 +98,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
     // One width per button column, from the longest label either state shows.
     let column = |labels: &[&str]| {
         crate::view::widgets::column_width(labels, |label| {
-            (crate::view::text::text_width_px(&tr(label), FS_LABEL, true) + 24.0)
+            (crate::view::text::text_width_px(&tr(label), FS_SMALL, true) + 24.0)
                 .ceil()
                 .max(76.0)
         })
@@ -122,7 +121,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         ));
     }
     // The installed list ends flush; the catalog heading must not read as its last row.
-    rows.push(row().size(Size::Grow(1.0), Size::Fixed(24.0)));
+    rows.push(row().size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)));
     rows.extend(crate::view::settings::plugin_detail::gallery_rows(
         state, cols, kp, &search,
     ));
@@ -136,17 +135,17 @@ fn plugin_toolbar(state: &State, content_w: f32, kp: &str) -> El {
     // Filter tabs, search field and refresh on one line.
     let inactive = crate::view::theme::muted();
     let mut filter_row = row()
-        .size(Size::Grow(1.0), Size::Fixed(36.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
         .align(Align::Center)
         .gap(SPACE_MD);
     let mut tab_group_w = 8.0 - 2.0;
     let mut tab_group = row()
-        .size(Size::Fixed(0.0), Size::Fixed(36.0))
+        .size(Size::Fixed(0.0), Size::Fixed(CONTROL_LARGE))
         .align(Align::Center)
         .fill(fg_u8(ALPHA_SOFT))
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::all(SPACE_2XS_PLUS))
+        .padding(Edges::all(SPACE_XS))
         .gap(SPACE_2XS);
     for (id, label) in [
         ("all", "All"),
@@ -158,7 +157,7 @@ fn plugin_toolbar(state: &State, content_w: f32, kp: &str) -> El {
         let text = name;
         let text_w = crate::view::text::text_width_px_weight(
             &text,
-            13.0,
+            FS_BODY,
             lumen_framework::FontWeight::Medium,
         ) + 1.0;
         let w = (text_w + 20.0).ceil();
@@ -174,7 +173,7 @@ fn plugin_toolbar(state: &State, content_w: f32, kp: &str) -> El {
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(w), Size::Fixed(28.0))
+                        .size(Size::Fixed(w), Size::Fixed(CONTROL))
                         .radius(RADIUS_SM)
                         .center()
                         .child(
@@ -188,7 +187,7 @@ fn plugin_toolbar(state: &State, content_w: f32, kp: &str) -> El {
                                 },
                             )
                             .medium()
-                            .size(Size::Fixed(text_w), Size::Fixed(18.0)),
+                            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
                         ),
                     move |s: &mut State| s.set_plugin_filter(&target),
                 ),
@@ -197,14 +196,15 @@ fn plugin_toolbar(state: &State, content_w: f32, kp: &str) -> El {
     tab_group.style.width = Size::Fixed(tab_group_w);
     filter_row = filter_row.child(tab_group);
     // The toolbar ends on the same edge as the cards below, 42px past their content.
-    let plugin_search_w = (content_w + 42.0 - tab_group_w - 36.0 - 16.0).clamp(140.0, 900.0);
+    let plugin_search_w =
+        (content_w + 42.0 - tab_group_w - CONTROL_LARGE - 16.0).clamp(140.0, 900.0);
     filter_row = filter_row.child(crate::view::settings::fields::search_field(
         state,
         kp,
         SettingsField::PluginSearch,
         "settings.search_plugins",
         plugin_search_w,
-        36.0,
+        CONTROL_LARGE,
     ));
     let refresh_key = format!("{kp}settings.plugins.refresh");
     let refresh_hovered = crate::view::widgets::is_hovered(state, &refresh_key);
@@ -216,7 +216,7 @@ fn plugin_toolbar(state: &State, content_w: f32, kp: &str) -> El {
                 &tr("agents.refresh"),
                 icons::svg(AppIcon::Refresh),
             )
-            .size(36.0)
+            .size(CONTROL_LARGE)
             .icon_size(ICON_LG)
             .ink(crate::view::theme::muted())
             .fill(if refresh_hovered {
@@ -331,7 +331,7 @@ fn plugin_rows(
         "settings.disabled"
     };
     let status_w = if is_v2 {
-        (crate::view::text::text_width_px(&tr(status), FS_LABEL, false) + 8.0)
+        (crate::view::text::text_width_px(&tr(status), FS_SMALL, false) + 8.0)
             .ceil()
             .max(64.0)
     } else {
@@ -348,7 +348,7 @@ fn plugin_rows(
         .child(
             El::text(
                 tr(status),
-                FS_LABEL,
+                FS_SMALL,
                 if status == "settings.active" {
                     green()
                 } else {
@@ -409,7 +409,7 @@ fn plugin_rows(
     rows
 }
 
-/// An outline button made of `parts` (icons and a label) with 10px side padding and 6px gaps.
+/// An outline button made of `parts` (icons and a label) with 12px side padding and 6px gaps.
 fn icon_outline_button(
     state: &State,
     key: String,
@@ -427,7 +427,7 @@ fn icon_outline_button(
         })
         .build(
             row()
-                .size(Size::Fixed(width), Size::Fixed(32.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
                 .border(
                     if hovered {
                         t().ring
@@ -453,7 +453,7 @@ pub(in crate::view) fn plugins_header_actions(state: &State, kp: &str) -> El {
         .trim_start_matches('+')
         .trim()
         .to_owned();
-    let label_w = crate::view::text::text_width_px(&label, 14.0, true) + 1.0;
+    let label_w = crate::view::text::text_width_px(&label, FS_EMPHASIS, true) + 1.0;
     let add_w = (2.0 + 20.0 + 16.0 + 6.0 + label_w + 6.0 + 16.0).ceil();
     let icon = |app: AppIcon| El::icon(icons::svg(app), ICON_LG, crate::view::theme::fg_text());
     let add = icon_outline_button(
@@ -463,9 +463,9 @@ pub(in crate::view) fn plugins_header_actions(state: &State, kp: &str) -> El {
         add_w,
         vec![
             icon(AppIcon::Plus),
-            El::text(label.clone(), FS_MD, crate::view::theme::fg_text())
+            El::text(label.clone(), FS_EMPHASIS, crate::view::theme::fg_text())
                 .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)),
             icon(AppIcon::ChevronDown),
         ],
         |s| s.settings_focus_field(SettingsField::PluginSource),
@@ -483,7 +483,7 @@ pub(in crate::view) fn plugins_header_actions(state: &State, kp: &str) -> El {
     );
     row()
         .key(format!("{kp}settings.plugins.actions"))
-        .size(Size::Fixed(add_w + 6.0 + 32.0), Size::Fixed(32.0))
+        .size(Size::Fixed(add_w + 6.0 + 32.0), Size::Fixed(CONTROL_LARGE))
         .align(Align::Center)
         .gap(SPACE_SM)
         .child(add)
@@ -565,10 +565,10 @@ pub(in crate::view) fn projects_rows(state: &State, content_w: f32, kp: &str) ->
 /// A 44px list row with its trailing controls (6px gaps, 20px side inset).
 fn extension_row() -> El {
     row()
-        .size(Size::Grow(1.0), Size::Fixed(44.0))
+        .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
         .align(Align::Center)
         .gap(SPACE_SM)
-        .padding(Edges::xy(SPACE_3XL, 0.0))
+        .padding(Edges::xy(SPACE_2XL, 0.0))
 }
 
 /// The growing 14px title of an extension row, clipped to `budget` px.
@@ -650,7 +650,7 @@ fn project_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El>
                         label: &tr("settings.project.delete"),
                         confirm: &tr("settings.project.confirm_delete"),
                         armed,
-                        height: CONTROL_SM,
+                        height: CONTROL_COMPACT,
                     }
                     .build(state, move |s: &mut State| s.delete_project(&delete_id)),
                 ),

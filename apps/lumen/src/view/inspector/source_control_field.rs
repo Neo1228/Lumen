@@ -8,14 +8,15 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::theme::{
-    FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, dim, edges, fg_text, inspector_surface, muted, over,
+    CONTROL, FS_SMALL, LINE_H_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, dim, edges, fg_text,
+    inspector_surface, muted, over,
 };
 use lumen_core::textfield::wrap::layout;
 
 /// Line height of the 12px field text.
-pub(super) const FIELD_LINE_H: f32 = 16.0;
+pub(super) const FIELD_LINE_H: f32 = LINE_H_SMALL;
 /// Padding above and below the text, without the 1px border on each side.
-const FIELD_PAD_Y: f32 = 6.0;
+const FIELD_PAD_Y: f32 = SPACE_SM;
 
 /// Fill of a text field: the input colour at 30% over the panel, the plain background in the light
 /// theme.
@@ -266,7 +267,7 @@ pub(super) fn scm_filter_field_labeled(
         .role("textbox")
         .label(label.to_owned())
         .focusable(true)
-        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .fill(field_fill())
         .border(
             if focused {

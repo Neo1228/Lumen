@@ -18,9 +18,6 @@ use crate::view::settings::rows::{
     settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
 use crate::view::settings::{bots_access, bots_controls, bots_home, bots_items};
-use crate::view::theme::ALPHA_SOFT;
-use crate::view::theme::RADIUS_MD;
-use crate::view::theme::{ICON_LG, fg_text, muted};
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
 

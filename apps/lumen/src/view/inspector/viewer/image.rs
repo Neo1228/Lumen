@@ -1,7 +1,10 @@
 //! The viewer's decoded-image body: decode cache, transparency checker and tool row.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_DIM, ALPHA_PRESSED, CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD,
+    LINE_H_SMALL, RADIUS_XS, SPACE_MD, SPACE_XS, fg_text, muted,
+};
 
 /// Buffer address, length, content fingerprint, frame, rotation and the decoded image.
 pub(super) type ImageCacheEntry = (usize, usize, u64, usize, u8, Arc<Image>);
@@ -90,10 +93,10 @@ pub(in crate::view::inspector) fn checker_image(width: f32, height: f32) -> Opti
 }
 
 /// Height of the image viewer's bottom information bar.
-pub(in crate::view::inspector) const IMAGE_BAR_H: f32 = 28.0;
+pub(in crate::view::inspector) const IMAGE_BAR_H: f32 = CONTROL;
 
 /// Height of one image control row (zoom/rotate tools and animation transport).
-pub(in crate::view::inspector) const IMAGE_TOOL_H: f32 = 28.0;
+pub(in crate::view::inspector) const IMAGE_TOOL_H: f32 = CONTROL;
 
 /// Pane width from which the frame transport shares the image toolbar.
 pub(super) const TRANSPORT_MERGE_W: f32 = 520.0;
@@ -111,7 +114,7 @@ pub(in crate::view::inspector) fn image_tool(
     let label_w = text_width_px(&shown, FS_SMALL, true) + 1.0;
     crate::view::widgets::press::Pressable::new(key, label.as_str())
         .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
         .fill(if active {
             fg_u8(ALPHA_PRESSED)
         } else {
@@ -130,7 +133,7 @@ pub(in crate::view::inspector) fn image_tool(
         .child(
             El::text(shown, FS_SMALL, if active { fg_text() } else { muted() })
                 .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
         )
 }
 
@@ -142,7 +145,7 @@ pub(in crate::view::inspector) fn image_tool_icon(
 ) -> El {
     crate::view::widgets::press::Pressable::new(key, label)
         .frame(row())
-        .size(Size::Fixed(26.0), Size::Fixed(24.0))
+        .size(Size::Fixed(26.0), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_XS)
         .center()
         .child(El::icon(icon, ICON_MD, muted()))
@@ -266,9 +269,9 @@ pub(super) fn viewer_image_body(
         .on_press(|s: &mut State| {
             s.image_zoom_out();
         }),
-        El::text(format!("{percent}%"), FS_TINY, fg_text()) // i18n-ignore
+        El::text(format!("{percent}%"), FS_CAPTION, fg_text()) // i18n-ignore
             .key("viewer.image.percent")
-            .size(Size::Fixed(36.0), Size::Fixed(16.0)),
+            .size(Size::Fixed(36.0), Size::Fixed(LINE_H_SMALL)),
         image_tool_icon(
             icons::svg(AppIcon::Plus),
             &tr("inspector.pdf.zoom_in"),
@@ -311,7 +314,7 @@ pub(super) fn viewer_image_body(
             (AppIcon::Play, "inspector.viewer.image_play")
         };
         let counter = format!("{} / {frame_count}", frame + 1); // i18n-ignore
-        let counter_w = text_width_px(&counter, FS_TINY, true) + 16.0;
+        let counter_w = text_width_px(&counter, FS_CAPTION, true) + 16.0;
         let buttons = vec![
             image_tool_icon(
                 icons::svg(AppIcon::ChevronLeft),
@@ -340,9 +343,9 @@ pub(super) fn viewer_image_body(
         ];
         let group_w = 3.0 * 26.0 + counter_w + 3.0 * 4.0 + 16.0;
         let mut group = image_tool_row(state, "viewer.image.transport", buttons).child(
-            El::mono(counter, FS_TINY, muted())
+            El::mono(counter, FS_CAPTION, muted())
                 .key("viewer.image.frame")
-                .size(Size::Fixed(counter_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(counter_w), Size::Fixed(LINE_H_SMALL)),
         );
         if merged {
             group = group.width(Size::Fixed(group_w));

@@ -63,6 +63,10 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("chat-empty", |state| state.scene_chat_empty()),
     ("chat-rich", |state| state.scene_chat_rich()),
     ("chat-md", |state| state.scene_chat_md()),
+    ("ko-chat-text", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_chat_korean();
+    }),
     ("chat-rollup", |state| state.scene_chat_rollup()),
     ("chat-busy", |state| state.scene_chat_busy()),
     ("chat-model-popover", |state| {
@@ -220,6 +224,40 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
 ];
 
 impl State {
+    /// Scene: long English skill names and descriptions, many rows, the third row highlighted.
+    fn scene_slash_popup_long(&mut self) {
+        use crate::slash_popup::SlashSuggestionKind::Skill;
+        self.scene_slash_rows(
+            "/skill:",
+            &[
+                (
+                    "/skill:cross-platform-release-engineering-checklist",
+                    "Walk the full release checklist for every supported platform before tagging a build",
+                    Skill,
+                ),
+                (
+                    "/skill:internal-documentation-architecture-decision-records-summarizer",
+                    "Summarize the architecture decision records for a topic and list open questions",
+                    Skill,
+                ),
+                (
+                    "/skill:security-review",
+                    "Review code changes for injection, secrets and unsafe deserialization",
+                    Skill,
+                ),
+                ("/skill:x", "", Skill),
+                (
+                    "/skill:a-long-skill-name-with-a-short-description",
+                    "Short one",
+                    Skill,
+                ),
+                ("/skill:tail-row", "Last row of many", Skill),
+                ("/skill:final-row", "The final row", Skill),
+            ],
+            2,
+        );
+    }
+
     /// Pretend a turn runs, streaming into `slot` (view tests): a turn with no provider behind it.
     pub fn simulate_turn(&mut self, slot: Option<(usize, usize)>) {
         self.end_simulated_turn();

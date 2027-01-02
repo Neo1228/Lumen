@@ -48,7 +48,7 @@ pub struct EditorBar {
 }
 
 /// Height of the line that says why the pattern was refused.
-pub const EDITOR_BAR_ERROR_H: f32 = 18.0;
+pub const EDITOR_BAR_ERROR_H: f32 = 16.0;
 
 impl EditorBar {
     /// Height of the bar: its rows, and the error line while there is one.

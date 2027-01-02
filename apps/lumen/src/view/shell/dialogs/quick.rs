@@ -1,12 +1,17 @@
 //! The quick commands manager.
 
 use super::*;
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_TINT, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_MD, ICON_SM,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, edges,
+};
 use crate::view::widgets::inline_empty;
+use crate::view::widgets::{line_label, line_label_medium};
 
 // ---- quick commands --------------------------------------------------------------------------
 
-pub(super) const QUICK_ROW_H: f32 = 32.0;
+pub(super) const QUICK_ROW_H: f32 = CONTROL_LARGE;
 
 pub(super) const QUICK_VISIBLE: usize = 5;
 
@@ -61,7 +66,7 @@ pub(super) fn quick_manage_dialog(
         crate::view::widgets::press::Pressable::new(key, label.clone())
             .frame(row())
             .checked(on)
-            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
             .radius(RADIUS_SM)
             .fill(if on {
                 t().selected
@@ -72,11 +77,10 @@ pub(super) fn quick_manage_dialog(
             })
             .border(over(t().border, t().surface_raised), 1.0)
             .center()
-            .child(fixed_label(
+            .child(line_label(
                 &label,
                 FS_SMALL,
                 if on { t().text } else { fg_body() },
-                16.0,
             ))
     };
     use crate::state::QuickAction;
@@ -84,7 +88,7 @@ pub(super) fn quick_manage_dialog(
     let half = (inner - 6.0) / 2.0;
     blocks.push((
         row()
-            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
             .gap(SPACE_SM)
             .align(Align::Center)
             .child(
@@ -116,12 +120,12 @@ pub(super) fn quick_manage_dialog(
                     half,
                 ))
             }),
-        26.0,
+        CONTROL_COMPACT,
     ));
     blocks.push((
         row()
-            .size(Size::Grow(1.0), Size::Fixed(24.0))
-            .gap(SPACE_XL)
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
+            .gap(SPACE_LG)
             .align(Align::Center)
             .radius(RADIUS_SM)
             .border(
@@ -140,12 +144,7 @@ pub(super) fn quick_manage_dialog(
                 view.enter,
                 |s: &mut State, _on| s.quick_manage_toggle_enter(),
             ))
-            .child(fixed_label_medium(
-                &tr("quick.enter"),
-                FS_SMALL,
-                fg_body(),
-                16.0,
-            )),
+            .child(line_label_medium(&tr("quick.enter"), FS_SMALL, fg_body())),
         24.0,
     ));
     if let Some(message) = view.error.as_deref() {
@@ -179,12 +178,12 @@ pub(super) fn quick_manage_dialog(
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     let list_h = QUICK_ROW_H * view.commands.len().max(1) as f32;
     let mut heights = vec![
-        44.0,
+        TITLE_BLOCK_H_PX,
         list_h,
-        LABEL_H + 6.0 + FIELD_H,
-        LABEL_H + 6.0 + FIELD_H,
-        26.0,
-        26.0,
+        LABEL_H + SPACE_XS + FIELD_H,
+        LABEL_H + SPACE_XS + FIELD_H,
+        CONTROL_COMPACT,
+        CONTROL_COMPACT,
         24.0,
     ];
     if view.error.is_some() {
@@ -325,12 +324,12 @@ pub(super) fn quick_row(
     let command = if saved.command.contains('\n') {
         fit_text(
             &saved.command.replace('\n', " ↵ "),
-            FS_CAPTION,
+            FS_SMALL,
             inner * 0.5,
             false,
         )
     } else {
-        fit_text(&saved.command, FS_CAPTION, inner * 0.5, false)
+        fit_text(&saved.command, FS_SMALL, inner * 0.5, false)
     };
     row()
         .role("listitem")
@@ -338,7 +337,7 @@ pub(super) fn quick_row(
         .size(Size::Grow(1.0), Size::Fixed(QUICK_ROW_H))
         .radius(RADIUS_MD)
         .padding(edges(SPACE_MD, 0.0, SPACE_XS, 0.0))
-        .gap(SPACE_LG)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .fill(if selected {
             fg_u8(ALPHA_TINT)
@@ -346,18 +345,23 @@ pub(super) fn quick_row(
             Color::TRANSPARENT
         })
         .child(El::icon(nav_icons::ZAP, ICON_MD, muted()))
-        .child(fixed_label_semibold(&label, FS_BODY, fg_text(), 18.0))
-        .child(fixed_label(&command, FS_CAPTION, muted(), 16.0))
+        .child(fixed_label_semibold(
+            &label,
+            FS_BODY,
+            fg_text(),
+            LINE_H_SMALL,
+        ))
+        .child(fixed_label(&command, FS_SMALL, muted(), LINE_H_SMALL))
         .child(spacer())
         .then_if(saved.enter, |r| {
-            r.child(fixed_label("↵", FS_CAPTION, dim(), 16.0))
+            r.child(fixed_label("↵", FS_SMALL, dim(), LINE_H_SMALL))
         })
         .child(ghost_svg_button(
             state,
             icons::svg(AppIcon::Close),
             key,
             tr_args("quick.remove_aria", &[("label", Arg::Str(&saved.label))]),
-            12.0,
+            ICON_SM,
             false,
             move |s: &mut State| s.remove_quick_command(index),
         ))

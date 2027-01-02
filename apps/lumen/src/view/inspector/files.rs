@@ -3,22 +3,19 @@
 use super::fit_path::fit_middle;
 use crate::icons::{self, AppIcon};
 use crate::state::{FileInlineView, FileTreeEntry, GitMark, InlineMode};
-use crate::theme_tokens::{HAIRLINE, SPACE_MD_PLUS};
+use crate::theme_tokens::{HAIRLINE, SPACE_MD};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::ICON_MD;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::RADIUS_XXS;
-use crate::view::theme::SPACE_2XL;
 use crate::view::theme::{
-    FS_LABEL, FS_SMALL, RADIUS_MD, RADIUS_SM, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
-    blue, edges, fg_text, green, muted, red, sidebar_surface, wash, yellow,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, SPACE_2XS, SPACE_SM, SPACE_XL, SPACE_XS, blue,
+    edges, fg_text, green, muted, red, sidebar_surface, wash, yellow,
 };
 use crate::view::widgets::surfaces::Banner;
 use crate::view::widgets::{
-    ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, scroll_thumb, spacer,
-    thumb_len,
+    ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, line_label,
+    scroll_thumb, spacer, thumb_len,
 };
 
 pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
@@ -30,13 +27,16 @@ pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
     // What the strip leaves the tabs: both insets, a gap either side of the spacer and the
     // 24px close button.
     let tabs_w = width - 9.0 - 10.0 - controls_inset - 12.0 - 24.0;
-    // A 36px strip with a hairline below: 12px from the edge to the 28px active pill around a 14px
+    // A strip as high as the window header beside it, with a hairline below: 12px from the edge to the 28px active pill around a 14px
     // icon, close toggle at the far end.
     let pill = super::source_control::activity_tabs(state, state.inspector_tab(), tabs_w);
     row()
-        .size(Size::Grow(1.0), Size::Fixed(35.0))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(crate::theme_tokens::APP_HEADER_H - 1.0),
+        )
         .fill(sidebar_surface())
-        .padding(edges(SPACE_MD_PLUS, 0.0, SPACE_LG + controls_inset, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD + controls_inset, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(pill)
@@ -66,16 +66,16 @@ pub(in crate::view) fn inspector_path_row(state: &State, width: f32) -> El {
         .to_owned();
     let leaf = fit_text(&leaf, FS_SMALL, (width - 8.0 - 96.0 - 8.0).max(40.0), true);
     row()
-        .size(Size::Grow(1.0), Size::Fixed(28.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL))
         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(
             // Repo name is a plain label: no button semantics.
             row()
-                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                 .align(Align::Center)
-                .child(fixed_label_medium(&leaf, FS_SMALL, fg_text(), 16.0)),
+                .child(fixed_label_medium(&leaf, FS_SMALL, fg_text(), LINE_H_SMALL)),
         )
         .child(
             icon_button(
@@ -135,7 +135,7 @@ fn toolbar_glyph(
     let hovered = enabled && is_hovered(state, key);
     let mut el = crate::view::widgets::press::Pressable::new(key, label.to_owned())
         .frame(row())
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .fill(if hovered {
             crate::view::widgets::ghost_hover_fill()
         } else {
@@ -166,7 +166,7 @@ fn toolbar_glyph(
 fn root_error_status(state: &State, error: &str, width: f32, height: f32) -> El {
     let dir = String::new();
     let message = format!("{} {error}", tr("editor_files.files.root_error")); // i18n-ignore
-    let (banner, banner_h) = Banner::unkeyed(&message, (width - 2.0 * SPACE_2XL).max(60.0))
+    let (banner, banner_h) = Banner::unkeyed(&message, (width - 2.0 * SPACE_XL).max(60.0))
         .action(
             "files.root.retry",
             &tr("editor_files.files.retry"),
@@ -175,7 +175,7 @@ fn root_error_status(state: &State, error: &str, width: f32, height: f32) -> El 
         .wrapped(state);
     col()
         .size(Size::Grow(1.0), Size::Fixed(height.max(banner_h)))
-        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .justify(Justify::Center)
         .child(banner)
 }
@@ -184,7 +184,7 @@ fn caret() -> El {
     row()
         .size(Size::Fixed(1.5), Size::Fixed(14.0))
         .fill(fg_text())
-        .radius(RADIUS_XXS)
+        .radius(RADIUS_XS)
 }
 
 fn git_color(mark: GitMark) -> Color {
@@ -218,13 +218,13 @@ fn filter_box(state: &State, width: f32) -> El {
     .rest(t().selected)
     .build(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
             .radius(RADIUS_SM)
             .padding(edges(SPACE_SM, SPACE_2XS, SPACE_SM, SPACE_2XS))
             .gap(SPACE_XS)
             .align(Align::Center)
             .child(El::icon(icons::svg(AppIcon::Search), ICON_SM, muted()))
-            .child(fixed_label(&shown, FS_SMALL, color, 16.0)),
+            .child(fixed_label(&shown, FS_SMALL, color, LINE_H_SMALL)),
         |s: &mut State| s.focus_file_filter(),
     );
     if focused {
@@ -256,7 +256,7 @@ fn inline_row(view: &FileInlineView, width: f32, indent: f32) -> El {
         .role("text")
         .label(tr("inspector.files.new_file_name"))
         .focusable(true)
-        .size(Size::Grow(1.0), Size::Fixed(26.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_SM)
         .padding(edges(indent, SPACE_2XS, SPACE_MD, SPACE_2XS))
         .gap(SPACE_XS)
@@ -272,7 +272,7 @@ fn inline_row(view: &FileInlineView, width: f32, indent: f32) -> El {
             ICON_SM,
             muted(),
         ))
-        .child(fixed_label(&shown, FS_SMALL, color, 16.0))
+        .child(fixed_label(&shown, FS_SMALL, color, LINE_H_SMALL))
         .child(caret())
 }
 
@@ -286,8 +286,12 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
     let new_inline = inline
         .as_ref()
         .filter(|view| view.mode != InlineMode::Rename);
-    let inline_extra = if new_inline.is_some() { 26.0 } else { 0.0 };
-    let filter_h = if filter_open { 32.0 } else { 0.0 };
+    let inline_extra = if new_inline.is_some() {
+        CONTROL_COMPACT
+    } else {
+        0.0
+    };
+    let filter_h = if filter_open { CONTROL_LARGE } else { 0.0 };
     let view_h = (height - 16.0 - filter_h - inline_extra).max(40.0);
     let row_h = state.files_row_h();
     let visible = ((view_h / row_h).floor() as usize).max(1);
@@ -302,7 +306,7 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
     body = body.child(
         col()
             .key("files.filter.panel")
-            .size(Size::Grow(1.0), Size::Fixed(32.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
             .collapse(filter_open)
             .clip()
             .child(filter_box(state, width)),
@@ -335,12 +339,12 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
         body = body.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(52.0))
-                .padding(Edges::xy(SPACE_LG, SPACE_MD))
+                .padding(Edges::xy(SPACE_MD, SPACE_MD))
                 .align(Align::Center)
                 .child(
-                    El::text(message, FS_LABEL, muted())
+                    El::text(message, FS_SMALL, muted())
                         .fit_content()
-                        .height(Size::Fixed(18.0)),
+                        .height(Size::Fixed(LINE_H_BODY)),
                 ),
         );
         return body;
@@ -408,7 +412,7 @@ fn inspector_file_row_with(
     cursor: Option<&str>,
     drop_target: Option<&str>,
 ) -> El {
-    // A 26px row with 8px sides, 4px gaps and 12px text; each level indents 16px. Chevron, file and
+    // A 24px row with 8px sides, 4px gaps and 12px text; each level indents 16px. Chevron, file and
     // folder glyphs are 12px and muted.
     let indent = 8.0 + entry.depth as f32 * 16.0;
     if entry.more {
@@ -472,13 +476,13 @@ fn inspector_file_row_with(
         };
         let leading = if let Some(view) = inline {
             row()
-                .size(Size::Grow(1.0), Size::Fixed(16.0))
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .gap(SPACE_XS)
                 .align(Align::Center)
-                .child(fixed_label(&view.text, FS_SMALL, fg_text(), 16.0))
+                .child(fixed_label(&view.text, FS_SMALL, fg_text(), LINE_H_SMALL))
                 .child(caret())
         } else {
-            fixed_label(&name, FS_SMALL, label_color, 16.0)
+            fixed_label(&name, FS_SMALL, label_color, LINE_H_SMALL)
         };
         let chev_key = format!("{dir_key}.chev");
         let mut row_el = crate::view::widgets::press::Pressable::new(dir_key, entry.path.clone())
@@ -509,11 +513,10 @@ fn inspector_file_row_with(
                 move |s: &mut State| s.file_row_pressed(&path, true),
             );
         if let Some(mark) = entry.git_mark {
-            row_el = row_el.child(spacer()).child(fixed_label(
+            row_el = row_el.child(spacer()).child(line_label(
                 mark.letter(),
-                10.0,
+                FS_CAPTION,
                 git_color(mark),
-                14.0,
             ));
         }
         if selected {
@@ -551,13 +554,13 @@ fn inspector_file_row_with(
     };
     let leading = if let Some(view) = inline {
         row()
-            .size(Size::Grow(1.0), Size::Fixed(16.0))
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
             .gap(SPACE_XS)
             .align(Align::Center)
-            .child(fixed_label(&view.text, FS_SMALL, fg_text(), 16.0))
+            .child(fixed_label(&view.text, FS_SMALL, fg_text(), LINE_H_SMALL))
             .child(caret())
     } else {
-        fixed_label(&name, FS_SMALL, label_color, 16.0)
+        fixed_label(&name, FS_SMALL, label_color, LINE_H_SMALL)
     };
     let mut row_el = crate::view::widgets::press::Pressable::new(hover_key, entry.path.clone())
         .build(
@@ -576,7 +579,7 @@ fn inspector_file_row_with(
         row_el =
             row_el
                 .child(spacer())
-                .child(fixed_label(mark.letter(), 10.0, git_color(mark), 14.0));
+                .child(line_label(mark.letter(), FS_CAPTION, git_color(mark)));
     }
     if selected || active {
         // Selected explorer row: accent wash + inset border hairline (no ring in dark).

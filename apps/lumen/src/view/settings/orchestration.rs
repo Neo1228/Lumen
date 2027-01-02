@@ -7,51 +7,50 @@ use crate::state::{
     SettingsField, orchestration_usd,
 };
 use crate::theme_tokens::HAIRLINE;
-use crate::theme_tokens::{SPACE_2XL, SPACE_MD_PLUS};
+use crate::theme_tokens::{SPACE_MD, SPACE_XL};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, control_fill, text_field};
 use crate::view::settings::i18n::tr;
-use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
+use crate::view::settings::metrics::{TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_bare_group_marker_desc,
     settings_group_marker, settings_group_marker_desc, settings_info_row, settings_switch_row,
 };
 use crate::view::text::{text_width_px_weight, wrap_to_width};
 use crate::view::theme::{
-    FS_MD, ICON_LG, ICON_MD, ICON_XL, RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL,
-    SPACE_XS,
+    CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL,
+    ICON_LG, ICON_MD, ICON_XL, LINE_H_BODY, RADIUS_MD, RADIUS_PILL, RADIUS_SM, SPACE_LG, SPACE_SM,
+    SPACE_XS, control_border, fg_text, muted, over, reading_height, reading_line, red, select_fill,
+    wash,
 };
-use crate::view::theme::{control_border, fg_text, muted, over, red, select_fill, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered};
 
 /// Skill setup card: icon tile, status pill, error, description, action.
-const SKILL_PAD_Y_PX: f32 = 16.0;
-const SKILL_TOP_PX: f32 = 5.0;
-const SKILL_TILE_PX: f32 = 40.0;
-const SKILL_GAP_PX: f32 = 16.0;
-const SKILL_TITLE_FS_PX: f32 = 15.0;
-const PILL_H_PX: f32 = 22.0;
-const SKILL_ERROR_LINE_PX: f32 = 17.0;
-const SKILL_DESC_FS_PX: f32 = 13.0;
-const SKILL_DESC_LINE_PX: f32 = 17.875;
-const RECHECK_H_PX: f32 = 32.0;
+const SKILL_PAD_Y_PX: f32 = SPACE_XL;
+const SKILL_TOP_PX: f32 = SPACE_XS;
+const SKILL_TILE_PX: f32 = CONTROL_LARGE;
+const SKILL_GAP_PX: f32 = SPACE_XL;
+const SKILL_TITLE_FS_PX: f32 = FS_EMPHASIS;
+const PILL_H_PX: f32 = CONTROL_COMPACT;
+const SKILL_DESC_FS_PX: f32 = FS_BODY;
+const RECHECK_H_PX: f32 = CONTROL_LARGE;
 
 /// The status pill: 11px medium text in a bordered pill with a 6px dot.
 fn status_pill(text: &str, tone: Color, base: Color) -> (El, f32) {
     let card = t().surface_raised;
     let fill = over(wash(base, 26), card);
     let border = over(wash(base, 102), card);
-    let w = crate::view::widgets::badge_pill_width(text, 11.0, true, 8.0, true);
+    let w = crate::view::widgets::badge_pill_width(text, FS_CAPTION, true, 8.0, true);
     let pill = crate::view::widgets::badge_pill(
         text,
-        11.0,
+        FS_CAPTION,
         true,
         tone,
         fill,
         Some((border, 1.0)),
         8.0,
-        22.0,
-        999.0,
+        CONTROL_INNER,
+        RADIUS_PILL,
         Some(base),
     );
     (pill, w)
@@ -114,15 +113,15 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         PILL_H_PX
     };
     let mut title_row = row()
-        .size(Size::Fixed(text_w), Size::Fixed(title_row_h))
+        .size_px(text_w, title_row_h)
         .align(Align::Center)
-        .gap(SPACE_XL);
+        .gap(SPACE_LG);
     let title_el = El::text(title, SKILL_TITLE_FS_PX, fg_text())
         .semibold()
-        .size(Size::Fixed(title_w.min(text_w)), Size::Fixed(20.0));
+        .size_px(title_w.min(text_w), CONTROL_INNER);
     if wraps {
         title_row = col()
-            .size(Size::Fixed(text_w), Size::Fixed(title_row_h))
+            .size_px(text_w, title_row_h)
             .align(Align::Start)
             .gap(SPACE_XS)
             .child(title_el)
@@ -130,53 +129,48 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     } else {
         title_row = title_row.child(title_el).child(pill);
     }
-    let mut text_col = col()
-        .size(Size::Fixed(text_w), Size::Fixed(0.0))
-        .gap(SPACE_XS)
-        .child(title_row);
+    let mut text_col = col().size_px(text_w, 0.0).gap(SPACE_XS).child(title_row);
     let mut head_h = title_row_h;
     if let Some(error) = &error {
-        let lines = wrap_to_width(error, 12.0, text_w, false);
-        let h = SKILL_ERROR_LINE_PX * lines.len().max(1) as f32;
-        let mut err_col = col().size(Size::Fixed(text_w), Size::Fixed(h));
+        let lines = crate::view::text::wrap_help(error, FS_SMALL, text_w);
+        let h = reading_height(FS_SMALL, lines.len());
+        let mut err_col = col().size_px(text_w, h);
+        let line_h = reading_line(FS_SMALL, lines.len());
         for line in &lines {
-            err_col = err_col.child(fixed_label(line, 12.0, red(), SKILL_ERROR_LINE_PX));
+            err_col = err_col.child(fixed_label(line, FS_SMALL, red(), line_h));
         }
         text_col = text_col.child(err_col);
         head_h += 4.0 + h;
     }
-    text_col = text_col.size(Size::Fixed(text_w), Size::Fixed(head_h));
+    text_col = text_col.size_px(text_w, head_h);
     let head_h = head_h.max(SKILL_TILE_PX).ceil();
     let tile = row()
-        .size(Size::Fixed(SKILL_TILE_PX), Size::Fixed(SKILL_TILE_PX))
+        .size_px(SKILL_TILE_PX, SKILL_TILE_PX)
         .radius(RADIUS_MD)
         .fill(t().surface)
         .border(over(t().border, t().surface), 1.0)
         .center()
         .child(El::icon(icons::svg(AppIcon::Workflow), ICON_XL, fg_text()));
     let header = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(head_h))
+        .size_px(inner_w, head_h)
         .align(Align::Center)
         .gap(SKILL_GAP_PX)
         .child(tile)
         .child(text_col);
     let desc = tr("settings.orchestration_tools_desc");
-    let desc_lines = wrap_to_width(&desc, SKILL_DESC_FS_PX, inner_w, false);
+    let desc_lines = crate::view::text::wrap_help(&desc, SKILL_DESC_FS_PX, inner_w);
     // One pixel more than the line box alone gives.
-    let desc_h = (SKILL_DESC_LINE_PX * desc_lines.len().max(1) as f32 + 1.0).ceil();
-    let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
+    let desc_h = (reading_height(SKILL_DESC_FS_PX, desc_lines.len()) + 1.0).ceil();
+    let mut desc_col = col().size_px(inner_w, desc_h);
+    let line_h = reading_line(SKILL_DESC_FS_PX, desc_lines.len());
     for line in &desc_lines {
-        desc_col = desc_col.child(fixed_label(
-            line,
-            SKILL_DESC_FS_PX,
-            muted(),
-            SKILL_DESC_LINE_PX,
-        ));
+        desc_col = desc_col.child(fixed_label(line, SKILL_DESC_FS_PX, muted(), line_h));
     }
     let key = format!("{kp}settings.orch.recheck");
     let hovered = is_hovered(state, &key);
     let label = tr("settings.orchestration_recheck");
-    let label_w = text_width_px_weight(&label, 14.0, lumen_framework::FontWeight::Medium) + 1.0;
+    let label_w =
+        text_width_px_weight(&label, FS_EMPHASIS, lumen_framework::FontWeight::Medium) + 1.0;
     let button_w = 10.0 + 14.0 + 6.0 + label_w + 10.0;
     let recheck = crate::view::widgets::press::Pressable::new(key, label.clone())
         .rest(if hovered {
@@ -186,16 +180,16 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         })
         .build(
             row()
-                .size(Size::Fixed(button_w.ceil()), Size::Fixed(RECHECK_H_PX))
+                .size_px(button_w.ceil(), RECHECK_H_PX)
                 .radius(RADIUS_SM)
-                .padding(Edges::xy(SPACE_LG, 0.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_SM)
                 .child(El::icon(icons::svg(AppIcon::Refresh), ICON_MD, fg_text()))
                 .child(
-                    El::text(label, FS_MD, fg_text())
+                    El::text(label, FS_EMPHASIS, fg_text())
                         .medium()
-                        .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+                        .size_px(label_w, LINE_H_BODY),
                 ),
             |s: &mut State| s.orchestration_recheck(),
         );
@@ -215,14 +209,10 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
             right: 0.0,
             bottom: SKILL_PAD_Y_PX,
         })
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .child(header)
         .child(desc_col)
-        .child(
-            row()
-                .size(Size::Fixed(inner_w), Size::Fixed(RECHECK_H_PX))
-                .child(recheck),
-        )
+        .child(row().size_px(inner_w, RECHECK_H_PX).child(recheck))
 }
 
 fn starter_icon(id: &str) -> AppIcon {
@@ -248,11 +238,11 @@ fn starter_card(
     let summary = tr(starter.summary);
     let text_w = (width - 2.0 - 32.0 - 32.0 - 12.0).max(80.0);
     let title_lines = wrap_to_width(&title, TITLE_FS_PX, text_w, true);
-    let summary_lines = wrap_to_width(&summary, 12.0, text_w, false);
+    let summary_lines = crate::view::text::wrap_help(&summary, FS_SMALL, text_w);
     let title_h = TITLE_LINE_H_PX * title_lines.len().max(1) as f32;
-    let summary_h = DESC_LINE_H_PX * summary_lines.len().max(1) as f32;
+    let summary_h = reading_height(FS_SMALL, summary_lines.len());
     let text_h = title_h + 4.0 + summary_h;
-    let natural = 2.0 + 16.0 + text_h.max(34.0);
+    let natural = 2.0 + 16.0 + text_h.max(CONTROL_LARGE);
     let height = forced.map_or(natural, |h| h.max(natural));
     let key = format!("{kp}settings.orch.starter.{}", starter.id);
     let hovered = is_hovered(state, &key);
@@ -266,11 +256,12 @@ fn starter_card(
         ));
     }
     let mut summary_col = col().size(Size::Fixed(text_w), Size::Fixed(summary_h));
+    let line_h = reading_line(FS_SMALL, summary_lines.len());
     for line in &summary_lines {
-        summary_col = summary_col.child(fixed_label(line, 12.0, muted(), DESC_LINE_H_PX));
+        summary_col = summary_col.child(fixed_label(line, FS_SMALL, muted(), line_h));
     }
     let tile = row()
-        .size(Size::Fixed(32.0), Size::Fixed(32.0))
+        .size(Size::Fixed(CONTROL_LARGE), Size::Fixed(CONTROL_LARGE))
         .radius(RADIUS_SM)
         .fill(t().surface)
         .border(over(t().border, t().surface), 1.0)
@@ -281,10 +272,10 @@ fn starter_card(
             muted(),
         ));
     let tile_col = col()
-        .size(Size::Fixed(32.0), Size::Fixed(text_h.max(34.0)))
+        .size(Size::Fixed(32.0), Size::Fixed(text_h.max(CONTROL_LARGE)))
         .padding(Edges {
             left: 0.0,
-            top: 2.0,
+            top: 0.0,
             right: 0.0,
             bottom: 0.0,
         })
@@ -300,8 +291,8 @@ fn starter_card(
                 .size(Size::Fixed(width), Size::Fixed(height))
                 .border(if hovered { t().ring } else { control_border() }, 1.0)
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(SPACE_2XL + HAIRLINE, SPACE_MD_PLUS))
-                .gap(SPACE_XL)
+                .padding(Edges::xy(SPACE_XL + HAIRLINE, SPACE_MD))
+                .gap(SPACE_LG)
                 .child(tile_col)
                 .child(
                     col()

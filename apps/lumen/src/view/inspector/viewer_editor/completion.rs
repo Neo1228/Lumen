@@ -1,7 +1,10 @@
 //! Hover and completion popups.
 
 use super::*;
-use crate::view::theme::{SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_TRACK, CONTROL_INNER, FS_CAPTION, FS_SMALL, LINE_H_SMALL, RADIUS_XS, SPACE_SM, SPACE_XS,
+    fg_text,
+};
 
 /// Wrap `text` to lines of at most `chars` characters (hover text is prose and code).
 pub(super) fn wrap_lines(text: &str, chars: usize, max_lines: usize) -> Vec<String> {
@@ -63,7 +66,7 @@ pub(in crate::view::inspector) fn completion_popup(
         + if docs.is_empty() {
             0.0
         } else {
-            docs.len() as f32 * 15.0 + 8.0
+            docs.len() as f32 * LINE_H_SMALL + 8.0
         };
     let mut shell = popup_shell(w, h)
         .key("editor.completion")
@@ -76,7 +79,7 @@ pub(in crate::view::inspector) fn completion_popup(
         let label_w = w - 8.0 - 22.0 - detail_w - 8.0;
         shell = shell.child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .radius(RADIUS_XS)
                 .fill(if row_item.selected {
                     fg_u8(ALPHA_TRACK)
@@ -87,31 +90,31 @@ pub(in crate::view::inspector) fn completion_popup(
                 .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(
-                    El::mono(row_item.kind.to_string(), 11.0, muted())
-                        .size(Size::Fixed(14.0), Size::Fixed(14.0)),
+                    El::mono(row_item.kind.to_string(), FS_CAPTION, muted())
+                        .size(Size::Fixed(14.0), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(
                     El::mono(
-                        fit_text(&row_item.label, 12.0, label_w, true),
-                        12.0,
+                        fit_text(&row_item.label, FS_SMALL, label_w, true),
+                        FS_SMALL,
                         fg_text(),
                     )
-                    .size(Size::Fixed(label_w.max(20.0)), Size::Fixed(16.0)),
+                    .size(Size::Fixed(label_w.max(20.0)), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(
                     El::text(
-                        fit_text(&row_item.detail, FS_CAPTION, detail_w, false),
-                        FS_CAPTION,
+                        fit_text(&row_item.detail, FS_SMALL, detail_w, false),
+                        FS_SMALL,
                         muted(),
                     )
-                    .size(Size::Fixed(detail_w), Size::Fixed(14.0)),
+                    .size(Size::Fixed(detail_w), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }
     for line in docs {
         shell = shell.child(
-            El::text(line, FS_CAPTION, muted())
-                .size(Size::Grow(1.0), Size::Fixed(15.0))
+            El::text(line, FS_SMALL, muted())
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .padding(Edges::xy(SPACE_XS, 0.0)),
         );
     }

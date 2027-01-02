@@ -1,9 +1,7 @@
 //! Shared overlay chrome: the full-window root, the dim scrim and the dialog/popover surfaces.
 
 use crate::view::prelude::*;
-use crate::view::theme::{
-    Elevation, Material, RADIUS_CARD, RADIUS_LG, floating_border, locate, over,
-};
+use crate::view::theme::{Elevation, Material, RADIUS_LG, SPACE_MD, floating_border, locate, over};
 use lumen_framework::{Shadow, ShadowLayer};
 
 /// How far the root view raises each window-level overlay (see [`El::raise`]). Every layer is
@@ -143,8 +141,7 @@ pub(in crate::view) fn drop_shadow(
     ]
 }
 
-/// Menu/popover panel surface below its trigger: 12px corners and 6px padding (the 1px border
-/// folded into 7px).
+/// Menu/popover panel surface below its trigger: 12px corners and 8px padding.
 pub(in crate::view) fn popover_surface(key: impl Into<String>) -> El {
     popover_surface_on(key, super::enter::Side::Bottom)
 }
@@ -156,8 +153,8 @@ pub(in crate::view) fn popover_surface_on(key: impl Into<String>, side: super::e
         col().enter(super::enter::popover(&key, side)).key(key),
         Material::Popover,
     )
-    .radius(RADIUS_CARD)
-    .padding(Edges::all(8.0))
+    .radius(RADIUS_LG)
+    .padding(Edges::all(SPACE_MD))
     .gap(0.0)
 }
 

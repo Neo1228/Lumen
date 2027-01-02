@@ -2,7 +2,10 @@
 
 use super::*;
 use crate::state::SvgSnapshot;
-use crate::view::theme::{SPACE_LG, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_LARGE, FS_CAPTION, HAIRLINE, LINE_H_SMALL, RADIUS_XS, SPACE_MD, SPACE_XS, fg_text,
+    muted,
+};
 
 /// Largest magnification of an SVG document.
 pub(super) const SVG_MAX_SCALE: f32 = 16.0;
@@ -20,7 +23,7 @@ pub(in crate::view) fn svg_raster_size(w: f32, h: f32) -> (u32, u32) {
     (side(w), side(h))
 }
 
-const BAR_H: f32 = 34.0;
+const BAR_H: f32 = CONTROL_LARGE;
 
 /// SVG viewer body with the same zoom controls as images. `None` when there is no such file.
 pub(super) fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option<El> {
@@ -50,9 +53,9 @@ fn note(key: &'static str, text: String, height: f32) -> El {
         .key(key)
         .size(Size::Grow(1.0), Size::Fixed(height))
         .align(Align::Center)
-        .padding(Edges::xy(SPACE_LG, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .child(spacer())
-        .child(El::text(text, FS_TINY, muted()).fit_content())
+        .child(El::text(text, FS_CAPTION, muted()).fit_content())
         .child(spacer())
 }
 
@@ -121,8 +124,8 @@ fn picture(
     let zoom = view.zoom;
     let tools = row()
         .key("viewer.svg.tools")
-        .size(Size::Grow(1.0), Size::Fixed(BAR_H - 1.0))
-        .padding(Edges::xy(SPACE_LG, 0.0))
+        .size(Size::Grow(1.0), Size::Fixed(BAR_H - HAIRLINE))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(
@@ -134,7 +137,7 @@ fn picture(
                         ("height", Arg::Usize(base_h as usize)),
                     ],
                 ),
-                FS_TINY,
+                FS_CAPTION,
                 muted(),
             )
             .key("viewer.svg.dims")
@@ -173,9 +176,9 @@ fn picture(
             }),
         )
         .child(
-            El::text(format!("{percent}%"), FS_TINY, fg_text()) // i18n-ignore
+            El::text(format!("{percent}%"), FS_CAPTION, fg_text()) // i18n-ignore
                 .key("viewer.svg.percent")
-                .size(Size::Fixed(36.0), Size::Fixed(16.0)),
+                .size(Size::Fixed(36.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
             image_tool_icon(

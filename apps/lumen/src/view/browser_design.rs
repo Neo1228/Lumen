@@ -2,6 +2,7 @@
 //! browser data.
 
 use crate::view::widgets::fitted_line;
+use crate::view::widgets::fixed_label;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -11,9 +12,10 @@ use crate::state::{BrowserClearKind, DESIGN_NOTE_KEY, DesignPick};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{text_width_px, wrap_to_width};
-use crate::view::theme::Elevation;
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, SPACE_3XL, SPACE_MD, SPACE_XL, fg_text, muted, over,
+    CONTROL, CONTROL_LARGE, Elevation, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, fg_text, muted, over,
+    reading_height, reading_line,
 };
 use crate::view::widgets::DialogScaffold;
 
@@ -55,14 +57,20 @@ fn button(state: &State, key: &str, label: &str, primary: bool) -> El {
         } else {
             ButtonVariant::Secondary
         })
-        .height(28.0)
+        .height(CONTROL)
         .width((text_width_px(label, FS_SMALL, true) + 25.0).ceil())
         .font(FS_SMALL);
     Button::new(spec).build(state)
 }
 
 fn line(text: &str, size: f32, color: Color, width: f32) -> El {
-    fitted_line(text, size, color, width, (size + 6.0).round())
+    fitted_line(
+        text,
+        size,
+        color,
+        width,
+        lumen_framework::scale::line_height(size),
+    )
 }
 
 /// The note card for the picked element, along the bottom of the pane `(x, y, w, h)`.
@@ -72,10 +80,18 @@ pub(in crate::view) fn design_card(
     (x, y, w, h): (f32, f32, f32, f32),
 ) -> El {
     let card_w = CARD_W.min(w - 24.0).max(200.0);
-    let inner = card_w - 26.0;
+    let inner = card_w - 2.0 * SPACE_LG;
     let shot = pick.shot.as_deref().and_then(decoded);
     let shot_h = if shot.is_some() { SHOT_H + 8.0 } else { 0.0 };
-    let card_h = 24.0 + 20.0 + 6.0 + 17.0 + 8.0 + shot_h + 32.0 + 10.0 + 28.0;
+    let card_h = 2.0 * SPACE_LG
+        + LINE_H_BODY
+        + SPACE_XS
+        + LINE_H_SMALL
+        + SPACE_MD
+        + shot_h
+        + CONTROL_LARGE
+        + SPACE_LG
+        + CONTROL;
     let input_fill = over(t().wash, t().surface_raised);
     let input = El::text_input(DESIGN_NOTE_KEY, pick.note.clone(), FS_BODY, fg_text())
         .placeholder(tr("shell_ux.design.note"))
@@ -83,7 +99,7 @@ pub(in crate::view) fn design_card(
         .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, 0.0))
-        .size(Size::Fixed(inner), Size::Fixed(32.0))
+        .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
         .on_input(|s: &mut State, text: &str| s.browser_design_note(text))
         .on_submit(|s: &mut State, text: &str| {
             s.browser_design_note(text);
@@ -99,16 +115,16 @@ pub(in crate::view) fn design_card(
         .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_MD)
         .shadow(Elevation::Dialog.shadow())
-        .padding(Edges::all(SPACE_XL))
+        .padding(Edges::all(SPACE_LG))
         .gap(0.0)
         .on_press(|_s: &mut State| {})
         .child(
             El::text(tr("shell_ux.design.title"), FS_BODY, fg_text())
                 .semibold()
-                .size(Size::Fixed(inner), Size::Fixed(20.0)),
+                .size(Size::Fixed(inner), Size::Fixed(LINE_H_BODY)),
         )
-        .child(row().size(Size::Fixed(inner), Size::Fixed(6.0)))
-        .child(line(&pick.selector, FS_TINY, muted(), inner))
+        .child(row().size(Size::Fixed(inner), Size::Fixed(SPACE_XS)))
+        .child(line(&pick.selector, FS_CAPTION, muted(), inner))
         .child(row().size(Size::Fixed(inner), Size::Fixed(8.0)));
     if let Some(image) = shot {
         let ratio = image.width() as f32 / (image.height().max(1) as f32);
@@ -125,10 +141,10 @@ pub(in crate::view) fn design_card(
             .child(row().size(Size::Fixed(inner), Size::Fixed(8.0)));
     }
     card.child(input)
-        .child(row().size(Size::Fixed(inner), Size::Fixed(10.0)))
+        .child(row().size(Size::Fixed(inner), Size::Fixed(SPACE_LG)))
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(28.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
                 .justify(Justify::End)
                 .child(
@@ -166,29 +182,31 @@ pub(in crate::view) fn clear_confirm(
     });
     let inner = CONFIRM_W - 40.0;
     let body = wrap_to_width(&tr("shell_ux.browser.clear_body"), FS_SMALL, inner, false);
-    let panel_h = 40.0 + 20.0 + 8.0 + body.len() as f32 * 18.0 + 16.0 + 28.0;
-    let mut text = col().size(Size::Fixed(inner), Size::Fixed(body.len() as f32 * 18.0));
+    let body_h = reading_height(FS_SMALL, body.len());
+    let panel_h = 2.0 * SPACE_2XL + LINE_H_BODY + SPACE_MD + body_h + SPACE_XL + CONTROL;
+    let mut text = col().size(Size::Fixed(inner), Size::Fixed(body_h));
+    let line_h = reading_line(FS_SMALL, body.len());
     for part in body {
-        text = text.child(line(&part, FS_SMALL, muted(), inner));
+        text = text.child(fixed_label(&part, FS_SMALL, muted(), line_h));
     }
     let panel = col()
         .key("browser.clear.dialog")
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::all(SPACE_3XL))
+        .padding(Edges::all(SPACE_2XL))
         .gap(0.0)
         .child(
             El::text(tr("shell_ux.browser.clear_title"), FS_BODY, fg_text())
                 .semibold()
-                .size(Size::Fixed(inner), Size::Fixed(20.0)),
+                .size(Size::Fixed(inner), Size::Fixed(LINE_H_BODY)),
         )
         .child(row().size(Size::Fixed(inner), Size::Fixed(8.0)))
         .child(text)
-        .child(row().size(Size::Fixed(inner), Size::Fixed(16.0)))
+        .child(row().size(Size::Fixed(inner), Size::Fixed(SPACE_XL)))
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(28.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
                 .justify(Justify::End)
                 .child(

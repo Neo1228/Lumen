@@ -2,8 +2,10 @@
 
 use super::*;
 use crate::view::settings::fields::fill_text;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::SPACE_3XL;
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_SMALL, ICON_SM, LINE_H_BODY, LINE_H_SMALL, ROW_DETAIL_H, SPACE_2XL,
+    SPACE_SM, dim, fg_body, green, muted, reading_height, reading_line, yellow,
+};
 
 pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
     let toggle_name = entry.name.clone();
@@ -69,11 +71,11 @@ pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &Mcp
     ));
     list_entry_row(
         cols.content_w,
-        44.0,
-        38.0,
+        ROW_DETAIL_H,
+        LINE_H_BODY + LINE_H_SMALL,
         move |budget| {
             col()
-                .size(Size::Grow(1.0), Size::Fixed(38.0))
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY + LINE_H_SMALL))
                 .justify(Justify::Center)
                 .child(
                     El::text(
@@ -84,8 +86,8 @@ pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &Mcp
                     .size(Size::Grow(1.0), Size::Fixed(TITLE_LINE_H_PX)),
                 )
                 .child(
-                    El::text(fill_text(&detail, FS_LABEL, budget), FS_LABEL, dim())
-                        .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX + 1.0)),
+                    El::text(fill_text(&detail, FS_SMALL, budget), FS_SMALL, dim())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 )
         },
         trailing,
@@ -121,7 +123,7 @@ pub(super) fn sign_in_controls(state: &State, kp: &str, entry: &McpEntry) -> Vec
     // Every row reserves the same two columns, so rows wrap alike and their buttons line up.
     let status_w = crate::view::widgets::column_width(&AUTH_WORDS, status_word_width);
     let button_w = crate::view::widgets::column_width(&AUTH_ACTIONS, action_button_width);
-    let slot = |width: f32| row().size(Size::Fixed(width), Size::Fixed(24.0));
+    let slot = |width: f32| row().size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT));
     let word = |text: &str, color: Color| status_word(text, color, status_w);
     let sized = |control: El| slot(button_w).child(control);
     match state.mcp_auth(&entry.name) {
@@ -235,20 +237,23 @@ impl BlockLine {
 /// Wrapped lines, each in its own colour, as one block of the card: no rules between them, and a
 /// line keeps its indentation.
 pub(super) fn text_block(lines: &[BlockLine], budget: f32) -> El {
-    const INDENT_PX: f32 = 6.0;
+    const INDENT_PX: f32 = SPACE_SM;
     const MARK_PX: f32 = ICON_SM;
-    const PAD_PX: f32 = 6.0;
+    const PAD_PX: f32 = SPACE_SM;
     let marked = lines.iter().any(|line| line.mark.is_some());
     let margin = if marked { MARK_PX } else { 0.0 };
     let mut rows = Vec::new();
+    let mut height = 2.0 * PAD_PX;
     for line in lines {
         let body = line.text.trim_start_matches(' ');
         let indent = (line.text.len() - body.len()) as f32 * INDENT_PX;
         let width = (budget - margin - indent).max(80.0);
-        let wrapped = wrap_to_width(body, FS_LABEL, width, false);
+        let wrapped = crate::view::text::wrap_help(body, FS_SMALL, width);
+        let line_h = reading_line(FS_SMALL, wrapped.len());
+        height += reading_height(FS_SMALL, wrapped.len());
         for (index, piece) in wrapped.into_iter().enumerate() {
             let mut el = row()
-                .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX))
+                .size(Size::Grow(1.0), Size::Fixed(line_h))
                 .padding(Edges {
                     left: indent,
                     top: 0.0,
@@ -258,22 +263,18 @@ pub(super) fn text_block(lines: &[BlockLine], budget: f32) -> El {
             if marked {
                 let mark = line.mark.filter(|_| index == 0).unwrap_or_default();
                 el = el.child(
-                    El::text(mark, FS_LABEL, line.color)
-                        .size(Size::Fixed(MARK_PX), Size::Fixed(DESC_LINE_H_PX)),
+                    El::text(mark, FS_SMALL, line.color)
+                        .size(Size::Fixed(MARK_PX), Size::Fixed(line_h)),
                 );
             }
-            rows.push(
-                el.child(
-                    El::text(piece, FS_LABEL, line.color)
-                        .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX)),
-                ),
-            );
+            rows.push(el.child(
+                El::text(piece, FS_SMALL, line.color).size(Size::Grow(1.0), Size::Fixed(line_h)),
+            ));
         }
     }
-    let height = rows.len() as f32 * DESC_LINE_H_PX + 2.0 * PAD_PX;
     col()
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(Edges::xy(SPACE_3XL, PAD_PX))
+        .padding(Edges::xy(SPACE_2XL, PAD_PX))
         .children(rows)
 }
 
@@ -489,12 +490,12 @@ pub(in crate::view) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> 
     if let Some(warning) = ui.warnings().first() {
         rows.push(
             El::text(
-                fit_text(warning, FS_LABEL, (cols.content_w - 40.0).max(80.0), false),
-                FS_LABEL,
+                fit_text(warning, FS_SMALL, (cols.content_w - 40.0).max(80.0), false),
+                FS_SMALL,
                 yellow(),
             )
-            .size(Size::Grow(1.0), Size::Fixed(44.0))
-            .padding(Edges::xy(SPACE_3XL, 0.0)),
+            .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
+            .padding(Edges::xy(SPACE_2XL, 0.0)),
         );
     }
     rows

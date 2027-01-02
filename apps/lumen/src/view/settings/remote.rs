@@ -5,7 +5,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{DEFAULT_REMOTE_PORT, RemoteSession, RemoteStatus, RemoteTab, SettingsField};
-use crate::theme_tokens::SPACE_SM_PLUS;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, locked_button, named_button, text_field};
 use crate::view::settings::i18n::tr;
@@ -13,7 +12,10 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row,
 };
-use crate::view::theme::{FS_LABEL, FS_TINY, FS_XL, SPACE_MD, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, FS_TITLE, LINE_H_SMALL, SPACE_MD,
+    SPACE_XS,
+};
 use crate::view::widgets::controls::{ButtonVariant, DIALOG_PAD, footer_button};
 use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 
@@ -454,30 +456,24 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     use crate::view::shell::dialog_kit::{
         FIELD_BLOCK_H, PAD, button, field, footer, frame, panel_height, stacked,
     };
-    use crate::view::theme::{FS_SMALL, fg_text, muted};
+    use crate::view::theme::{fg_text, muted};
     let question = state.askpass_prompt()?;
     let panel_w = 440.0_f32.min(width - 32.0).max(280.0);
     let inner = panel_w - 2.0 * PAD - 2.0;
     let title = crate::view::i18n::tr("terminal_browser.remote.askpass_title");
     // The whole question shows: a host key prompt ends with the fingerprint to compare.
-    let lines = crate::view::text::wrap_to_width(&question.prompt, FS_SMALL, inner, false);
-    let shown = lines.len().clamp(1, 10);
-    let line_h = (FS_SMALL * 1.35).ceil();
-    let text_h = 30.0 + line_h * shown as f32;
+    let (words, words_h) =
+        crate::view::widgets::clamped_paragraph(&question.prompt, FS_SMALL, muted(), inner, 10);
+    let text_h = CONTROL_COMPACT + SPACE_XS + words_h;
     let text = col()
         .size(Size::Fixed(inner), Size::Fixed(text_h))
         .gap(SPACE_XS)
         .child(
-            El::text(title.clone(), FS_XL, fg_text())
+            El::text(title.clone(), FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Fixed(inner), Size::Fixed(26.0)),
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT)),
         )
-        .child(
-            El::text(question.prompt.clone(), FS_SMALL, muted())
-                .wrap()
-                .max_lines(shown as u16)
-                .size(Size::Fixed(inner), Size::Fixed(line_h * shown as f32)),
-        );
+        .child(words);
     let input = field(
         state,
         "remote.askpass.input",
@@ -552,9 +548,9 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         .align(Align::Center)
         .padding(Edges::xy(DIALOG_PAD, 0.0))
         .child(
-            El::text(title, FS_XL, fg_text())
+            El::text(title, FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(crate::view::widgets::controls::dialog_close(
             state,
@@ -563,14 +559,17 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
             |s| s.settings_remote_dialog_close(),
         ));
     let field_col = |label: &str, field: SettingsField, placeholder: &str, desc: &str| {
-        let lines = crate::view::text::wrap_to_width(desc, 11.0, inner_w, false);
+        let lines = crate::view::text::wrap_help(desc, FS_CAPTION, inner_w);
         let mut col_el = col()
             // Label, field and hint at their own heights, so the next label keeps its gap.
-            .size(Size::Fixed(inner_w), Size::Fixed(77.0))
+            .size(
+                Size::Fixed(inner_w),
+                Size::Fixed(2.0 * LINE_H_SMALL + 2.0 * SPACE_XS + CONTROL_LARGE),
+            )
             .gap(SPACE_XS)
             .child(
-                El::text(label.to_owned(), FS_LABEL, crate::view::theme::muted())
-                    .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
+                El::text(label.to_owned(), FS_SMALL, crate::view::theme::muted())
+                    .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
             )
             .child(text_field(
                 state,
@@ -581,8 +580,8 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
             ));
         if let Some(line) = lines.first() {
             col_el = col_el.child(
-                El::text(line.clone(), FS_TINY, crate::view::theme::muted())
-                    .size(Size::Fixed(inner_w), Size::Fixed(15.0)),
+                El::text(line.clone(), FS_CAPTION, crate::view::theme::muted())
+                    .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
             );
         }
         col_el
@@ -590,7 +589,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     let body = col()
         .size(Size::Fixed(panel_w), Size::Grow(1.0))
         .padding(Edges::xy(DIALOG_PAD, 0.0))
-        .gap(SPACE_SM_PLUS)
+        .gap(SPACE_MD)
         .child(field_col(
             &tr("Label"),
             SettingsField::RemoteLabel,

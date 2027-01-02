@@ -1,56 +1,24 @@
 # Reviewed layout findings, one `category|owner key|detail` per line.
 # `*` as the owner matches every owner of that category and detail.
 
-# Rows that align a label with the first line of a taller neighbour, 2-6px by design.
-centre-line|approval.card.#|spread 2.0
+# A row that aligns a label with the first line of a taller neighbour.
 centre-line|plugin.dock.body|spread 6.0
-centre-line|settings.row.workspace-folder|spread 2.0
-centre-line|unkeyed|spread 2.0
 
-# Tight 2px branch glyph and 5px label gap inside compact chips.
-icon-gap|automations.new|5.0
+# Tight 2px branch glyph inside a compact chip.
 icon-gap|scm.branch|2.0
 
-# Slash rows with a description are taller than rows without one; the inbox row carries its separator.
-list-row|inbox.list|
+# Slash rows with a description are taller than rows without one.
 list-row|slash.popup|
 
-# Spacing of the compact density (3px keycap and swatch rings, 5px tab gaps, 11.5px optical insets, 17px card footers). Allowed by value: a new odd value still fails.
+# The 3px ring around a switch thumb and the gap of a file mark, and the offsets of a find match and a page of a document, which follow the text. Allowed by value: a new odd value still fails.
 off-scale|*|gap 3
-off-scale|*|gap 5
-off-scale|*|gap 7
-off-scale|*|pad-b 17
-off-scale|*|pad-b 19
 off-scale|*|pad-b 3
-off-scale|*|pad-b 5
-off-scale|*|pad-b 7
-off-scale|*|pad-b 9
-off-scale|*|pad-l 11
-off-scale|*|pad-l 11.5
-off-scale|*|pad-l 13
-off-scale|*|pad-l 15
-off-scale|*|pad-l 25
-off-scale|*|pad-l 29
 off-scale|*|pad-l 3
 off-scale|*|pad-l 5
-off-scale|*|pad-l 7
-off-scale|*|pad-l 9
-off-scale|*|pad-r 11.5
-off-scale|*|pad-r 13
-off-scale|*|pad-r 25
 off-scale|*|pad-r 3
-off-scale|*|pad-r 5
-off-scale|*|pad-r 7
-off-scale|*|pad-r 9
-off-scale|*|pad-t 13
-off-scale|*|pad-t 15
-off-scale|*|pad-t 19
-off-scale|*|pad-t 21
 off-scale|*|pad-t 3
 off-scale|*|pad-t 5
-off-scale|*|pad-t 7
 off-scale|*|pad-t 8.5
-off-scale|*|pad-t 9
 off-scale|*|pad-t 9.5
 
 # The filter field sits 8px inside a 12px card and keeps the control radius.

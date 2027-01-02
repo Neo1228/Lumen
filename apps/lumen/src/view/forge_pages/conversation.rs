@@ -1,7 +1,10 @@
 //! The pull request description and comment timeline.
 
 use super::*;
-use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_BODY, FS_EMPHASIS, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, ROW_DETAIL_H, SPACE_LG, SPACE_MD, SPACE_XL, divider, edges, muted,
+};
 
 /// Left conversation column: description card, comments list and the comment composer.
 pub(super) fn conversation_left(
@@ -13,7 +16,7 @@ pub(super) fn conversation_left(
     let mut column = col()
         .key(format!("{key_prefix}pr.conversation_left"))
         .size(Size::Fixed(width), Size::Auto)
-        .gap(SPACE_2XL);
+        .gap(SPACE_XL);
     let mut total_h = 0.0_f32;
     let mut parts = 0.0_f32;
 
@@ -26,9 +29,10 @@ pub(super) fn conversation_left(
     let body_lines = if detail.body.trim().is_empty() {
         vec![tr("forge.tasks.no_description")]
     } else {
-        wrap_to_width(detail.body.trim(), 14.0, (width - 34.0).max(80.0), false)
+        let text_w = (width - 34.0).max(80.0);
+        wrap_to_width(detail.body.trim(), FS_EMPHASIS, text_w, false)
     };
-    let desc_body_h = body_lines.len().max(1) as f32 * 23.0 + 32.0;
+    let desc_body_h = body_lines.len().max(1) as f32 * LINE_H_BODY + 32.0;
     let body_reactions = super::super::forge_pr_edit::reaction_bar(
         state,
         crate::state::ReactSpot::Body,
@@ -43,22 +47,22 @@ pub(super) fn conversation_left(
         super::super::forge_pr_edit::edit_pencil(state, PrEditScope::Description, key_prefix, 28.0);
     let mut desc = col()
         .key(format!("{key_prefix}pr.description_card"))
-        .size(Size::Fixed(width), Size::Fixed(desc_h))
+        .size_px(width, desc_h)
         .fill(t().surface_raised)
         .border(divider(), 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .clip()
         .child(
             row()
-                .size(Size::Fixed(width - 2.0), Size::Fixed(44.0))
-                .padding(Edges::xy(SPACE_XL, SPACE_MD))
+                .size_px(width - 2.0, ROW_DETAIL_H)
+                .padding(Edges::xy(SPACE_LG, SPACE_MD))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child({
                     let w = text_width(&author, FS_SMALL, true).ceil() + 2.0;
                     El::text(author, FS_SMALL, fg_text())
                         .medium()
-                        .size(Size::Fixed(w), Size::Fixed(16.0))
+                        .size_px(w, LINE_H_SMALL)
                 })
                 .child(spacer())
                 .then_if(desc_edit.is_some(), |el| match desc_edit {
@@ -66,19 +70,16 @@ pub(super) fn conversation_left(
                     None => el,
                 }),
         )
-        .child(
-            col()
-                .size(Size::Fixed(width - 2.0), Size::Fixed(1.0))
-                .fill(divider()),
-        )
+        .child(col().size_px(width - 2.0, 1.0).fill(divider()))
         .child({
             let mut body_col = col()
-                .size(Size::Fixed(width - 2.0), Size::Fixed(desc_body_h))
-                .padding(Edges::xy(SPACE_2XL, SPACE_2XL))
+                .size_px(width - 2.0, desc_body_h)
+                .padding(Edges::xy(SPACE_XL, SPACE_XL))
                 .gap(0.0);
             for text in body_lines {
                 body_col = body_col.child(
-                    El::text(text, FS_MD, fg_text()).size(Size::Grow(1.0), Size::Fixed(23.0)),
+                    El::text(text, FS_EMPHASIS, fg_text())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                 );
             }
             body_col
@@ -86,13 +87,13 @@ pub(super) fn conversation_left(
         .then_if(body_reactions.is_some(), |el| match body_reactions {
             Some((bar, bar_h)) => el.child(
                 row()
-                    .size(Size::Fixed(width - 2.0), Size::Fixed(bar_h + 12.0))
-                    .padding(edges(SPACE_2XL, 0.0, SPACE_2XL, SPACE_XL))
+                    .size_px(width - 2.0, bar_h + 12.0)
+                    .padding(edges(SPACE_XL, 0.0, SPACE_XL, SPACE_LG))
                     .child(bar),
             ),
             None => el,
         });
-    desc = desc.size(Size::Fixed(width), Size::Fixed(desc_h));
+    desc = desc.size_px(width, desc_h);
     let (desc, desc_h) =
         match super::super::forge_pr_edit::description_editor(state, width, key_prefix) {
             Some(editor) => editor,
@@ -106,7 +107,7 @@ pub(super) fn conversation_left(
     let comments_label = tr("git.forge.pr.comments");
     let comments_w = text_width(&comments_label, FS_BODY, true).ceil() + 2.0;
     let heading = row()
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size_px(width, CONTROL_COMPACT)
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(
@@ -117,7 +118,7 @@ pub(super) fn conversation_left(
         .child(
             El::text(comments_label, FS_BODY, fg_text())
                 .semibold()
-                .size(Size::Fixed(comments_w), Size::Fixed(18.0)),
+                .size_px(comments_w, LINE_H_BODY),
         );
     column = column.child(heading);
     total_h += 24.0;
@@ -126,18 +127,18 @@ pub(super) fn conversation_left(
         column = column.child(
             row()
                 .key(format!("{key_prefix}pr.comments_empty"))
-                .size(Size::Fixed(width), Size::Fixed(70.0))
+                .size_px(width, 72.0)
                 .border(divider(), 1.0)
-                .radius(RADIUS_LG)
-                .padding(Edges::xy(SPACE_XL, 0.0))
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(
                     El::text(tr("git.forge.pr.no_comments"), FS_BODY, muted())
                         .fit_content()
-                        .height(Size::Fixed(18.0)),
+                        .height(Size::Fixed(LINE_H_BODY)),
                 ),
         );
-        total_h += 70.0;
+        total_h += 72.0;
         parts += 1.0;
     } else {
         let mut list = col()
@@ -160,7 +161,7 @@ pub(super) fn conversation_left(
             })
             .sum::<f32>()
             + list.children.len().saturating_sub(1) as f32 * 8.0;
-        column = column.child(list.size(Size::Fixed(width), Size::Fixed(list_h)));
+        column = column.child(list.size_px(width, list_h));
         total_h += list_h;
         parts += 1.0;
     }
@@ -169,23 +170,23 @@ pub(super) fn conversation_left(
     column = column.child(
         row()
             .key(format!("{key_prefix}pr.composer"))
-            .size(Size::Fixed(width), Size::Fixed(80.0))
+            .size_px(width, 80.0)
             .fill(t().surface_raised)
             .border(t().border_strong, 1.0)
-            .radius(RADIUS_LG)
-            .padding(Edges::xy(SPACE_XL, SPACE_LG))
+            .radius(RADIUS_MD)
+            .padding(Edges::xy(SPACE_LG, SPACE_MD))
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(58.0))
+                    .size(Size::Grow(1.0), Size::Fixed(56.0))
                     .child(
                         El::text(tr("git.forge.pr.add_comment"), FS_BODY, muted())
                             .fit_content()
-                            .height(Size::Fixed(18.0)),
+                            .height(Size::Fixed(LINE_H_BODY)),
                     )
                     .child(spacer())
                     .child(
                         row()
-                            .size(Size::Grow(1.0), Size::Fixed(24.0))
+                            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                             .justify(Justify::End)
                             .child(
                                 crate::view::widgets::press::Pressable::new(
@@ -193,7 +194,7 @@ pub(super) fn conversation_left(
                                     tr("git.forge.pr.send_comment"),
                                 )
                                 .frame(row())
-                                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                                .size_px(CONTROL_COMPACT, CONTROL_COMPACT)
                                 .fill(t().fill)
                                 .radius(RADIUS_MD)
                                 .center()
@@ -210,7 +211,7 @@ pub(super) fn conversation_left(
     total_h += 80.0;
     parts += 1.0;
     let h = total_h + (parts - 1.0).max(0.0) * 16.0;
-    column = column.size(Size::Fixed(width), Size::Fixed(h));
+    column = column.size_px(width, h);
     (column, h)
 }
 
@@ -245,8 +246,8 @@ pub(super) fn comment_block(
             ],
         )
     };
-    let lines = wrap_to_width(&comment.body, 14.0, (width - 34.0).max(80.0), false);
-    let body_h = lines.len().max(1) as f32 * 23.0 + 32.0;
+    let lines = wrap_to_width(&comment.body, FS_EMPHASIS, (width - 34.0).max(80.0), false);
+    let body_h = lines.len().max(1) as f32 * LINE_H_BODY + 2.0 * SPACE_XL;
     let reactions = super::super::forge_pr_edit::reaction_bar(
         state,
         crate::state::ReactSpot::Comment(index),
@@ -264,12 +265,12 @@ pub(super) fn comment_block(
         .size(Size::Fixed(width), Size::Fixed(total_h))
         .fill(t().surface_raised)
         .border(divider(), 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .clip()
         .child(
             row()
-                .size(Size::Fixed(width - 2.0), Size::Fixed(44.0))
-                .padding(Edges::xy(SPACE_2XL, SPACE_MD))
+                .size(Size::Fixed(width - 2.0), Size::Fixed(ROW_DETAIL_H))
+                .padding(Edges::xy(SPACE_XL, SPACE_MD))
                 .align(Align::Center)
                 .child(
                     El::text(
@@ -289,11 +290,12 @@ pub(super) fn comment_block(
         .child({
             let mut body = col()
                 .size(Size::Fixed(width - 2.0), Size::Fixed(body_h))
-                .padding(Edges::xy(SPACE_2XL, SPACE_2XL))
+                .padding(Edges::xy(SPACE_XL, SPACE_XL))
                 .gap(0.0);
             for text in lines {
                 body = body.child(
-                    El::text(text, FS_MD, fg_text()).size(Size::Grow(1.0), Size::Fixed(23.0)),
+                    El::text(text, FS_EMPHASIS, fg_text())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                 );
             }
             body
@@ -303,7 +305,7 @@ pub(super) fn comment_block(
             row()
                 .key(format!("{key_prefix}pr.comment_reactions.{index}"))
                 .size(Size::Fixed(width - 2.0), Size::Fixed(bar_h + 12.0))
-                .padding(edges(SPACE_2XL, 0.0, SPACE_2XL, SPACE_XL))
+                .padding(edges(SPACE_XL, 0.0, SPACE_XL, SPACE_LG))
                 .child(bar),
         );
     }

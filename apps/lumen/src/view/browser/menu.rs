@@ -1,7 +1,10 @@
 //! The browser menu.
 
 use super::*;
-use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
+    SPACE_MD, SPACE_SM, SPACE_XS, muted,
+};
 
 /// One row of the toolbar overflow menu.
 pub(super) fn browser_menu_item(
@@ -17,7 +20,7 @@ pub(super) fn browser_menu_item(
     let hint_w = if hint.is_empty() {
         0.0
     } else {
-        text_width_px(hint, FS_TINY, false) + 8.0
+        text_width_px(hint, FS_CAPTION, false) + 8.0
     };
     let label_w = (menu_w - 28.0 - hint_w).max(60.0);
     let child = crate::view::widgets::press::Pressable::new(key, label)
@@ -28,7 +31,7 @@ pub(super) fn browser_menu_item(
         })
         .build(
             row()
-                .size(Size::Fixed(menu_w - 12.0), Size::Fixed(26.0))
+                .size(Size::Fixed(menu_w - 12.0), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_SM)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_SM)
@@ -39,12 +42,12 @@ pub(super) fn browser_menu_item(
                         FS_SMALL,
                         fg_text(),
                     )
-                    .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
                 )
                 .then_if(!hint.is_empty(), |row_el| {
                     row_el.child(
-                        El::text(hint, FS_TINY, muted())
-                            .size(Size::Fixed(hint_w), Size::Fixed(14.0)),
+                        El::text(hint, FS_CAPTION, muted())
+                            .size(Size::Fixed(hint_w), Size::Fixed(LINE_H_SMALL)),
                     )
                 }),
             press,
@@ -52,15 +55,21 @@ pub(super) fn browser_menu_item(
     *menu = std::mem::replace(menu, col()).child(child);
 }
 
+/// `menu` at `width`, as tall as its rows.
+fn sized_to_content(menu: El, width: f32) -> El {
+    let height = crate::view::dialog_scroll::content_height(&menu);
+    menu.size_px(width, height)
+}
+
 /// Toolbar overflow menu anchored under the ellipsis button.
 pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f32) -> El {
     let menu_w = 236.0_f32.min((panel_w - 24.0).max(180.0));
-    let row_h = 26.0_f32;
+    let row_h = CONTROL_COMPACT;
     let mut menu = col()
         .key("browser.menu")
         .role("menu")
         .label(tr("browser.menu.title"))
-        .size(Size::Fixed(menu_w), Size::Fixed(431.0))
+        .size_px(menu_w, 0.0)
         .absolute(
             panel_x + (panel_w - menu_w - 10.0).max(8.0),
             panel_y + HEADER_H + ADDRESS_H + 3.0,
@@ -69,7 +78,7 @@ pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f
         .border(over(t().border, canvas()), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_SM, SPACE_SM))
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .on_press(|_s: &mut State| {});
     browser_menu_item(
         state,
@@ -202,7 +211,7 @@ pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f
         "",
         |s| s.browser_open_settings(),
     );
-    menu
+    sized_to_content(menu, menu_w)
 }
 
 /// Minus, percent, plus and reset.
@@ -219,7 +228,7 @@ fn zoom_row(state: &State, menu_w: f32, row_h: f32) -> El {
         .align(Align::Center)
         .child(El::text(tr("browser.menu.zoom"), FS_SMALL, fg_text()).size(
             Size::Fixed((menu_w - 12.0 - 140.0).max(40.0)),
-            Size::Fixed(16.0),
+            Size::Fixed(LINE_H_SMALL),
         ))
         .child(
             crate::view::widgets::press::Pressable::new(
@@ -233,7 +242,7 @@ fn zoom_row(state: &State, menu_w: f32, row_h: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(El::text("−", FS_SMALL, muted())),
@@ -243,7 +252,7 @@ fn zoom_row(state: &State, menu_w: f32, row_h: f32) -> El {
         .child(
             El::text(format!("{}%", ui.zoom), FS_SMALL, fg_text())
                 .key("browser.menu.zoom.value")
-                .size(Size::Fixed(44.0), Size::Fixed(16.0)),
+                .size(Size::Fixed(44.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
             crate::view::widgets::press::Pressable::new(
@@ -257,7 +266,7 @@ fn zoom_row(state: &State, menu_w: f32, row_h: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(El::text("+", FS_SMALL, muted())),
@@ -276,7 +285,7 @@ fn zoom_row(state: &State, menu_w: f32, row_h: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(El::text("↺", FS_SMALL, muted())),

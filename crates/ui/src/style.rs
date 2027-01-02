@@ -91,6 +91,8 @@ pub struct Style {
     pub layer: u8,
     /// Floats over the page without taking the keyboard from it ([`crate::El::modeless`]).
     pub modeless: bool,
+    /// Answers the pointer with a hover and a pressed layer ([`crate::El::control`]).
+    pub control: bool,
     /// `[x, y]` inset of the focus ring and hover tint from the element box, for a target
     /// larger than what it draws. The pointer target keeps the whole box.
     pub outline_inset: Option<[f32; 2]>,
@@ -257,6 +259,7 @@ impl Default for Style {
             content_width: None,
             scrollbar: None,
             layer: 0,
+            control: false,
             outline_inset: None,
             min_width: None,
             max_width: None,

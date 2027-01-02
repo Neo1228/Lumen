@@ -6,8 +6,8 @@ use crate::state::{SandboxStanding, sandbox_says_more, sandbox_sentence};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{mono_width, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{FS_BODY, dim, fg_text, muted};
-use crate::view::widgets::{fixed_label, fixed_label_medium};
+use crate::view::theme::{CONTROL_INNER, FS_BODY, LINE_H_BODY, dim, fg_text, muted};
+use crate::view::widgets::{fixed_label_medium, line_label};
 use lumen_core::visible::{has_hidden, reveal, reveal_prose};
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
@@ -93,23 +93,24 @@ impl ContextBlock {
                 .padding(crate::view::theme::edges(indent, self.gap, 0.0, 0.0))
                 .gap(0.0);
             for (index, line) in p.lines.iter().enumerate() {
-                let mut line_row = row().size(Size::Grow(1.0), Size::Fixed(20.0));
+                let mut line_row = row().size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER));
                 let mut rest = line.clone();
                 if index == 0
                     && let Some(lead) = &p.lead
                     && let Some(tail) = line.strip_prefix(lead.as_str())
                 {
-                    line_row = line_row.child(fixed_label_medium(lead, FS_BODY, lead_ink, 20.0));
+                    line_row =
+                        line_row.child(fixed_label_medium(lead, FS_BODY, lead_ink, LINE_H_BODY));
                     rest = tail.to_owned();
                 }
                 if !rest.is_empty() {
                     line_row = line_row.child(if p.mono {
                         El::mono(rest.clone(), FS_BODY, crate::view::theme::code_text()).size(
                             Size::Fixed(mono_width(&rest, FS_BODY) + 1.0),
-                            Size::Fixed(20.0),
+                            Size::Fixed(LINE_H_BODY),
                         )
                     } else {
-                        fixed_label(&rest, FS_BODY, if p.warn { t().warning } else { ink }, 20.0)
+                        line_label(&rest, FS_BODY, if p.warn { t().warning } else { ink })
                     });
                 }
                 body = body.child(line_row);

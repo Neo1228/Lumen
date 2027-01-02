@@ -1,8 +1,10 @@
 //! The Appearance pane.
 
 use super::*;
-use crate::view::theme::ICON_LG;
-use crate::view::theme::SPACE_MD;
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, CONTROL_LARGE, FS_BODY, FS_EMPHASIS, ICON_LG, ICON_SM, LINE_H_BODY,
+    ROW_DETAIL_H, SPACE_MD, fg_text, muted,
+};
 
 /// The Theme row's three modes: follow the OS, or force dark or light.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -113,7 +115,7 @@ pub(in super::super) fn zoom_button(
             + 6.0
             + crate::view::text::text_width_px_weight(
                 text,
-                14.0,
+                FS_EMPHASIS,
                 lumen_framework::FontWeight::Medium,
             )
             + 1.0
@@ -124,9 +126,9 @@ pub(in super::super) fn zoom_button(
         .svg(icon)
         .icon_size(ICON_SM)
         .enabled(enabled)
-        .height(32.0)
+        .height(CONTROL_LARGE)
         .width(width)
-        .font(FS_MD);
+        .font(FS_EMPHASIS);
     if hovered {
         spec = spec.ink(t().text);
     }
@@ -141,10 +143,10 @@ pub(super) fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {
             "settings.percent",
             &[("percent", Arg::Usize(percent as usize))],
         ),
-        FS_MD,
+        FS_EMPHASIS,
         fg_text(),
     )
-    .size(Size::Fixed(56.0), Size::Fixed(20.0))
+    .size(Size::Fixed(56.0), Size::Fixed(LINE_H_BODY))
     .center();
     let reset_label = tr("settings.reset");
     let controls = vec![
@@ -463,7 +465,7 @@ fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                         &tr("settings_a.appearance.import_ghostty"),
                         AppIcon::Ghost,
                         crate::view::widgets::TextButtonTone::Outline,
-                        14.0,
+                        FS_BODY,
                         32.0,
                         56.0,
                         |s| {
@@ -476,7 +478,7 @@ fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                         &tr("settings_a.appearance.import_kitty"),
                         AppIcon::Cat,
                         crate::view::widgets::TextButtonTone::Outline,
-                        14.0,
+                        FS_BODY,
                         32.0,
                         56.0,
                         |s| {
@@ -636,7 +638,7 @@ pub(super) fn advanced_row(state: &State, kp: &str) -> El {
         .access(lumen_framework::AccessInfo::default().with_expanded(open))
         .build(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(44.0))
+                .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
                 .padding(Edges::xy(0.0, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_MD)
@@ -644,9 +646,9 @@ pub(super) fn advanced_row(state: &State, kp: &str) -> El {
                     el.fill(crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER))
                 })
                 .child(
-                    El::text(label, FS_MD, fg_text())
+                    El::text(label, FS_EMPHASIS, fg_text())
                         .medium()
-                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                 )
                 .child(disclosure_chevron(
                     "appearance.advanced.chevron",
@@ -670,7 +672,7 @@ pub(super) fn sidebar_width_row(state: &State, cols: SettingsCols, kp: &str) -> 
         fg_text(),
     )
     .medium()
-    .size(Size::Fixed(56.0), Size::Fixed(18.0))
+    .size(Size::Fixed(56.0), Size::Fixed(LINE_H_BODY))
     .center();
     let controls = vec![
         named_button(

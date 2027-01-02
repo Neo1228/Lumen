@@ -4,15 +4,16 @@ use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_TINY, RADIUS_MD, disabled, wash};
+use crate::view::theme::{
+    FS_CAPTION, ICON_MD, LINE_H_SMALL, RADIUS_MD, SPACE_MD, SPACE_XL, disabled, wash,
+};
 use crate::view::widgets::is_hovered;
 
 const CHEVRON: f32 = ICON_MD;
-const PAD_X: f32 = 8.0;
-const GAP: f32 = 8.0;
+const PAD_X: f32 = SPACE_MD;
+const GAP: f32 = SPACE_MD;
 /// Space between a label and its shortcut.
-pub(in crate::view) const SHORTCUT_GAP: f32 = 16.0;
+pub(in crate::view) const SHORTCUT_GAP: f32 = SPACE_XL;
 
 fn faded(color: Color, factor: f32) -> Color {
     wash(color, (f32::from(color.a) * factor).round() as u8)
@@ -179,6 +180,7 @@ impl<'a> MenuItem<'a> {
         }
         let mut el = row()
             .key(self.key)
+            .control()
             .role(if self.checked {
                 "menuitemcheckbox"
             } else {
@@ -211,16 +213,16 @@ impl<'a> MenuItem<'a> {
         }
         el = el.child(El::text(shown, self.font, ink).size(
             Size::Fixed(shown_w),
-            Size::Fixed((self.font * 1.35).round()),
+            Size::Fixed(lumen_framework::scale::line_height(self.font)),
         ));
         // The detail gives way before it can push the shortcut or chevron off the panel.
         let room = self.panel_width - reserved - shown_w - GAP;
         if !self.detail.is_empty() && room >= 24.0 {
-            let detail = fit_text(self.detail, FS_TINY, room, false);
-            let detail_w = text_width_px(&detail, FS_TINY, false) + 1.0;
+            let detail = fit_text(self.detail, FS_CAPTION, room, false);
+            let detail_w = text_width_px(&detail, FS_CAPTION, false) + 1.0;
             el = el.child(
-                El::text(detail, FS_TINY, secondary)
-                    .size(Size::Fixed(detail_w), Size::Fixed((FS_TINY * 1.35).round())),
+                El::text(detail, FS_CAPTION, secondary)
+                    .size(Size::Fixed(detail_w), Size::Fixed(LINE_H_SMALL)),
             );
         }
         if shortcut_w > 0.0 || self.submenu.is_some() || self.checked {
@@ -229,7 +231,7 @@ impl<'a> MenuItem<'a> {
         if shortcut_w > 0.0 {
             el = el.child(El::text(self.shortcut, self.font, secondary).size(
                 Size::Fixed(shortcut_w),
-                Size::Fixed((self.font * 1.35).round()),
+                Size::Fixed(lumen_framework::scale::line_height(self.font)),
             ));
         }
         if self.checked {

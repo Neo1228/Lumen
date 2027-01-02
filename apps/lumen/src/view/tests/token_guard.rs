@@ -48,11 +48,11 @@ const WIDGET_FNS: [&str; 10] = [
     "chip",
 ];
 
-fn view_root() -> PathBuf {
+pub(super) fn view_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src/view")
 }
 
-fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+pub(super) fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -74,7 +74,7 @@ fn exempt(rel: &str) -> bool {
 }
 
 /// Non-test, non-comment, non-ignored source lines of a file.
-fn active_lines(source: &str) -> Vec<&str> {
+pub(super) fn active_lines(source: &str) -> Vec<&str> {
     let mut lines = Vec::new();
     // Indentation of the `#[cfg(test)]` item being skipped, if any.
     let mut skipping: Option<usize> = None;
@@ -160,7 +160,7 @@ fn count_pattern(lines: &[&str], pattern: &str, accept: impl Fn(&str) -> bool) -
 
 /// The arguments of a call whose opening paren precedes `text`: split at top-level commas, up to
 /// the closing paren (or the end of the text).
-fn top_level_args(text: &str) -> Vec<&str> {
+pub(super) fn top_level_args(text: &str) -> Vec<&str> {
     let mut args = Vec::new();
     let (mut depth, mut start) = (0i32, 0usize);
     for (i, c) in text.char_indices() {
@@ -406,7 +406,7 @@ fn token_guard_counts_spacing_motion_elevation_and_private_widgets() {
 }
 
 /// Calls that take a glyph or icon box size, with the position of that argument.
-const SIZE_ARGS: [(&str, usize); 10] = [
+pub(super) const SIZE_ARGS: [(&str, usize); 10] = [
     ("El::icon(", 1),
     (".icon_size(", 0),
     ("loading_spinner(", 0),

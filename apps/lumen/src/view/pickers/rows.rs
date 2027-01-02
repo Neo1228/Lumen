@@ -3,21 +3,21 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{JumpEntry, JumpKind, JumpStatus, PaletteCommand, PickerKind};
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::tr;
 use crate::view::pickers::picker_empty;
 use crate::view::pickers::{JUMP_ROW_H, JUMP_SECTION_H};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, monogram, text_width_px};
-use crate::view::theme::{ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT, RADIUS_CHIP};
 use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, PICKER_ROW_H, RADIUS_LG, RADIUS_MD, dim, edges,
-    fg_text, muted, over, red, wash, yellow,
+    ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY,
+    FS_CAPTION, FS_EMPHASIS, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL, PICKER_ROW_H, RADIUS_MD,
+    RADIUS_SM, RADIUS_XS, dim, edges, fg_text, muted, over, red, wash, yellow,
 };
-use crate::view::theme::{ICON_MD, RADIUS_SM, RADIUS_XS};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
-    choice_row, fixed_label, fixed_label_medium, fixed_label_semibold, small_button, spacer,
+    choice_row, fixed_label, fixed_label_medium, line_label, line_label_medium,
+    line_label_semibold, small_button, spacer,
 };
 use lumen_framework::{AccessInfo, Live};
 use lumen_provider::{Effort, ModelSpec};
@@ -75,7 +75,7 @@ pub(super) fn connect_empty(state: &State, width: f32) -> El {
         .gap(SPACE_MD)
         .justify(Justify::Center)
         .align(Align::Center)
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(
                 &tr("sidebar_home.connect.none"),
                 FS_SMALL,
@@ -84,14 +84,13 @@ pub(super) fn connect_empty(state: &State, width: f32) -> El {
             ),
             FS_SMALL,
             muted(),
-            18.0,
         ))
         .child(
             Button::new(
                 ButtonSpec::new("picker.connect", &label)
                     .variant(ButtonVariant::Outline)
                     .size(ButtonSize::Md32)
-                    .height(32.0)
+                    .height(CONTROL_LARGE)
                     .width(button_w)
                     .font(FS_SMALL)
                     .radius(RADIUS_MD),
@@ -183,18 +182,19 @@ fn command_row(
     let note_text = disabled.clone().unwrap_or_else(|| note.to_owned());
     let note_shown = fit_text(
         &note_text,
-        FS_CAPTION,
+        FS_SMALL,
         (row_w - label_w - 28.0).max(24.0),
         false,
     );
     let note_w = if note_shown.is_empty() {
         0.0
     } else {
-        text_width_px(&note_shown, FS_CAPTION, false) + 1.0
+        text_width_px(&note_shown, FS_SMALL, false) + 1.0
     };
     let mut row_el = row()
         .key(key)
         .role("option")
+        .control()
         .label(if let Some(reason) = &disabled {
             format!("{shown_label}, {reason}") // i18n-ignore
         } else {
@@ -208,19 +208,22 @@ fn command_row(
         .focusable(hovered)
         .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_LG, SPACE_XS))
+        .padding(Edges::xy(SPACE_MD, SPACE_XS))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(row().size(Size::Fixed(14.0), Size::Fixed(14.0)))
-        .child(El::text(shown_label, FS_BODY, ink).size(Size::Fixed(label_w), Size::Fixed(18.0)))
+        .child(
+            El::text(shown_label, FS_BODY, ink)
+                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)),
+        )
         .child(spacer())
         .child(
             El::text(
                 note_shown,
-                FS_CAPTION,
+                FS_SMALL,
                 if disabled.is_some() { red() } else { dim() },
             )
-            .size(Size::Fixed(note_w.max(1.0)), Size::Fixed(17.0)),
+            .size(Size::Fixed(note_w.max(1.0)), Size::Fixed(LINE_H_SMALL)),
         );
     if disabled.is_none() {
         let id = command.id;
@@ -281,17 +284,16 @@ fn quick_symbol_error_row(state: &State, inner_w: f32, missing_rg: bool, message
         .label(text.clone())
         .access(AccessInfo::default().with_live(Live::Assertive))
         .size(Size::Grow(1.0), Size::Fixed(68.0))
-        .padding(Edges::xy(SPACE_XL, 0.0))
-        .gap(SPACE_SM)
+        .padding(Edges::xy(SPACE_LG, 0.0))
+        .gap(SPACE_XS)
         .justify(Justify::Center)
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&text, FS_SMALL, (inner_w - 24.0).max(40.0), false),
             FS_SMALL,
             muted(),
-            16.0,
         ));
     let mut actions = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(
@@ -509,7 +511,7 @@ fn jump_section_header(kind: JumpKind, inner_w: f32) -> El {
     let label = tr(id);
     let shown = fit_text(
         &label.to_uppercase(),
-        FS_TINY,
+        FS_CAPTION,
         (inner_w - 24.0).max(40.0),
         true,
     );
@@ -518,17 +520,19 @@ fn jump_section_header(kind: JumpKind, inner_w: f32) -> El {
     row()
         .role("presentation")
         .size(Size::Grow(1.0), Size::Fixed(JUMP_SECTION_H))
-        .padding(edges(SPACE_XL, SPACE_XL, SPACE_SM, 0.0))
+        .padding(edges(SPACE_LG, SPACE_LG, SPACE_SM, 0.0))
         .align(Align::Center)
-        .child(El::text(shown.clone(), FS_TINY, faded).medium().size(
-            Size::Fixed(text_width_px(&shown, FS_TINY, true) + 2.0),
-            Size::Fixed(16.0),
+        .child(El::text(shown.clone(), FS_CAPTION, faded).medium().size(
+            Size::Fixed(text_width_px(&shown, FS_CAPTION, true) + 2.0),
+            Size::Fixed(LINE_H_SMALL),
         ))
 }
 
 /// The dot (or kind glyph) in the row's 16px leading slot.
 fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
-    let slot = row().size(Size::Fixed(16.0), Size::Fixed(20.0)).center();
+    let slot = row()
+        .size(Size::Fixed(16.0), Size::Fixed(CONTROL_INNER))
+        .center();
     let glyph_color = if selected { fg_text() } else { muted() };
     match entry.kind() {
         JumpKind::Workspace => {
@@ -541,7 +545,7 @@ fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
             slot.child(
                 row()
                     .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                    .radius(RADIUS_CHIP)
+                    .radius(RADIUS_XS)
                     .fill(color),
             )
         }
@@ -579,7 +583,7 @@ fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
 }
 
 /// The project chip at the row's right end: 11px semibold on the muted fill with a border, led by
-/// an 18px badge with the letter of the name.
+/// a badge with the letter of the name.
 fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
     if project.is_empty() {
         return None;
@@ -587,15 +591,15 @@ fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
     let letter = monogram(project);
     let name = fit_text(
         project,
-        FS_TINY,
+        FS_CAPTION,
         (max_w - 16.0 - 18.0 - 6.0).max(24.0),
         true,
     );
-    let width = (16.0 + 18.0 + 6.0 + text_width_px(&name, FS_TINY, true) + 2.0).ceil();
+    let width = (16.0 + 18.0 + 6.0 + text_width_px(&name, FS_CAPTION, true) + 2.0).ceil();
     // The sidebar's repository badge: violet ink on a violet wash.
     let badge = crate::view::brand::MONOGRAM_INK.get();
     let chip = row()
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_MD)
         .border(over(t().border, t().surface_raised), 1.0)
         .fill(fg_u8(ALPHA_FAINT))
@@ -604,16 +608,16 @@ fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
         .align(Align::Center)
         .child(
             row()
-                .size(Size::Fixed(18.0), Size::Fixed(18.0))
+                .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
                 .radius(RADIUS_XS)
                 .fill(wash(badge, 60))
                 .center()
-                .child(El::text(letter.clone(), FS_TINY, badge).semibold().size(
-                    Size::Fixed(text_width_px(&letter, FS_TINY, true)),
-                    Size::Fixed(15.0),
+                .child(El::text(letter.clone(), FS_CAPTION, badge).semibold().size(
+                    Size::Fixed(text_width_px(&letter, FS_CAPTION, true)),
+                    Size::Fixed(LINE_H_SMALL),
                 )),
         )
-        .child(fixed_label_semibold(&name, FS_TINY, fg_text(), 16.0));
+        .child(line_label_semibold(&name, FS_CAPTION, fg_text()));
     Some((chip, width))
 }
 
@@ -634,30 +638,31 @@ fn jump_option_row(
     let chord_w = chord.as_ref().map_or(0.0, |_| 30.0);
     let text_budget = (row_inner - 16.0 - 12.0 - chip_w - 12.0 - chord_w).max(80.0);
     // Name first (up to 62% of the line), then age and the second text in what is left.
-    let name = fit_text(&entry.label, FS_BODY + 1.0, text_budget * 0.62, true);
-    let mut used = text_width_px(&name, FS_BODY + 1.0, true) + 2.0;
+    let name = fit_text(&entry.label, FS_EMPHASIS, text_budget * 0.62, true);
+    let mut used = text_width_px(&name, FS_EMPHASIS, true) + 2.0;
     let name_color = if selected { t().text } else { fg_text() };
     let mut line = row()
-        .size(Size::Grow(1.0), Size::Fixed(20.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(&name, FS_BODY + 1.0, name_color, 20.0));
+        .child(line_label_semibold(&name, FS_EMPHASIS, name_color));
     if !entry.meta.age.is_empty() {
-        let age_w = text_width_px(&entry.meta.age, FS_TINY, true) + 1.0;
+        let age_w = text_width_px(&entry.meta.age, FS_CAPTION, true) + 1.0;
         used += 8.0 + age_w;
-        line = line.child(fixed_label_medium(&entry.meta.age, FS_TINY, dim(), 16.0));
+        let age = fixed_label_medium(&entry.meta.age, FS_CAPTION, dim(), LINE_H_SMALL);
+        line = line.child(age);
     }
     if entry.meta.current {
         let word = tr("picker.jump.current");
-        let w = text_width_px(&word, FS_TINY, false) + 12.0;
+        let w = text_width_px(&word, FS_CAPTION, false) + 12.0;
         used += 8.0 + w;
         line = line.child(
             row()
-                .size(Size::Fixed(w), Size::Fixed(16.0))
+                .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
                 .radius(RADIUS_SM)
                 .border(over(t().border, t().surface_raised), 1.0)
                 .center()
-                .child(fixed_label(&word, FS_TINY, muted(), 16.0)),
+                .child(fixed_label(&word, FS_CAPTION, muted(), LINE_H_SMALL)),
         );
     }
     let second = match entry.kind() {
@@ -669,21 +674,22 @@ fn jump_option_row(
         let shown = fit_text(&second, FS_SMALL, remaining, false);
         if !shown.is_empty() {
             line = line
-                .child(fixed_label("·", FS_SMALL, dim(), 16.0))
-                .child(fixed_label_medium(&shown, FS_SMALL, muted(), 16.0));
+                .child(fixed_label("·", FS_SMALL, dim(), LINE_H_SMALL))
+                .child(fixed_label_medium(&shown, FS_SMALL, muted(), LINE_H_SMALL));
         }
     }
     let mut item = row()
         .key(key)
         .role("option")
+        .control()
         .label(entry.label.clone())
         .access(AccessInfo::default().with_description(entry.detail.clone()))
         .selected(selected)
         .focusable(selected)
         .size(Size::Grow(1.0), Size::Fixed(jump_row_h(entry.kind())))
-        .radius(RADIUS_LG)
-        .padding(Edges::xy(SPACE_XL, 0.0))
-        .gap(SPACE_XL)
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(SPACE_LG, 0.0))
+        .gap(SPACE_LG)
         .align(Align::Center)
         .border(
             if selected {
@@ -697,22 +703,21 @@ fn jump_option_row(
         .then_if(selected, |el| el.fill(t().selected))
         .on_press(move |s: &mut State| s.picker_pick(index))
         .child(jump_leading(entry, selected))
-        .child(line.size(Size::Grow(1.0), Size::Fixed(20.0)));
+        .child(line.size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER)));
     if let Some(chip) = chip {
         item = item.child(chip);
     }
     if let Some(chord) = chord {
         item = item.child(
             row()
-                .size(Size::Fixed(26.0), Size::Fixed(20.0))
+                .size(Size::Fixed(26.0), Size::Fixed(CONTROL_INNER))
                 .radius(RADIUS_SM)
                 .border(over(t().border, t().surface_raised), 1.0)
                 .center()
-                .child(fixed_label(
+                .child(line_label(
                     &crate::state::localize_keys(&chord, crate::state::DesktopOs::current()),
-                    FS_TINY,
+                    FS_CAPTION,
                     muted(),
-                    16.0,
                 )),
         );
     }
@@ -732,20 +737,21 @@ fn picker_option_row(
 ) -> El {
     let row_h = if inline_detail { 28.0 } else { PICKER_ROW_H };
     let detail_el = if inline_detail {
-        fixed_label(detail, FS_BODY, muted(), 18.0)
+        fixed_label(detail, FS_BODY, muted(), LINE_H_BODY)
     } else {
-        fixed_label(detail, FS_TINY, muted(), 15.0)
+        fixed_label(detail, FS_CAPTION, muted(), LINE_H_SMALL)
     };
     let mut item = row()
         .key(key)
         .role("option")
+        .control()
         .label(aria_label)
         .selected(selected)
         // Roving focus: only the active row is in the focus order.
         .focusable(selected)
         .size(Size::Grow(1.0), Size::Fixed(row_h))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_XL, SPACE_XS))
+        .padding(Edges::xy(SPACE_LG, SPACE_XS))
         .gap(SPACE_MD)
         .align(Align::Center)
         .then_if(selected, |el| el.fill(t().selected))
@@ -757,11 +763,10 @@ fn picker_option_row(
             ICON_MD,
             if selected { t().text } else { muted() },
         ))
-        .child(fixed_label_medium(
+        .child(line_label_medium(
             label,
             FS_BODY,
             if selected { t().text } else { fg_text() },
-            18.0,
         ));
     if !inline_detail {
         item = item.child(spacer());
@@ -797,12 +802,12 @@ pub(in crate::view) fn model_row(
         if budget < 24.0 {
             String::new()
         } else {
-            fit_text(&model.provider_label, FS_CAPTION, budget, false)
+            fit_text(&model.provider_label, FS_SMALL, budget, false)
         }
     } else {
         super::composer_popover::connect_action(state.provider_fix(&model.provider)).0
     };
-    let label_budget = (row_w - 63.0 - text_width_px(&note, FS_CAPTION, false)).max(32.0);
+    let label_budget = (row_w - 63.0 - text_width_px(&note, FS_SMALL, false)).max(32.0);
     let label_text = fit_text(&label_raw, FS_BODY, label_budget, false);
     let accessible = if model.available {
         label_raw
@@ -825,12 +830,13 @@ pub(in crate::view) fn model_row(
     let mut item = row()
         .key(format!("pick.{}::{}", model.provider, model.id))
         .role("option")
+        .control()
         .label(accessible)
         .selected(selected)
         .focusable(hovered)
         .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_LG, SPACE_XS))
+        .padding(Edges::xy(SPACE_MD, SPACE_XS))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(if selected {
@@ -838,18 +844,17 @@ pub(in crate::view) fn model_row(
             let ink = if model.available { t().text } else { dim() };
             El::icon(icons::svg(AppIcon::Check), ICON_MD, ink)
         } else {
-            row().size(Size::Fixed(13.0), Size::Fixed(13.0))
+            row().size(Size::Fixed(ICON_MD), Size::Fixed(ICON_MD))
         })
-        .child(fixed_label_medium(
+        .child(line_label_medium(
             &label_text,
             FS_BODY,
             if model.available { fg_text() } else { dim() },
-            18.0,
         ))
         .child(spacer())
-        .child(fixed_label(
+        .child(line_label(
             &note,
-            FS_CAPTION,
+            FS_SMALL,
             if !model.available {
                 yellow()
             } else if selected {
@@ -857,7 +862,6 @@ pub(in crate::view) fn model_row(
             } else {
                 dim()
             },
-            17.0,
         ));
     if selected {
         item = item.fill(t().selected);

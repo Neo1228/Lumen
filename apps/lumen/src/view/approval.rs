@@ -29,15 +29,12 @@ use crate::view::text::file_lang;
 use crate::view::text::{
     fit_text, humanize_tool, mono_width, text_width_px, text_width_px_weight, wrap_to_width,
 };
-use crate::view::theme::{
-    FS_BODY, FS_MICRO, FS_SMALL, FS_TINY, RADIUS_LG, dim, edges, fg_body, fg_text, muted,
-};
 use crate::view::user_input_card;
 use crate::view::widgets::chip::{Chip, ChipTone};
 use crate::view::widgets::controls::{ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
-    ScrollThumb, TextButtonTone, blank, fixed_label, fixed_label_medium, fixed_label_semibold,
-    is_hovered, scroll_thumb, sized_label, text_button, text_button_metrics, thumb_len,
+    ScrollThumb, TextButtonTone, blank, fixed_label, is_hovered, scroll_thumb, sized_label,
+    text_button, text_button_metrics, thumb_len,
 };
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;

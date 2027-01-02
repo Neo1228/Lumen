@@ -4,39 +4,37 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{SetupAction, SetupGuideView, SetupMilestone};
-use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
-use crate::theme_tokens::{SPACE_2XL_PLUS, SPACE_2XS_PLUS, SPACE_XL_PLUS, SPACE_XS_PLUS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+
 use crate::view::dialog_scroll::{DIALOG_MARGIN, scroll_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::dialogs::dialog_frame;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::edges;
 use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, dim, fg_body, fg_text, green,
-    muted, over,
+    ALPHA_HOVER, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION,
+    FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_MD, ICON_SM, ICON_XL, LINE_H_TITLE, RADIUS_MD,
+    ROW_DETAIL_H, SPACE_2XS, SPACE_3XL, dim, edges, fg_body, fg_text, green, muted, over,
 };
-use crate::view::theme::{FS_XL, ICON_MD, ICON_SM, ICON_XL, RADIUS_LG};
 use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
 use crate::view::widgets::paragraph as wrapped;
 use crate::view::widgets::{
-    dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
+    dialog_surface, hairline, is_hovered, line_label, line_label_medium, line_label_semibold,
     spacer,
 };
 use lumen_i18n::Arg;
 
 const SETUP_W: f32 = 1080.0;
 const SETUP_H: f32 = 780.0;
-/// An 18px/28px title, 4px and a 14px/20px description, 16px above and below.
-const HEAD_H: f32 = 85.0;
-const PAD_X: f32 = 28.0;
+/// A title, its description and the padding above and below.
+const HEAD_H: f32 = 80.0;
+const PAD_X: f32 = SPACE_3XL;
 const NAV_W: f32 = 256.0;
-const NAV_ROW_H: f32 = 36.0;
-const NAV_GAP: f32 = 2.0;
-const GROUP_H: f32 = 28.0;
-const STEP_GAP: f32 = 24.0;
+const NAV_ROW_H: f32 = CONTROL_LARGE;
+const NAV_GAP: f32 = SPACE_2XS;
+const GROUP_H: f32 = CONTROL;
+const STEP_GAP: f32 = SPACE_3XL;
 
 fn glyph(svg: SetupAction) -> &'static str {
     match svg {
@@ -69,14 +67,12 @@ pub(in crate::view) fn setup_guide_dialog(
     let inner_w = panel_w - 2.0;
     let view_h = panel_h - 2.0 - HEAD_H - 1.0;
     // The two columns keep their full height; a shorter panel scrolls them.
-    let body_h = view_h.max(nav_height(view.steps.len()) + 38.0);
+    let body_h = view_h.max(nav_height(view.steps.len()) + 2.0 * SPACE_XL);
     // As wide as the longest step title, so long as the detail keeps the larger half.
     let longest = view
         .steps
         .iter()
-        .map(|step| {
-            text_width_px(&tr(&step.milestone.text_id("title")), FS_BODY + 1.0, false) + 80.0
-        })
+        .map(|step| text_width_px(&tr(&step.milestone.text_id("title")), FS_EMPHASIS, false) + 80.0)
         .fold(0.0, f32::max);
     let nav_w = if panel_w < 760.0 {
         140.0
@@ -86,15 +82,20 @@ pub(in crate::view) fn setup_guide_dialog(
     let detail_w = inner_w - 2.0 * PAD_X - nav_w - STEP_GAP * 2.0 - 1.0;
     let body = row()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
-        .padding(Edges::xy(PAD_X, SPACE_2XL_PLUS + HAIRLINE))
+        .padding(Edges::xy(PAD_X, SPACE_XL))
         .gap(STEP_GAP)
-        .child(nav_column(state, view, nav_w, body_h - 38.0))
+        .child(nav_column(state, view, nav_w, body_h - 2.0 * SPACE_XL))
         .child(
             row()
                 .size(Size::Fixed(1.0), Size::Grow(1.0))
                 .fill(t().border),
         )
-        .child(detail_column(state, view, detail_w, body_h - 38.0));
+        .child(detail_column(
+            state,
+            view,
+            detail_w,
+            body_h - 2.0 * SPACE_XL,
+        ));
     let (body, _, _) = scroll_body(state, "setup", col().child(body), inner_w, view_h);
     let panel = dialog_surface("setup.panel")
         .padding(Edges::all(0.0))
@@ -123,33 +124,32 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
     let hide_hover = is_hovered(state, "setup.hide");
     row()
         .size(Size::Grow(1.0), Size::Fixed(HEAD_H))
-        .padding(edges(PAD_X, 0.0, SPACE_2XL, 0.0))
+        .padding(edges(PAD_X, 0.0, SPACE_XL, 0.0))
         .gap(SPACE_XS)
         .align(Align::Start)
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(HEAD_H))
-                .padding(edges(0.0, SPACE_2XL_PLUS, 0.0, 0.0))
-                .gap(SPACE_2XS_PLUS)
+                .padding(edges(0.0, SPACE_XL, 0.0, 0.0))
+                .gap(SPACE_XS)
                 .child(
-                    El::text(tr("setup.title"), FS_XL, fg_text())
+                    El::text(tr("setup.title"), FS_TITLE, fg_text())
                         .semibold()
                         .size(
-                            Size::Fixed(text_width_px(&tr("setup.title"), 18.0, true) + 1.0),
-                            Size::Fixed(28.0),
+                            Size::Fixed(text_width_px(&tr("setup.title"), FS_TITLE, true) + 1.0),
+                            Size::Fixed(LINE_H_TITLE),
                         ),
                 )
-                .child(fixed_label(
-                    &fit_text(&tr("setup.subtitle"), 14.0, inner_w - 260.0, false),
-                    14.0,
+                .child(line_label(
+                    &fit_text(&tr("setup.subtitle"), FS_EMPHASIS, inner_w - 260.0, false),
+                    FS_EMPHASIS,
                     muted(),
-                    20.0,
                 )),
         )
         .child(
             row()
-                .size(Size::Fixed(hide_w), Size::Fixed(24.0 + 13.0))
-                .padding(edges(0.0, SPACE_XL + HAIRLINE, 0.0, 0.0))
+                .size(Size::Fixed(hide_w), Size::Fixed(CONTROL_COMPACT + SPACE_LG))
+                .padding(edges(0.0, SPACE_LG, 0.0, 0.0))
                 .child(
                     crate::view::widgets::press::Pressable::new("setup.hide", hide_label.clone())
                         .rest(if hide_hover {
@@ -159,10 +159,10 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
                         })
                         .build(
                             row()
-                                .size(Size::Fixed(hide_w), Size::Fixed(24.0))
+                                .size(Size::Fixed(hide_w), Size::Fixed(CONTROL_COMPACT))
                                 .radius(RADIUS_MD)
                                 .center()
-                                .child(fixed_label_medium(&hide_label, FS_SMALL, fg_body(), 16.0)),
+                                .child(line_label_medium(&hide_label, FS_SMALL, fg_body())),
                             move |s: &mut State| {
                                 if s.checklist_hidden() {
                                     s.setup_guide_show_row();
@@ -176,8 +176,8 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
         )
         .child(
             row()
-                .size(Size::Fixed(24.0), Size::Fixed(24.0 + 13.0))
-                .padding(edges(0.0, SPACE_XL + HAIRLINE, 0.0, 0.0))
+                .size(Size::Fixed(24.0), Size::Fixed(CONTROL_COMPACT + SPACE_LG))
+                .padding(edges(0.0, SPACE_LG, 0.0, 0.0))
                 .child(crate::view::widgets::controls::dialog_close(
                     state,
                     "setup.close",
@@ -189,7 +189,7 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
 
 /// Height of the milestone list: two group labels, the gap between the groups and the rows.
 fn nav_height(rows: usize) -> f32 {
-    2.0 * GROUP_H + 11.0 + rows as f32 * NAV_ROW_H + (rows as f32 + 2.0) * NAV_GAP
+    2.0 * GROUP_H + SPACE_LG + rows as f32 * NAV_ROW_H + (rows as f32 + 2.0) * NAV_GAP
 }
 
 /// A group label (`SETUP 1/9`) above its rows.
@@ -199,34 +199,28 @@ fn group_label(title: &str, done: usize, total: usize) -> El {
         .padding(Edges::xy(0.0, 0.0))
         .align(Align::Center)
         .gap(SPACE_SM)
-        .child(fixed_label_medium(
+        .child(line_label_medium(
             &title.to_uppercase(),
-            FS_TINY,
+            FS_CAPTION,
             muted(),
-            16.0,
         ))
-        .child(fixed_label(
-            &format!("{done}/{total}"),
-            FS_TINY,
-            muted(),
-            16.0,
-        ))
+        .child(line_label(&format!("{done}/{total}"), FS_CAPTION, muted()))
 }
 
 fn step_mark(done: bool, number: usize) -> El {
     if done {
         row()
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
-            .radius(RADIUS_LG)
+            .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
+            .radius(RADIUS_MD)
             .fill(fg_text())
             .center()
             .child(El::icon(icons::svg(AppIcon::Check), ICON_SM, t().surface))
     } else {
         row()
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
-            .radius(RADIUS_LG)
+            .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
+            .radius(RADIUS_MD)
             .center()
-            .child(fixed_label(&number.to_string(), FS_TINY, muted(), 16.0))
+            .child(line_label(&number.to_string(), FS_CAPTION, muted()))
     }
 }
 
@@ -242,7 +236,7 @@ fn nav_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> 
         let setup = step.milestone.is_setup();
         if group_open != Some(setup) {
             if group_open.is_some() {
-                column = column.child(row().size(Size::Grow(1.0), Size::Fixed(11.0)));
+                column = column.child(row().size(Size::Grow(1.0), Size::Fixed(SPACE_LG)));
             }
             let (done, total) = if setup { view.setup } else { view.milestones };
             column = column.child(group_label(
@@ -275,13 +269,13 @@ fn nav_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> 
                         .size(Size::Grow(1.0), Size::Fixed(NAV_ROW_H))
                         .radius(RADIUS_MD)
                         .padding(Edges::xy(0.0, 0.0))
-                        .gap(SPACE_LG)
+                        .gap(SPACE_MD)
                         .align(Align::Center)
                         .child(row().size(Size::Fixed(0.0), Size::Fixed(1.0)))
                         .child(step_mark(step.done, step.number))
-                        .child(fixed_label(
-                            &fit_text(&title, FS_BODY + 1.0, width - 52.0, false),
-                            FS_BODY + 1.0,
+                        .child(line_label(
+                            &fit_text(&title, FS_EMPHASIS, width - 52.0, false),
+                            FS_EMPHASIS,
                             if step.selected {
                                 t().text
                             } else if step.done {
@@ -289,7 +283,6 @@ fn nav_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> 
                             } else {
                                 fg_text()
                             },
-                            20.0,
                         )),
                     move |s: &mut State| s.setup_guide_select(milestone),
                 ),
@@ -309,28 +302,22 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
     };
     let fact = fact_text(view);
     let mut status = row()
-        .size(Size::Grow(1.0), Size::Fixed(44.0))
-        .radius(RADIUS_LG)
+        .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
+        .radius(RADIUS_MD)
         .border(over(t().border, t().surface_raised), 1.0)
-        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(status_icon, ICON_MD, status_color))
-        .child(fixed_label_medium(
-            &status_text,
-            FS_BODY,
-            status_color,
-            18.0,
-        ));
+        .child(line_label_medium(&status_text, FS_BODY, status_color));
     if let Some(fact) = fact {
         let status_w = text_width_px(&status_text, FS_BODY, true) + 1.0;
         let fact_budget = (width - 32.0 - 14.0 - 8.0 * 2.0 - status_w).max(0.0);
         if fact_budget >= 24.0 {
-            status = status.child(spacer()).child(fixed_label(
+            status = status.child(spacer()).child(line_label(
                 &fit_text(&fact, FS_SMALL, fact_budget, false),
                 FS_SMALL,
                 muted(),
-                16.0,
             ));
         }
     }
@@ -353,31 +340,30 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
         .build(state);
     col()
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(edges(0.0, SPACE_XS_PLUS, 0.0, 0.0))
-        .gap(SPACE_XL_PLUS)
+        .padding(edges(0.0, SPACE_XS, 0.0, 0.0))
+        .gap(SPACE_LG)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(28.0))
-                .gap(SPACE_XL)
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL))
+                .gap(SPACE_LG)
                 .align(Align::Center)
                 .child(El::icon(glyph(view.action), ICON_XL, muted()))
-                .child(fixed_label_semibold(
-                    &fit_text(&title, 20.0, width - 40.0, true),
-                    20.0,
+                .child(line_label_semibold(
+                    &fit_text(&title, FS_TITLE, width - 40.0, true),
+                    FS_TITLE,
                     fg_text(),
-                    28.0,
                 )),
         )
         .child(desc_el.size(Size::Grow(1.0), Size::Fixed(desc_h)))
         .child(status)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .child(action)
                 .child(spacer()),
         )
         .child(spacer())
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(
                 &tr_args(
                     "a11y_i18n.plural.setup.progress_hint",
@@ -386,13 +372,12 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
                         ("total", Arg::Usize(view.setup.1 + view.milestones.1)),
                     ],
                 ),
-                FS_CAPTION,
+                FS_SMALL,
                 width,
                 false,
             ),
-            FS_CAPTION,
+            FS_SMALL,
             dim(),
-            16.0,
         ))
 }
 

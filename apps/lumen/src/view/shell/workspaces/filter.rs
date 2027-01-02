@@ -2,6 +2,9 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_TINT, CONTROL_INNER, FS_CAPTION, LINE_H_SMALL, RADIUS_SM, fg_text, muted,
+};
 
 /// Active / Sleeping / Archived chips with the counts the other views hold.
 pub(super) fn filter_row(state: &State, section: &WorkspaceSection) -> El {
@@ -43,7 +46,7 @@ pub(super) fn filter_row(state: &State, section: &WorkspaceSection) -> El {
         };
         let selected = view.view == filter;
         let hovered = is_hovered(state, key);
-        let text_w = text_width_px(&text, FS_TINY, false).ceil();
+        let text_w = text_width_px(&text, FS_CAPTION, false).ceil();
         line = line.child(
             crate::view::widgets::press::Pressable::new(key, &aria)
                 .rest(if selected {
@@ -56,12 +59,12 @@ pub(super) fn filter_row(state: &State, section: &WorkspaceSection) -> El {
                 .build(
                     row()
                         .checked(selected)
-                        .size(Size::Fixed(text_w + 12.0), Size::Fixed(20.0))
+                        .size(Size::Fixed(text_w + 12.0), Size::Fixed(CONTROL_INNER))
                         .radius(RADIUS_SM)
                         .center()
                         .child(
-                            El::text(text, FS_TINY, if selected { fg_text() } else { muted() })
-                                .size(Size::Fixed(text_w + 1.0), Size::Fixed(15.0)),
+                            El::text(text, FS_CAPTION, if selected { fg_text() } else { muted() })
+                                .size(Size::Fixed(text_w + 1.0), Size::Fixed(LINE_H_SMALL)),
                         ),
                     move |s: &mut State| s.set_workspace_view(filter),
                 ),

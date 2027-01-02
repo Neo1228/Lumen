@@ -8,7 +8,7 @@ use crate::view::chat::metrics::{LIST_ITEM_GAP_PX, LIST_MARKER_GAP_PX, LIST_MARK
 use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, memo};
 use crate::view::prelude::*;
 use crate::view::text::text_width;
-use crate::view::theme::{ICON_XS, RADIUS_XXS, SPACE_2XS_PLUS, edges, muted};
+use crate::view::theme::{ICON_SM, RADIUS_XS, SPACE_XS, edges, muted};
 use crate::view::widgets::blank;
 use std::rc::Rc;
 
@@ -28,16 +28,16 @@ fn task_item(item: &str) -> Option<(bool, &str)> {
 
 /// The read-only checkbox standing in for a task item's list marker.
 fn task_marker(done: bool, inset: f32, line_h: f32) -> El {
-    const BOX: f32 = 13.0;
+    const BOX: f32 = ICON_SM;
     let mut square = row()
         .size(Size::Fixed(BOX), Size::Fixed(BOX))
-        .radius(RADIUS_XXS)
+        .radius(RADIUS_XS)
         .border(if done { t().accent } else { muted() }, 1.0)
         .center();
     if done {
         square = square.fill(t().accent).child(El::icon(
             icons::svg(AppIcon::Check),
-            ICON_XS,
+            ICON_SM,
             t().on_accent,
         ));
     }
@@ -189,7 +189,7 @@ pub(super) fn list_items(ctx: &MarkdownCtx<'_>, bullets: &[ListItem], span: Span
                         .child(
                             row()
                                 .size(Size::Fixed(4.0), Size::Fixed(4.0))
-                                .radius(RADIUS_XXS)
+                                .radius(RADIUS_XS)
                                 .fill(body_color),
                         )
                 } else {
@@ -197,7 +197,7 @@ pub(super) fn list_items(ctx: &MarkdownCtx<'_>, bullets: &[ListItem], span: Span
                     row()
                         .size(Size::Fixed(inset), Size::Fixed(line_h))
                         .justify(Justify::End)
-                        .padding(edges(0.0, 0.0, SPACE_2XS_PLUS, 0.0))
+                        .padding(edges(0.0, 0.0, SPACE_XS, 0.0))
                         .child(
                             El::text(bullet, body_size, body_color)
                                 .size(Size::Fixed(w), Size::Fixed(line_h)),

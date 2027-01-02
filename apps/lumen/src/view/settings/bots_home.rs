@@ -13,7 +13,7 @@ use crate::view::settings::rows::{
     SettingsCols, controls_width, settings_action_row, settings_control_row,
     settings_group_marker_desc, settings_info_row,
 };
-use crate::view::theme::SPACE_SM;
+use crate::view::theme::{CONTROL_LARGE, SPACE_SM};
 use lumen_i18n::Arg;
 
 pub(super) fn overview_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -161,7 +161,7 @@ fn main_actions(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> El {
     ];
     let width = controls_width(&controls);
     let group = row()
-        .size(Size::Fixed(width), Size::Fixed(32.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
         .gap(SPACE_SM)
         .align(Align::Center)
         .children(controls);

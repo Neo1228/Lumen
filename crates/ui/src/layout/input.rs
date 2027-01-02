@@ -109,7 +109,7 @@ pub(super) fn push_input(
     scene: &mut Scene,
 ) {
     let inner = frame.rect.inset(el.style.padding);
-    let line = (spec.size * 1.35).ceil();
+    let line = crate::scale::line_height(spec.size);
     let bold = spec.weight.value() >= 600;
     let measure = |text: &str| lumen_input::measure_text(text, spec.size, spec.mono, bold);
     let render = el.key.as_deref().and_then(|key| (cx.lookup_field)(key));

@@ -16,7 +16,7 @@ use crate::state::{
 };
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::theme::SPACE_MD;
+use crate::view::theme::{CONTROL_COMPACT, SPACE_MD};
 use lumen_i18n::{Arg, current};
 
 /// Where a task stands in the list. Order inside a group is the graph's.
@@ -142,7 +142,7 @@ pub(super) fn needs_you(state: &State, run: &Run, width: f32) -> Option<(El, f32
     }
     let title = tr_args("surfaces.attention.needs_you", &[("n", Arg::Usize(count))]);
     let mut blocks = vec![section_title(&title, width)];
-    let mut height = 26.0;
+    let mut height = CONTROL_COMPACT;
     if let Some((card, h)) = budget {
         blocks.push(card);
         height += h + 8.0;
@@ -249,7 +249,7 @@ pub(super) fn task_groups(state: &State, run: &Run, width: f32, stack: &mut Stac
         stack
             .blocks
             .push(section_title(&group_title(key, tasks.len()), width));
-        stack.total += 26.0;
+        stack.total += CONTROL_COMPACT;
         group_rows(state, run, &tasks, width, stack);
     }
 }

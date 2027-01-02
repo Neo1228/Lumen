@@ -3,8 +3,10 @@
 //! clearing data and screenshots. The page itself is a live screenshot of the
 //! workspace Chrome attached over CDP.
 
-use crate::view::theme::{FS_LG, FS_MD, ICON_MD, ICON_XL, ICON_XS, RADIUS_LG};
-use crate::view::theme::{ICON_LG_PLUS, RADIUS_2XL, RADIUS_CHIP, RADIUS_PILL};
+use crate::view::theme::{
+    CONTROL_LARGE, FS_CAPTION, LINE_H_SMALL, RADIUS_XS, ROW_DETAIL_H, canvas, divider, fg_text,
+    over,
+};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::icon_button;
 use std::cell::RefCell;
@@ -21,11 +23,6 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::lift;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_HOVER_STRONG, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_3XS, FS_BODY, FS_CAPTION,
-    FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, RADIUS_XS, accent, canvas, dim, divider,
-    edges, fg_body, fg_text, green, muted, over, red, wash, yellow,
-};
 use crate::view::widgets::{ElExt, dot, hairline, is_hovered, overlay_root, small_button, spacer};
 use lumen_i18n::Arg;
 use lumen_integrations::browser::{LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind};
@@ -52,9 +49,9 @@ use viewport::browser_viewport;
 /// Width of the open-pages list (the state layout reserves the same).
 const TABS_W: f32 = 216.0;
 const HEADER_H: f32 = 0.0;
-const ADDRESS_H: f32 = 41.0;
-const FIND_H: f32 = 38.0;
-const LOG_ROW_H: f32 = 18.0;
+const ADDRESS_H: f32 = ROW_DETAIL_H;
+const FIND_H: f32 = CONTROL_LARGE;
+const LOG_ROW_H: f32 = LINE_H_SMALL;
 
 /// Cached decode: buffer pointer, length, the PNG bytes and the decoded image.
 type ShotCacheEntry = (usize, usize, Vec<u8>, Arc<Image>);
@@ -168,14 +165,7 @@ fn favicon_tile(letter: &str, size: f32) -> El {
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
         .center()
-        .child(
-            El::text(
-                letter,
-                if size < 16.0 { FS_3XS } else { FS_TINY },
-                fg_text(),
-            )
-            .fit_content(),
-        )
+        .child(El::text(letter, FS_CAPTION, fg_text()).fit_content())
 }
 
 /// The browser panel overlay, or `None` when the panel is closed.

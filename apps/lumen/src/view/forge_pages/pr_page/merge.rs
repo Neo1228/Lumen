@@ -1,6 +1,10 @@
 //! The tracker status bar and the merge bar of the pull request page.
 
 use super::*;
+use crate::view::theme::{
+    CONTROL, FS_BODY, FS_SMALL, HAIRLINE, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_XS,
+    ROW_DETAIL_H, SPACE_MD, green, muted, readable_ink, red, yellow,
+};
 
 /// The statuses a tracker issue can move to.
 pub(super) fn pr_move_bar(state: &State, main_w: f32, gutter: f32, key_prefix: &str) -> El {
@@ -8,7 +12,7 @@ pub(super) fn pr_move_bar(state: &State, main_w: f32, gutter: f32, key_prefix: &
     let inner = (main_w - gutter * 2.0).max(120.0);
     let mut bar = row()
         .key(format!("{key_prefix}pr.moves"))
-        .size(Size::Fixed(main_w), Size::Fixed(44.0))
+        .size(Size::Fixed(main_w), Size::Fixed(ROW_DETAIL_H))
         .fill(if t().dark {
             crate::view::brand::black(77)
         } else {
@@ -19,10 +23,12 @@ pub(super) fn pr_move_bar(state: &State, main_w: f32, gutter: f32, key_prefix: &
         .gap(SPACE_MD);
     let lead = tr("git.forge.pr.move_to");
     let lead_w = text_width(&lead, FS_BODY, false).ceil() + 1.0;
-    bar = bar.child(El::text(lead, FS_BODY, muted()).size(Size::Fixed(lead_w), Size::Fixed(20.0)));
+    bar = bar.child(
+        El::text(lead, FS_BODY, muted()).size(Size::Fixed(lead_w), Size::Fixed(LINE_H_BODY)),
+    );
     let mut room = inner - lead_w - 8.0;
     for (index, target) in pr.moves.iter().enumerate() {
-        let w = text_width(&target.name, 12.0, true).ceil() + 1.0 + 16.0 + 2.0 + 8.0;
+        let w = text_width(&target.name, FS_SMALL, true).ceil() + 1.0 + 16.0 + 2.0 + 8.0;
         if w > room {
             break;
         }
@@ -62,7 +68,7 @@ pub(super) fn pr_merge_bar(
     let status_text = tr(&format!("forge.pr.merge.status.{}", decision.status));
     let mut bar = row()
         .key(format!("{key_prefix}pr.actions"))
-        .size(Size::Fixed(main_w), Size::Fixed(44.0))
+        .size(Size::Fixed(main_w), Size::Fixed(ROW_DETAIL_H))
         .fill(if t().dark {
             crate::view::brand::black(77)
         } else {
@@ -79,7 +85,7 @@ pub(super) fn pr_merge_bar(
         )
         .child(El::text(status_text.clone(), FS_BODY, fg_text()).size(
             Size::Fixed(text_width(&status_text, FS_BODY, false).ceil() + 1.0),
-            Size::Fixed(20.0),
+            Size::Fixed(LINE_H_BODY),
         ));
     if !pr.is_busy() {
         let room =
@@ -128,7 +134,7 @@ pub(super) fn pr_lifecycle_offers(
     }
     offers.retain(|(op, _)| state.forge_pr_lifecycle_supported(*op));
     for (op, label) in offers {
-        let w = text_width(&label, 12.0, true).ceil() + 1.0 + 16.0 + 2.0 + 8.0;
+        let w = text_width(&label, FS_SMALL, true).ceil() + 1.0 + 16.0 + 2.0 + 8.0;
         if w > room {
             break;
         }
@@ -198,7 +204,7 @@ pub(super) fn pr_merge_split(
             MergeMethod::Rebase => tr("forge.pr.merge_rebase"),
         }
     };
-    let merge_w = text_width(&merge_label, 12.0, true).ceil() + 1.0 + 16.0;
+    let merge_w = text_width(&merge_label, FS_SMALL, true).ceil() + 1.0 + 16.0;
     let mhover = is_hovered(state, &format!("{key_prefix}pr.merge"));
     let chover = is_hovered(state, &format!("{key_prefix}pr.method"));
     // Success fill (theme token, so it follows dark/light/high contrast); hover pulls
@@ -220,7 +226,7 @@ pub(super) fn pr_merge_split(
     };
     // One split button: the halves 1px apart, as the Commit button draws it.
     row()
-        .size(Size::Fixed(merge_w + 1.0 + 28.0), Size::Fixed(28.0))
+        .size(Size::Fixed(merge_w + 1.0 + 28.0), Size::Fixed(CONTROL))
         .gap(HAIRLINE)
         .child(
             crate::view::widgets::press::Pressable::new(
@@ -230,13 +236,13 @@ pub(super) fn pr_merge_split(
             .rest(merge_fill(mhover))
             .build(
                 row()
-                    .size(Size::Fixed(merge_w), Size::Fixed(28.0))
+                    .size(Size::Fixed(merge_w), Size::Fixed(CONTROL))
                     .radius_corners([8.0, 0.0, 0.0, 8.0])
                     .center()
                     .child(
                         El::text(merge_label, FS_SMALL, merge_ink(mhover))
                             .medium()
-                            .size(Size::Fixed(merge_w - 16.0), Size::Fixed(16.0)),
+                            .size(Size::Fixed(merge_w - 16.0), Size::Fixed(LINE_H_SMALL)),
                     ),
                 move |s: &mut State| {
                     if merge_enabled {

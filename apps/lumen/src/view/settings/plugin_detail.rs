@@ -15,21 +15,23 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::{fit_text, text_width_px, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{
-    ALPHA_SOFT, CONTROL_LG, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD,
-    SPACE_XL, SPACE_XS, dim, fg_text, muted, over,
+    ALPHA_SOFT, CONTROL, CONTROL_INNER, CONTROL_LARGE, FS_CAPTION, FS_EMPHASIS, FS_SMALL,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_XS, dim, fg_text, muted, over,
 };
 use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::small_button;
-use crate::view::widgets::{fixed_label, fixed_label_semibold};
+use crate::view::widgets::{fixed_label, line_label, line_label_semibold};
 use lumen_i18n::Arg;
 
 fn button_w(label: &str) -> f32 {
-    (text_width_px(label, 12.0, false) + 24.0).ceil().max(58.0)
+    (text_width_px(label, FS_SMALL, false) + 24.0)
+        .ceil()
+        .max(58.0)
 }
 
 /// Width of an outline button: 14px medium label plus 12px on both sides.
 fn outline_w(label: &str) -> f32 {
-    (text_width_px_weight(label, 14.0, lumen_framework::FontWeight::Medium) + 26.0)
+    (text_width_px_weight(label, FS_EMPHASIS, lumen_framework::FontWeight::Medium) + 26.0)
         .ceil()
         .max(84.0)
 }
@@ -136,7 +138,7 @@ pub(in crate::view) fn gallery_rows(
 }
 
 const CARD_H: f32 = 132.0;
-const CARD_GAP: f32 = 10.0;
+const CARD_GAP: f32 = SPACE_MD;
 const MIN_CARD_W: f32 = 300.0;
 
 /// One offered plugin: its mark, name, what it does, who ships it, what it may do, and the button.
@@ -179,70 +181,69 @@ fn gallery_card(state: &State, entry: &GalleryRow, kp: &str, w: f32) -> El {
     let inner = w - 2.0 - 24.0;
     let text_w = inner - 32.0 - 10.0;
     let title = fit_text(&format!("{name} {}", entry.version), FS_SMALL, text_w, true);
-    let mut lines = wrap_to_width(&description, FS_TINY, text_w, false);
+    let mut lines = wrap_to_width(&description, FS_CAPTION, text_w, false);
     if lines.len() > 2 {
         let rest = lines.split_off(1).join(" ");
-        lines.push(fit_text(&rest, FS_TINY, text_w, false));
+        lines.push(fit_text(&rest, FS_CAPTION, text_w, false));
     }
     let meta = format!("{} · {}", entry.author, trust_text(&entry.trust));
     let words = lines.iter().fold(
         col()
             .size(Size::Fixed(text_w), Size::Fixed(68.0))
-            .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 18.0)),
-        |words, line| words.child(fixed_label(line, FS_TINY, muted(), 16.0)),
+            .child(line_label_semibold(&title, FS_SMALL, fg_text())),
+        |words, line| words.child(fixed_label(line, FS_CAPTION, muted(), LINE_H_SMALL)),
     );
     let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
     let badge_w = (inner - width - 8.0).max(40.0);
-    let badge = fit_text(&permissions, FS_TINY, badge_w - 12.0, false);
+    let badge = fit_text(&permissions, FS_CAPTION, badge_w - 12.0, false);
     col()
         .size(Size::Fixed(w), Size::Fixed(CARD_H))
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), 1.0)
-        .radius(RADIUS_LG)
-        .padding(Edges::xy(SPACE_XL, SPACE_MD))
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(SPACE_LG, SPACE_MD))
         .gap(SPACE_XS)
         .child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(68.0))
-                .gap(SPACE_LG)
+                .gap(SPACE_MD)
                 .align(Align::Start)
                 .child(
                     row()
-                        .size(Size::Fixed(32.0), Size::Fixed(32.0))
+                        .size(Size::Fixed(CONTROL_LARGE), Size::Fixed(CONTROL_LARGE))
                         .radius(RADIUS_MD)
                         .fill(fg_u8(ALPHA_SOFT))
                         .center()
-                        .child(fixed_label_semibold(&initial, FS_SMALL, fg_text(), 18.0)),
+                        .child(line_label_semibold(&initial, FS_SMALL, fg_text())),
                 )
                 .child(words),
         )
-        .child(fixed_label(
-            &fit_text(&meta, FS_TINY, inner, false),
-            FS_TINY,
+        .child(line_label(
+            &fit_text(&meta, FS_CAPTION, inner, false),
+            FS_CAPTION,
             dim(),
-            16.0,
         ))
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(28.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(
                     row()
                         .role("note")
                         .label(permissions)
-                        .size(Size::Fixed(badge_w), Size::Fixed(20.0))
+                        .size(Size::Fixed(badge_w), Size::Fixed(CONTROL_INNER))
                         .align(Align::Center)
                         .child(
                             row()
                                 .size(
-                                    Size::Fixed(text_width_px(&badge, FS_TINY, false) + 13.0),
+                                    Size::Fixed(text_width_px(&badge, FS_CAPTION, false) + 13.0),
                                     Size::Fixed(20.0),
                                 )
                                 .radius(RADIUS_SM)
                                 .fill(fg_u8(ALPHA_SOFT))
                                 .center()
-                                .child(fixed_label(&badge, FS_TINY, muted(), 16.0)),
+                                .child(fixed_label(&badge, FS_CAPTION, muted(), LINE_H_SMALL)),
                         ),
                 )
                 .child(button),
@@ -462,7 +463,7 @@ pub(in crate::view) fn detail_rows(
                     label: &tr("plugins.detail.remove"),
                     confirm: &tr("session.undo.confirm_again"),
                     armed,
-                    height: CONTROL_LG,
+                    height: CONTROL_LARGE,
                 }
                 .build(state, move |s: &mut State| {
                     if s.settings_confirm(confirm.clone()) {

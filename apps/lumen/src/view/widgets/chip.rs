@@ -5,8 +5,8 @@ use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{
-    ALPHA_HOVER, CONTROL_XS, FS_SMALL, FS_TINY, ICON_SM, RADIUS_PILL, SPACE_XS, TextRole, fg_text,
-    muted,
+    ALPHA_HOVER, CONTROL_COMPACT, CONTROL_INNER, FS_CAPTION, FS_SMALL, ICON_SM, RADIUS_PILL,
+    SPACE_XS, TextRole, fg_text, muted,
 };
 use crate::view::widgets::is_hovered;
 use crate::view::widgets::press::Pressable;
@@ -46,9 +46,9 @@ pub(in crate::view) struct Chip<'a> {
 
 impl<'a> Chip<'a> {
     /// Height of a static chip.
-    const HEIGHT: f32 = CONTROL_XS;
+    const HEIGHT: f32 = CONTROL_INNER;
     /// Height of a filter chip.
-    const FILTER_HEIGHT: f32 = 26.0;
+    const FILTER_HEIGHT: f32 = CONTROL_COMPACT;
 
     pub(in crate::view) fn new(label: &'a str) -> Self {
         Self {
@@ -90,7 +90,7 @@ impl<'a> Chip<'a> {
     pub(in crate::view) fn view(&self) -> El {
         let (fill, ink, border) = self.tone.colors();
         let room = (self.width - 16.0 - self.icon_w()).max(8.0);
-        let shown = fit_text(self.label, FS_TINY, room, true);
+        let shown = fit_text(self.label, FS_CAPTION, room, true);
         row()
             .label(self.label)
             .gap(SPACE_XS)
@@ -101,7 +101,7 @@ impl<'a> Chip<'a> {
             .center()
             .children(self.icon.map(|svg| El::icon(svg, ICON_SM, ink)))
             .child(
-                El::text(shown, FS_TINY, ink)
+                El::text(shown, FS_CAPTION, ink)
                     .medium()
                     .fit_content()
                     .height(Size::Fixed(TextRole::Caption.style().line)),
@@ -140,8 +140,8 @@ impl<'a> Chip<'a> {
                 .gap(SPACE_XS)
                 .center()
                 .children(self.icon.map(|svg| El::icon(svg, ICON_SM, ink)))
-                .child(crate::view::widgets::fixed_label_medium(
-                    &shown, FS_SMALL, ink, 17.0,
+                .child(crate::view::widgets::line_label_medium(
+                    &shown, FS_SMALL, ink,
                 )),
             press,
         )

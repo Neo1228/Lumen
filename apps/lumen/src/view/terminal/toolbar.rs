@@ -1,8 +1,11 @@
 //! The terminal toolbar and its floating buttons.
 
 use super::*;
-use crate::theme_tokens::SPACE_XS_PLUS;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_FADED, ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD,
+    ICON_SM, RADIUS_SM, RADIUS_XS, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges, muted, red,
+};
+use crate::view::widgets::line_label_medium;
 
 /// Title (standalone terminal only), tabs, split controls, floating toggle, quick commands,
 /// history, broadcast, find, copy, restart and the overflow menu. A terminal in its own centre
@@ -28,7 +31,10 @@ pub(super) fn terminal_toolbar(
     } else {
         tr("terminal.title")
     };
-    let label = title.map_or_else(|| fallback, |title| fit_text(title, FS_TINY, 360.0, false));
+    let label = title.map_or_else(
+        || fallback,
+        |title| fit_text(title, FS_CAPTION, 360.0, false),
+    );
     let tabs = state.terminal_tab_info();
     let compact = card_w < 520.0;
     // A pane this narrow cannot hold every icon: the floating toggle and split-right drop out
@@ -121,7 +127,7 @@ fn title_parts(
         if title_budget >= 36.0 && !named_by_tab {
             let title_key = format!("{key_prefix}terminal.title");
             let hovered = is_hovered(state, &title_key);
-            let shown = fit_text(&label, FS_TINY, title_budget - 20.0, false);
+            let shown = fit_text(&label, FS_CAPTION, title_budget - 20.0, false);
             let title_row = crate::view::widgets::press::Pressable::new(
                 title_key,
                 tr("terminal.rename_title_aria"),
@@ -133,20 +139,19 @@ fn title_parts(
             })
             .build(
                 row()
-                    .size(Size::Fixed(title_budget), Size::Fixed(24.0))
+                    .size(Size::Fixed(title_budget), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(SPACE_XS, 0.0))
                     .gap(SPACE_XS)
                     .align(Align::Center)
-                    .child(fixed_label_medium(
+                    .child(line_label_medium(
                         &shown,
-                        FS_TINY,
+                        FS_CAPTION,
                         if hovered { t().text } else { muted() },
-                        16.0,
                     ))
                     .child(El::icon(
                         icons::svg(AppIcon::Pencil),
-                        ICON_XS,
+                        ICON_SM,
                         if hovered { t().text } else { dim() },
                     )),
                 |s: &mut State| {
@@ -215,9 +220,9 @@ fn tab_cells(state: &State, key_prefix: &str, title_budget: f32) -> Vec<El> {
         })
         .build(
             row()
-                .size(Size::Fixed(w), Size::Fixed(24.0))
+                .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                 .padding(Edges::xy(SPACE_MD, 0.0))
-                .gap(SPACE_XS_PLUS)
+                .gap(SPACE_XS)
                 .radius(RADIUS_SM)
                 .align(Align::Center),
             move |s: &mut State| {
@@ -232,7 +237,7 @@ fn tab_cells(state: &State, key_prefix: &str, title_budget: f32) -> Vec<El> {
             cell = cell.child(
                 row()
                     .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                    .radius(RADIUS_CHIP)
+                    .radius(RADIUS_XS)
                     .fill(red()),
             );
         }
@@ -448,10 +453,10 @@ pub(super) fn broadcast_button(state: &State, key_prefix: &str) -> El {
         .name(&name)
         .variant(ButtonVariant::Ghost)
         .semantics(ButtonSemantics::Checked, on)
-        .height(24.0)
+        .height(CONTROL_COMPACT)
         .width(76.0)
         .font(FS_SMALL)
-        .radius(crate::theme_tokens::RADIUS_SM);
+        .radius(RADIUS_SM);
     if on {
         spec = spec.fill(t().selected).ink(t().text);
     }

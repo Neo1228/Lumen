@@ -14,13 +14,15 @@ use crate::state::{
 };
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{FS_BODY, FS_LG, FS_SMALL, FS_TINY, SPACE_MD, fg_text, muted, yellow};
+use crate::view::text::fit_text;
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, ICON_SM,
+    LINE_H_SMALL, SPACE_MD, fg_text, muted, yellow,
+};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
-    fixed_label, fixed_label_semibold, icon_button, paragraph, segment_group, segment_group_height,
-    spacer,
+    fixed_label, icon_button, line_label, line_label_semibold, paragraph, segment_group,
+    segment_group_height, spacer,
 };
 use lumen_i18n::Arg;
 use lumen_i18n::current;
@@ -52,7 +54,7 @@ fn run_picker(state: &State, runs: usize) -> Vec<El> {
             "fixup.orchestration.newer",
             -1,
         ),
-        fixed_label(&label, FS_SMALL, muted(), 18.0),
+        fixed_label(&label, FS_SMALL, muted(), LINE_H_SMALL),
         step(
             AppIcon::ChevronRight,
             "orchestration.run.older",
@@ -104,7 +106,7 @@ fn agent_kinds(state: &State, width: f32) -> (El, f32) {
     let command = tr("surfaces.kind.command");
     let provider = tr("surfaces.kind.provider");
     let mut blocks = vec![section_title(&tr("surfaces.kind.title"), width)];
-    let mut height = 26.0;
+    let mut height = CONTROL_COMPACT;
     for (role, key, name) in [
         (
             OrchestrationRole::Worker,
@@ -136,7 +138,7 @@ fn agent_kinds(state: &State, width: f32) -> (El, f32) {
                         FS_SMALL,
                         fg_text(),
                     )
-                    .size(Size::Fixed(label_w), Size::Fixed(18.0)),
+                    .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(segment_group(
                     state,
@@ -150,10 +152,10 @@ fn agent_kinds(state: &State, width: f32) -> (El, f32) {
         );
         height += row_h + 8.0;
     }
-    for line in wrap_to_width(&tr("surfaces.kind.note"), FS_SMALL, width - 8.0, false) {
-        blocks.push(fixed_label(&line, FS_SMALL, muted(), 18.0));
-        height += 18.0 + 8.0;
-    }
+    let note = tr("surfaces.kind.note");
+    let (note, note_h) = paragraph(&note, FS_SMALL, muted(), width - 8.0, LINE_H_SMALL);
+    blocks.push(note);
+    height += note_h + SPACE_MD;
     let block = col()
         .key("orchestration.kinds")
         .size(Size::Fixed(width), Size::Fixed(height))
@@ -184,7 +186,7 @@ fn empty_page(state: &State, width: f32) -> (El, f32) {
     let open = tr("orchestration.start.open");
     let open_w = button_width(&open, 96.0, width / 2.0);
     let mut actions = row()
-        .size(Size::Fixed(width.min(480.0)), Size::Fixed(24.0))
+        .size(Size::Fixed(width.min(480.0)), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_MD)
         .justify(Justify::Center)
         .child(decision_button(
@@ -254,19 +256,19 @@ fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
     let beside = width - actions_w;
     let below = beside < width * 0.55;
     let heading_w = if below { width } else { beside - SPACE_MD };
-    let goal = fit_text(&run.meta.goal, FS_LG, heading_w, true);
+    let goal = fit_text(&run.meta.goal, FS_TITLE, heading_w, true);
     let mut heading = row()
-        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(&goal, FS_LG, fg_text(), 22.0))
+        .child(line_label_semibold(&goal, FS_TITLE, fg_text()))
         .child(spacer());
     let buttons: Vec<El> = actions.into_iter().map(|(button, _)| button).collect();
     if below {
         stack.blocks.push(heading);
         stack.blocks.push(
             row()
-                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
                 .children(buttons),
         );
@@ -306,7 +308,7 @@ fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
     } else {
         Vec::new()
     };
-    let (text, text_h) = paragraph(&about, FS_SMALL, muted(), width, 18.0);
+    let (text, text_h) = paragraph(&about, FS_SMALL, muted(), width, LINE_H_SMALL);
     stack.blocks.push(
         row()
             .key("orchestration.summary")
@@ -318,7 +320,7 @@ fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
         stack.blocks.push(
             row()
                 .key("orchestration.controls")
-                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .children(picker),
@@ -331,13 +333,12 @@ fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
             "orchestration.recovered",
             &[("tasks", Arg::Str(&recovered.join(", ")))],
         );
-        stack.blocks.push(fixed_label(
+        stack.blocks.push(line_label(
             &fit_text(&line, FS_SMALL, width - 8.0, false),
             FS_SMALL,
             yellow(),
-            18.0,
         ));
-        stack.total += 18.0 + 8.0;
+        stack.total += LINE_H_SMALL + SPACE_MD;
     }
 }
 
@@ -349,7 +350,7 @@ fn task_graph(state: &State, run: &Run, width: f32, stack: &mut Stack) {
         let button_w = button_width(&label, 96.0, width / 2.0);
         stack.blocks.push(
             row()
-                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL))
                 .align(Align::Center)
                 .child(
                     crate::view::widgets::small_button(
@@ -366,14 +367,9 @@ fn task_graph(state: &State, run: &Run, width: f32, stack: &mut Stack) {
     if run.tasks.is_empty() {
         stack.blocks.push(
             row()
-                .size(Size::Fixed(width), Size::Fixed(32.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
                 .align(Align::Center)
-                .child(fixed_label(
-                    &tr("orchestration.no_tasks"),
-                    FS_SMALL,
-                    muted(),
-                    18.0,
-                )),
+                .child(line_label(&tr("orchestration.no_tasks"), FS_SMALL, muted())),
         );
         stack.total += 32.0;
     }
@@ -393,10 +389,10 @@ fn history(state: &State, run: &Run, width: f32, stack: &mut Stack) {
         stack
             .blocks
             .push(section_title(&tr("orchestration.gates_waiting"), width));
-        stack.total += 26.0;
+        stack.total += CONTROL_COMPACT;
         for task in gates {
             stack.blocks.push(gate_row(&gate_line(task), width));
-            stack.total += 28.0 + 4.0;
+            stack.total += CONTROL + SPACE_MD;
         }
     }
 
@@ -407,7 +403,7 @@ fn history(state: &State, run: &Run, width: f32, stack: &mut Stack) {
         stack
             .blocks
             .push(section_title(&tr("orchestration.permissions"), width));
-        stack.total += 26.0;
+        stack.total += CONTROL_COMPACT;
         for request in answered {
             let (card, h) = permission_card(state, request, 0, width);
             stack.blocks.push(card);
@@ -421,26 +417,25 @@ fn history(state: &State, run: &Run, width: f32, stack: &mut Stack) {
         stack
             .blocks
             .push(section_title(&tr("orchestration.messages"), width));
-        stack.total += 26.0;
+        stack.total += CONTROL_COMPACT;
         for message in run.messages.iter().rev().take(8) {
             let line = format!("{} → {}: {}", message.from, message.to, message.subject);
             let text = fit_text(&line, FS_SMALL, width - 170.0, false);
             stack.blocks.push(
                 row()
-                    .size(Size::Fixed(width), Size::Fixed(24.0))
+                    .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
                     .gap(SPACE_MD)
                     .align(Align::Center)
-                    .child(fixed_label(
+                    .child(line_label(
                         &if message.read {
                             format_datetime(current(), message.created_at as i64)
                         } else {
                             tr("orchestration.unread")
                         },
-                        FS_TINY,
+                        FS_CAPTION,
                         if message.read { muted() } else { yellow() },
-                        16.0,
                     ))
-                    .child(fixed_label(&text, FS_SMALL, muted(), 18.0)),
+                    .child(fixed_label(&text, FS_SMALL, muted(), LINE_H_SMALL)),
             );
             stack.total += 24.0 + 2.0;
         }

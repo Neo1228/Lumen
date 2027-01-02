@@ -2,7 +2,7 @@
 
 use super::labels::fixed_label;
 use crate::view::prelude::*;
-use crate::view::theme::fg_text;
+use crate::view::theme::{RADIUS_MD, SPACE_MD, fg_text};
 
 /// Shared quoted-prompt card used by Settings "Try it" sections: wrapped text lines beside a
 /// trailing action icon, vertically centred with symmetric padding and no border slack.
@@ -31,8 +31,8 @@ pub(in crate::view) fn prompt_card(
     row()
         .size(Size::Grow(1.0), Size::Fixed(content_h + 2.0 * pad_y))
         .align(Align::Center)
-        .gap(8.0)
-        .radius(8.0)
+        .gap(SPACE_MD)
+        .radius(RADIUS_MD)
         .padding(Edges::xy(pad_x, pad_y))
         .fill(fill)
         .border(border, 1.0)

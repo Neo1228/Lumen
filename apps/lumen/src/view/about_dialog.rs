@@ -5,16 +5,17 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::{
-    FS_CAPTION, FS_SMALL, SCRIM_ALPHA, SPACE_LG, SPACE_MD, SPACE_SM, fg_body, fg_text, muted,
+    CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL, FS_TITLE, LINE_H_SMALL, SCRIM_ALPHA, SPACE_3XL,
+    SPACE_MD, fg_body, fg_text, muted, reading_height, reading_line,
 };
 use crate::view::widgets::{
-    dialog_surface, fixed_label, fixed_label_semibold, modal_overlay, scrim, spacer,
+    dialog_surface, line_label, line_label_semibold, modal_overlay, scrim, spacer,
 };
 use lumen_i18n::Arg;
 
-const PANEL_PAD: f32 = 24.0;
+const PANEL_PAD: f32 = SPACE_3XL;
 const PANEL_W: f32 = 488.0;
-const PANEL_H: f32 = 298.0;
+const PANEL_H: f32 = 300.0;
 
 /// The outcome of an update check; nothing before one was asked for, as the button says it.
 fn update_status(state: &State) -> Option<String> {
@@ -59,23 +60,27 @@ fn info_row(label: &str, value: &str, width: f32) -> El {
         let rest = lines.split_off(1).join(" ");
         lines.push(fit_text(&rest, FS_SMALL, value_w, false));
     }
-    let mut column = col().size(Size::Fixed(value_w), Size::Fixed(16.0 * lines.len() as f32));
+    let mut column = col().size(
+        Size::Fixed(value_w),
+        Size::Fixed(reading_height(FS_SMALL, lines.len())),
+    );
+    let line_h = reading_line(FS_SMALL, lines.len());
     for text in &lines {
         column = column.child(
             El::text(text.clone(), FS_SMALL, fg_body())
-                .size(Size::Fixed(value_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(value_w), Size::Fixed(line_h)),
         );
     }
     row()
         .size(
             Size::Grow(1.0),
-            Size::Fixed(6.0 + 16.0 * lines.len().max(1) as f32),
+            Size::Fixed(SPACE_MD + reading_height(FS_SMALL, lines.len())),
         )
-        .gap(SPACE_LG)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
-            El::text(label.to_owned(), FS_CAPTION, muted())
-                .size(Size::Fixed(96.0), Size::Fixed(16.0)),
+            El::text(label.to_owned(), FS_SMALL, muted())
+                .size(Size::Fixed(96.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(column)
 }
@@ -102,19 +107,19 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
         .role("dialog")
         .label(title.clone())
         .padding(Edges::all(PANEL_PAD))
-        .gap(SPACE_SM)
+        .gap(SPACE_MD)
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(26.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
-                .child(fixed_label_semibold(&title, 18.0, fg_text(), 26.0)),
+                .child(line_label_semibold(&title, FS_TITLE, fg_text())),
         )
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(18.0))
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
-                .child(fixed_label(
+                .child(line_label(
                     &tr_args(
                         "about.version_line",
                         &[
@@ -123,9 +128,8 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
                             ("build", Arg::Str(build)),
                         ],
                     ),
-                    FS_CAPTION,
+                    FS_SMALL,
                     muted(),
-                    16.0,
                 )),
         )
         .child(spacer())
@@ -139,7 +143,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
         .child(spacer())
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(crate::view::widgets::controls::dialog_button(

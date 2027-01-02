@@ -7,9 +7,7 @@ use crate::access::{AccessInfo, AccessTreeSpec};
 use crate::geometry::{Align, Anchor, Color, Direction, Edges, Justify, Motion, Position, Size};
 use crate::image::Image;
 use crate::scroll::{Overflow, ScrollbarStyle};
-use crate::style::{
-    FontWeight, Style, TEXT_INPUT_PAD_X_PX, TEXT_INPUT_PAD_Y_PX, TEXT_LINE_HEIGHT_RATIO, TextSpec,
-};
+use crate::style::{FontWeight, Style, TEXT_INPUT_PAD_X_PX, TEXT_INPUT_PAD_Y_PX, TextSpec};
 use crate::theme::{Theme, type_};
 use std::any::Any;
 use std::sync::Arc;
@@ -101,9 +99,11 @@ impl El {
 
     /// A single-line text run of `size` px that grows to the available width.
     pub fn text(content: impl Into<String>, size: f32, color: Color) -> Self {
+        let content = content.into();
+        let size = crate::scale::drawn_size(&content, size);
         Self {
             kind: NodeKind::Text(TextSpec {
-                content: content.into(),
+                content,
                 size,
                 color,
                 mono: false,
@@ -117,7 +117,7 @@ impl El {
             }),
             style: Style {
                 width: Size::Grow(1.0),
-                height: Size::Fixed((size * TEXT_LINE_HEIGHT_RATIO).ceil()),
+                height: Size::Fixed(crate::scale::line_height(size)),
                 ..Style::default()
             },
             children: Vec::new(),

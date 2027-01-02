@@ -1,7 +1,7 @@
 //! The evidence ledger's two surfaces: the note under a reply whose claims the record does not
 //! back up, and the page listing what each turn ran, changed and spent.
 
-use crate::theme_tokens::{SPACE_LG, SPACE_XL};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD};
 use lumen_core::pricing::format_usd;
 use lumen_core::visible::reveal;
 
@@ -13,18 +13,19 @@ use crate::view::pages::{ToolPill, pill_toolbar};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_tokens, text_width_px};
 use crate::view::theme::{
-    FS_SMALL, FS_TINY, ICON_MD, RADIUS_LG, RADIUS_MD, fg_text, green, muted, red, yellow,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL,
+    RADIUS_MD, fg_text, green, muted, red, yellow,
 };
 use crate::view::widgets::press::Pressable;
-use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
+use crate::view::widgets::{fixed_label, is_hovered, line_label_medium, spacer};
 use lumen_i18n::Arg;
 
 /// Height of one claim note under a reply.
-pub(in crate::view) const CLAIM_H: f32 = 28.0;
-const ROW_H: f32 = 22.0;
-const CARD_PAD: f32 = SPACE_XL;
-const CARD_GAP: f32 = SPACE_LG;
-const TOOLBAR_H: f32 = 38.0;
+pub(in crate::view) const CLAIM_H: f32 = CONTROL;
+const ROW_H: f32 = CONTROL_COMPACT;
+const CARD_PAD: f32 = SPACE_LG;
+const CARD_GAP: f32 = SPACE_MD;
+const TOOLBAR_H: f32 = CONTROL_LARGE;
 /// Most record rows drawn; older ones are reachable through the export.
 const SHOWN_ROWS: usize = 400;
 
@@ -75,7 +76,7 @@ pub(in crate::view) fn claim_items(
             let session = session_id.to_owned();
             let button = Pressable::new(key, open.clone()).build(
                 row()
-                    .size(Size::Fixed(button_w), Size::Fixed(24.0))
+                    .size(Size::Fixed(button_w), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_MD)
                     .border(t().border, 1.0)
                     .center()
@@ -87,7 +88,7 @@ pub(in crate::view) fn claim_items(
             let note = row()
                 .size(Size::Fixed(width), Size::Fixed(CLAIM_H))
                 .align(Align::Center)
-                .gap(SPACE_LG)
+                .gap(SPACE_MD)
                 .child(
                     El::text(shown, FS_SMALL, color)
                         .fit_content()
@@ -496,7 +497,7 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
         width,
         TOOLBAR_H,
         pills,
-        Some((summary, FS_SMALL, muted(), 18.0)),
+        Some((summary, FS_SMALL, muted(), LINE_H_SMALL)),
     )];
     let mut total = TOOLBAR_H + CARD_GAP;
 
@@ -507,9 +508,9 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
                 .size(Size::Fixed(width), Size::Fixed(64.0))
                 .fill(t().surface_raised)
                 .border(t().border, 1.0)
-                .radius(RADIUS_LG)
+                .radius(RADIUS_MD)
                 .center()
-                .child(fixed_label(&text, FS_SMALL, muted(), 16.0)),
+                .child(fixed_label(&text, FS_SMALL, muted(), LINE_H_SMALL)),
         );
         total += 64.0 + CARD_GAP;
     }
@@ -545,16 +546,16 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
                 } => format!("{} · {provider}/{model}", clock(record.ts)),
                 _ => clock(record.ts),
             });
-        let header = fit_text(&header, FS_TINY, inner, false);
-        let height = CARD_PAD * 2.0 + 18.0 + lines.len() as f32 * ROW_H;
+        let header = fit_text(&header, FS_CAPTION, inner, false);
+        let height = CARD_PAD * 2.0 + LINE_H_SMALL + lines.len() as f32 * ROW_H;
         let mut card = col()
             .key(format!("evidence.turn.{turn_index}"))
             .size(Size::Fixed(width), Size::Fixed(height))
             .fill(t().surface_raised)
             .border(t().border, 1.0)
-            .radius(RADIUS_LG)
+            .radius(RADIUS_MD)
             .padding(Edges::all(CARD_PAD))
-            .child(fixed_label_medium(&header, FS_TINY, muted(), 18.0));
+            .child(line_label_medium(&header, FS_CAPTION, muted()));
         for line in &lines {
             card = card.child(line_row(line, inner));
         }

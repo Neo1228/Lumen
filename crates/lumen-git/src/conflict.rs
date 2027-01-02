@@ -17,7 +17,7 @@ const CARD_PAD: f32 = 8.0;
 /// Header of a side inside the card.
 const SIDE_HEAD_H: f32 = 16.0;
 /// Actions row of a conflict card.
-const ACTIONS_H: f32 = 26.0;
+const ACTIONS_H: f32 = 24.0;
 
 /// Which side of a conflict replaces the block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +58,7 @@ impl ConflictBlock {
         let code = (self.ours.len() + self.theirs.len()) + self.base.as_ref().map_or(0, Vec::len);
         // Outer margin, card padding, title row + gap, each side's head + gap, code rows, actions.
         4.0 + CARD_PAD * 2.0
-            + 18.0
+            + SIDE_HEAD_H
             + 4.0
             + sides as f32 * (SIDE_HEAD_H + 4.0)
             + code as f32 * CONFLICT_LINE_H
