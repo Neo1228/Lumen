@@ -91,7 +91,7 @@ impl GitRead {
 /// read: the tree simply shows no decorations.
 pub fn read_git_status(cwd: &Path, timeout: Duration) -> GitRead {
     // A folder outside every repository is asked again whenever one of its files changes.
-    let Some(top) = repository_top(cwd) else {
+    let Some(top) = repository_top(cwd, timeout) else {
         return GitRead::default();
     };
     let mut args = lumen_core::git::SAFE_FLAGS.to_vec();
@@ -110,15 +110,40 @@ pub fn read_git_status(cwd: &Path, timeout: Duration) -> GitRead {
 
 /// The top of the repository that holds `cwd`: the closest folder, as far up as git looks, with
 /// a `.git` (a folder, or the file of a worktree or submodule). Found here, so that neither a
-/// shell nor git has to start to learn it.
-fn repository_top(cwd: &Path) -> Option<PathBuf> {
+/// shell nor git has to start to learn it; git is asked about a `.git` that is not plainly one,
+/// which it may pass over.
+fn repository_top(cwd: &Path, timeout: Duration) -> Option<PathBuf> {
     let real = lumen_common::paths::canonicalize(cwd).ok()?;
-    real.ancestors()
+    let found = real
+        .ancestors()
         .enumerate()
         // Git always looks in the folder it starts in.
         .take_while(|(above, folder)| *above == 0 || lumen_common::host::git_looks_in(folder))
         .find(|(_, folder)| folder.join(".git").exists())
-        .map(|(_, folder)| folder.to_path_buf())
+        .map(|(_, folder)| folder)?;
+    if is_repository(found) {
+        return Some(found.to_path_buf());
+    }
+    let mut args = lumen_core::git::SAFE_FLAGS.to_vec();
+    args.extend(["rev-parse", "--show-toplevel"]);
+    let top = git_output(cwd, &args, timeout).ok()?;
+    Some(PathBuf::from(top.trim_end_matches(['\r', '\n'])))
+}
+
+/// Whether the `.git` of `folder` has a `HEAD`, itself or where its link file leads.
+fn is_repository(folder: &Path) -> bool {
+    let mut git = folder.join(".git");
+    if git.is_file() {
+        let Ok(link) = std::fs::read_to_string(&git) else {
+            return false;
+        };
+        let Some(target) = link.strip_prefix("gitdir:") else {
+            return false;
+        };
+        git = folder.join(target.trim());
+    }
+    // Old repositories keep `HEAD` as a link to a branch that may not be there yet.
+    std::fs::symlink_metadata(git.join("HEAD")).is_ok()
 }
 
 /// Run git in `cwd` with no shell around it: its standard output when it ran to a clean end.
@@ -292,14 +317,16 @@ mod tests {
             std::fs::create_dir_all(&folder).expect("writable");
             folder
         };
-        assert!(repository_top(&make("plain/deep")).is_none());
-        assert!(repository_top(&dir.join("missing")).is_none());
+        let top = |path: &str| repository_top(&make(path), Duration::from_secs(30));
+        assert!(top("plain/deep").is_none());
+        assert!(repository_top(&dir.join("missing"), Duration::from_secs(30)).is_none());
         make("repo/.git");
-        assert!(repository_top(&make("repo")).is_some());
-        assert!(repository_top(&make("repo/src/deep")).is_some());
+        std::fs::write(dir.join("repo/.git/HEAD"), "ref: refs/heads/main\n").expect("writable");
+        assert!(top("repo").is_some());
+        assert!(top("repo/src/deep").is_some());
         // A worktree or a submodule has a file of that name.
-        std::fs::write(make("tree").join(".git"), "gitdir: elsewhere\n").expect("writable");
-        assert!(repository_top(&make("tree/src")).is_some());
+        std::fs::write(make("tree").join(".git"), "gitdir: ../repo/.git\n").expect("writable");
+        assert!(top("tree/src").is_some());
         assert_eq!(
             read_git_status(&dir.join("plain"), Duration::from_secs(30)),
             GitRead::default()
@@ -331,6 +358,21 @@ mod tests {
         assert_eq!(read.mark("new.txt"), Some(GitMark::Untracked));
         // The guard's read of the repository's settings, and `git status`.
         assert_eq!(started, 2);
+    }
+
+    #[test]
+    fn a_folder_named_git_that_is_no_repository_does_not_make_a_top() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-git", "empty-git");
+        let sub = dir.join("sub");
+        std::fs::create_dir_all(sub.join(".git")).expect("writable");
+        let init = lumen_common::proc::git_command()
+            .args(["init", "-q"])
+            .current_dir(&dir)
+            .status();
+        assert!(init.is_ok_and(|status| status.success()));
+        std::fs::write(sub.join("a.rs"), "one\n").expect("writable");
+        let read = read_git_status(&sub, Duration::from_secs(60));
+        assert_eq!(read.mark("a.rs"), Some(GitMark::Untracked));
     }
 
     #[test]
