@@ -376,8 +376,10 @@ impl State {
 
     /// Rows of the Window menu's Open Windows submenu: every live window, oldest first,
     /// with the current window disabled and marked.
-    fn window_menu_items(&self) -> Vec<AppMenuItem> {
-        let entries = self.window_entries();
+    pub(crate) fn window_menu_items(&self) -> Vec<AppMenuItem> {
+        // A window with no folder is about to close; it is not offered.
+        let mut entries = self.window_entries();
+        entries.retain(|entry| !entry.workspace.is_empty());
         if entries.is_empty() {
             return vec![AppMenuItem {
                 key: String::new(),

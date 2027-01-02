@@ -44,11 +44,23 @@ impl State {
             return false;
         }
         self.ws.windows.last_poll = Some(self.store.clock.now());
+        if self.ws.windows.released() && !self.close_is_pending() {
+            // The close after a move was cancelled: the folder is this window's again.
+            let folder = self.ws.cwd.clone();
+            self.ws.windows.set_workspace(&folder);
+        }
         if self.ws.windows.take_focus() {
             self.request_window_command(lumen_input::WindowCommand::Raise);
             return true;
         }
         false
+    }
+
+    /// A close that was asked for, is being asked about, or was agreed to.
+    fn close_is_pending(&self) -> bool {
+        self.layout.pending_window_command == Some(lumen_input::WindowCommand::Close)
+            || self.app.overlay_dialogs.confirm.is_some()
+            || self.code.tools.exit.close_approved()
     }
 
     /// Ask another window to come forward; the target raises itself on its next registry poll.

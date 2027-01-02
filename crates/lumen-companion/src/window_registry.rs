@@ -335,21 +335,11 @@ impl WindowHandle {
         let title = self.title.clone();
         let _ = update_registry(&self.data_dir, |registry| {
             prune_dead(&self.data_dir, registry);
-            // A window with no folder is between two of them or about to close: it is not
-            // listed, so closing it after a move writes nothing more.
-            if key.is_empty() {
-                registry.windows.retain(|entry| entry.id != id);
-            } else if let Some(entry) = registry.windows.iter_mut().find(|entry| entry.id == id) {
+            // A window with no folder is between two of them or about to close. It stays listed,
+            // and so counted as open, until its handle drops: a close can still be cancelled.
+            if let Some(entry) = registry.windows.iter_mut().find(|entry| entry.id == id) {
                 entry.workspace = key;
                 entry.title = title;
-            } else {
-                registry.windows.push(WindowEntry {
-                    id,
-                    pid: std::process::id(),
-                    title,
-                    workspace: key,
-                    started: now_secs(),
-                });
             }
             refresh_restore(registry);
             Ok(())
@@ -494,6 +484,8 @@ pub struct WindowsState {
     cache: RefCell<WindowCache>,
     pub last_poll: Option<Instant>,
     launcher: fn(Option<&Path>) -> Result<u32, String>,
+    /// This window's folder is handed to another one and its close is not settled yet.
+    released: bool,
 }
 
 #[derive(Debug, Default)]
@@ -531,6 +523,7 @@ impl WindowsState {
             cache: RefCell::new(WindowCache::default()),
             last_poll: None,
             launcher: spawn_window_process,
+            released: false,
         }
     }
 
@@ -598,6 +591,7 @@ impl WindowsState {
 
     /// Update this window's claim after a workspace switch.
     pub fn set_workspace(&mut self, path: &Path) {
+        self.released = false;
         if let Some(handle) = self.handle.as_mut() {
             handle.set_workspace(Some(path));
             self.last_poll = None;
@@ -609,6 +603,7 @@ impl WindowsState {
     pub fn release_workspace(&mut self) {
         if let Some(handle) = self.handle.as_mut() {
             handle.set_workspace(None);
+            self.released = true;
             self.refresh();
         }
     }
@@ -625,6 +620,12 @@ impl WindowsState {
     pub fn take_focus(&self) -> bool {
         self.current_id()
             .is_some_and(|id| take_focus_request(&self.data_dir, id))
+    }
+
+    /// Whether the folder is handed away and the window has not closed or taken it back.
+    #[must_use]
+    pub fn released(&self) -> bool {
+        self.released
     }
 
     pub fn launcher(&self) -> WindowLauncher {
@@ -654,8 +655,11 @@ mod tests {
         assert_eq!(files_written_for_tests() - before, 0, "nothing changed");
         // A window hands its folder to a new one and closes.
         handle.set_workspace(None);
-        drop(handle);
+        handle.set_workspace(None);
         assert_eq!(files_written_for_tests() - before, 1, "handed over");
+        assert_eq!(read_registry(&dir).windows.len(), 1, "still open");
+        drop(handle);
+        assert_eq!(files_written_for_tests() - before, 2, "closed");
         assert!(read_registry(&dir).windows.is_empty());
     }
 }
