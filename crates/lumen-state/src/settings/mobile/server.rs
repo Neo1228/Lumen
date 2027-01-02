@@ -1,6 +1,39 @@
 //! Starting, stopping and restoring the companion server.
 
 use super::*;
+use lumen_core::jobs::{Job, JobPoll};
+use std::time::Duration;
+
+/// A server on its way up on a worker, after the one before it.
+#[derive(Debug)]
+pub(super) struct Restart {
+    /// `Err(None)`: the port stayed taken.
+    job: Job<Result<CompanionServer, Option<String>>>,
+    serving: bool,
+    network: bool,
+    /// Stopped again meanwhile: what comes up is dropped.
+    cancelled: bool,
+}
+
+/// How long a restart waits for its port.
+const PORT_WAIT: Duration = Duration::from_secs(2);
+
+fn start_when_free(
+    config: &CompanionConfig,
+    logins: &[String],
+) -> Result<CompanionServer, Option<String>> {
+    let deadline = Instant::now() + PORT_WAIT;
+    loop {
+        match start_for_tailnet(config.clone(), logins.to_vec()) {
+            Ok(server) => return Ok(server),
+            Err(err) if std::net::TcpListener::bind(&config.bind).is_ok() => return Err(Some(err)),
+            Err(_taken) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(_taken) => return Err(None),
+        }
+    }
+}
 
 /// Whether the companion was on, so the next run turns it on again.
 pub(super) const SERVER_FILE: &str = "companion-server.json";
@@ -82,9 +115,7 @@ impl State {
         self.app.settings_ui.mobile.restore_pending = false;
         let choice: ServerChoice =
             lumen_common::store_file::load_json(&self.host.data_dir.join(SERVER_FILE));
-        if !choice.running
-            || self.app.settings_ui.mobile.server.is_some()
-            || companion_owned_elsewhere(&self.host.data_dir)
+        if !choice.running || self.mobile_wanted() || companion_owned_elsewhere(&self.host.data_dir)
         {
             return;
         }
@@ -133,11 +164,16 @@ impl State {
         }
     }
 
-    /// Start (or restart, for a fresh code) the companion server.
+    /// A server runs or is about to.
+    pub(super) fn mobile_wanted(&self) -> bool {
+        let mobile = &self.app.settings_ui.mobile;
+        mobile.server.is_some() || mobile.restart.as_ref().is_some_and(|r| !r.cancelled)
+    }
+
+    /// Start (or restart, for a fresh code) the companion server. Stopping the one before and
+    /// waiting for its port happen on a worker.
     pub fn mobile_start(&mut self, network: bool) {
-        if let Some(server) = self.app.settings_ui.mobile.server.take() {
-            server.stop();
-        }
+        let old = self.app.settings_ui.mobile.server.take();
         self.app.settings_ui.mobile.mdns = None;
         let serving = self.app.settings_ui.mobile.tailscale_serving;
         let host = if serving || !network {
@@ -161,7 +197,36 @@ impl State {
             insecure_http: false,
             tls_proxy: serving,
         };
-        match start_for_tailnet(config, logins) {
+        if old.is_none() && mobile.restart.is_none() && mobile.stopping.is_none() {
+            // Nothing to wait for: one attempt, which ends at once.
+            let result = start_for_tailnet(config, logins).map_err(Some);
+            self.mobile_started(result, network, serving, true);
+            return;
+        }
+        self.app.settings_ui.mobile.started = None;
+        self.app.settings_ui.mobile.restart = Some(Restart {
+            job: Job::spawn(move || {
+                if let Some(old) = old {
+                    old.stop();
+                }
+                start_when_free(&config, &logins)
+            }),
+            serving,
+            network,
+            cancelled: false,
+        });
+        self.settings_note(lumen_i18n::tr("state.msg.companion_restarting"));
+    }
+
+    /// Take in what a start answered. `announce`: nothing more telling has been said since.
+    fn mobile_started(
+        &mut self,
+        result: Result<CompanionServer, Option<String>>,
+        network: bool,
+        serving: bool,
+        announce: bool,
+    ) {
+        match result {
             Ok(server) => {
                 if self.app.settings_ui.mobile.owner.is_none() {
                     self.app.settings_ui.mobile.owner = companion_lock(&self.host.data_dir).ok();
@@ -177,11 +242,20 @@ impl State {
                 self.mobile_spawn_mdns();
                 // The phones' first state has the workspaces and this computer's name.
                 self.save();
-                self.settings_note(lumen_i18n::tr(
-                    "state.msg.companion_started_enter_the_code_on_your_phone",
-                ));
+                if announce {
+                    self.settings_note(lumen_i18n::tr(
+                        "state.msg.companion_started_enter_the_code_on_your_phone",
+                    ));
+                }
             }
-            Err(err) => {
+            Err(failed) => {
+                let err = failed.unwrap_or_else(|| {
+                    let port = self.app.settings_ui.mobile.port.to_string();
+                    lumen_i18n::tr_args(
+                        "state.msg.companion_port_taken",
+                        &[("port", lumen_i18n::Arg::Str(&port))],
+                    )
+                });
                 self.app.settings_ui.mobile.error = Some(lumen_i18n::error_text::localize(&err));
                 if serving {
                     // A port that is taken has a listener: Serve is someone's way to it.
@@ -201,11 +275,50 @@ impl State {
         }
     }
 
+    /// Poll the workers that stop and restart the server; true when something changed.
+    pub(super) fn poll_mobile_server(&mut self) -> bool {
+        let mobile = &mut self.app.settings_ui.mobile;
+        let mut changed = false;
+        if mobile
+            .stopping
+            .as_ref()
+            .is_some_and(|job| !matches!(job.poll(), JobPoll::Pending))
+        {
+            mobile.stopping = None;
+            changed = true;
+        }
+        let Some(restart) = &mobile.restart else {
+            return changed;
+        };
+        let result = match restart.job.poll() {
+            JobPoll::Pending => return changed,
+            JobPoll::Done(result) => result,
+            JobPoll::Lost => Err(Some(lumen_i18n::tr("state.msg.companion_stopped"))),
+        };
+        let (network, serving, cancelled) = (restart.network, restart.serving, restart.cancelled);
+        mobile.restart = None;
+        if !cancelled {
+            let waiting = lumen_i18n::tr("state.msg.companion_restarting");
+            let announce = self.status.to_string() == waiting;
+            self.mobile_started(result, network, serving, announce);
+        }
+        true
+    }
+
     pub fn mobile_stop(&mut self) {
         self.app.settings_ui.mobile.tailscale_job = None;
         self.app.settings_ui.mobile.mdns = None;
-        if let Some(server) = self.app.settings_ui.mobile.server.take() {
-            server.stop();
+        let mobile = &mut self.app.settings_ui.mobile;
+        let restarting = mobile
+            .restart
+            .as_mut()
+            .is_some_and(|restart| !std::mem::replace(&mut restart.cancelled, true));
+        let server = mobile.server.take();
+        let was_on = restarting || server.is_some();
+        if let Some(server) = server {
+            mobile.stopping = Some(Job::spawn(move || server.stop()));
+        }
+        if was_on {
             self.settings_note(lumen_i18n::tr("state.msg.companion_stopped"));
         }
         self.app.settings_ui.mobile.started = None;
@@ -223,7 +336,7 @@ impl State {
         if !network {
             self.app.settings_ui.mobile.tailscale_cert = false;
         }
-        if self.app.settings_ui.mobile.server.is_some() {
+        if self.mobile_wanted() {
             self.mobile_start(network);
         } else {
             self.app.settings_ui.mobile.network = network;
@@ -238,7 +351,7 @@ pub(super) const OWNER_LOCK: &str = "companion-owner.lock";
 pub(super) const CERT_FAILED_FILE: &str = "renewal-failed";
 
 pub(super) fn companion_lock(data_dir: &std::path::Path) -> std::io::Result<File> {
-    lumen_common::fslock::lock_file(&data_dir.join(OWNER_LOCK), std::time::Duration::ZERO)
+    lumen_common::fslock::lock_file(&data_dir.join(OWNER_LOCK), Duration::ZERO)
 }
 
 /// Another holder has the companion lock. Only meaningful while this process does not.

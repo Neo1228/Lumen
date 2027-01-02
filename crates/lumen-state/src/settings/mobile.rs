@@ -50,6 +50,9 @@ pub(crate) fn is_loopback_url(url: &str) -> bool {
 #[derive(Debug)]
 pub struct MobileUi {
     server: Option<CompanionServer>,
+    /// The server before it is still stopping.
+    stopping: Option<lumen_core::jobs::Job<()>>,
+    restart: Option<server::Restart>,
     started: Option<Instant>,
     /// Listening on the local network over HTTPS (local CA) instead of this machine only.
     network: bool,
@@ -101,6 +104,8 @@ impl Default for MobileUi {
     fn default() -> Self {
         Self {
             server: None,
+            stopping: None,
+            restart: None,
             started: None,
             network: false,
             tls_proxy: false,
@@ -317,7 +322,7 @@ impl State {
             return;
         }
         mobile.tailnet_login = owner;
-        if !mobile.tailnet_any_user && mobile.server.is_some() {
+        if !mobile.tailnet_any_user && self.mobile_wanted() {
             self.mobile_start(false);
         }
     }
@@ -326,6 +331,8 @@ impl State {
     pub(crate) fn mobile_probe_pending(&self) -> bool {
         self.app.settings_ui.mobile.tailscale_rx.is_some()
             || self.app.settings_ui.mobile.tailscale_job.is_some()
+            || self.app.settings_ui.mobile.restart.is_some()
+            || self.app.settings_ui.mobile.stopping.is_some()
     }
 
     /// Keep the pairing countdown and the device list current while a server runs.
@@ -360,6 +367,9 @@ impl State {
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
+        }
+        if self.poll_mobile_server() {
+            return true;
         }
         let now = self.store.clock.now();
         if self.app.settings_ui.mobile.server.is_none() {

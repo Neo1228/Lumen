@@ -66,7 +66,7 @@ impl Drop for CompanionServer {
         // Like `Arc::drop`: Release publishes this handle's uses; the last drop acquires them all.
         if self.inner.handles.fetch_sub(1, Ordering::Release) == 1 {
             fence(Ordering::Acquire);
-            self.stop();
+            self.shut_down();
         }
     }
 }
@@ -161,7 +161,16 @@ impl CompanionServer {
             )
     }
 
+    /// Stop serving and, on Unix, wait until the port is free. It blocks for up to a second:
+    /// not for the interface thread.
     pub fn stop(&self) {
+        self.shut_down();
+        #[cfg(unix)]
+        wait_for_release(self.addr);
+    }
+
+    /// Stop serving without waiting for the port, as a dropped server does.
+    fn shut_down(&self) {
         self.inner.stop.store(true, Ordering::Release);
         lock(&self.inner.running).take();
         // Ends the certificate renewal thread.
@@ -172,8 +181,6 @@ impl CompanionServer {
             // so it observes `stop` (no 10 ms polling).
             wake_listener(self.addr);
             let _ = handle.join();
-            #[cfg(unix)]
-            wait_for_release(self.addr);
         }
     }
 
