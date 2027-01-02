@@ -100,6 +100,7 @@ mod toasts;
 mod todo_panel;
 mod user_input_card;
 mod widgets;
+pub(crate) use widgets::tab_keys;
 mod worker;
 
 /// The process-wide settings of text: fallback locale, interface face, and the fonts documents

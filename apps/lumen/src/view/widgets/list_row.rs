@@ -4,8 +4,8 @@
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{
-    ICON_SM, RADIUS_SM, ROW_DETAIL_H, ROW_H, SPACE_2XS, SPACE_MD, SPACE_XS, TextRole, edges,
-    fg_text, muted, state_hover, state_selected,
+    CONTROL_COMPACT, ICON_SM, RADIUS_SM, ROW_DETAIL_H, ROW_H, SPACE_2XS, SPACE_MD, SPACE_XS,
+    TextRole, edges, fg_text, muted, state_hover, state_selected,
 };
 use crate::view::widgets::is_hovered;
 use crate::view::widgets::press::Pressable;
@@ -24,6 +24,7 @@ pub(in crate::view) struct ListRow<'a> {
     icon: Option<&'static str>,
     selected: bool,
     height: Option<f32>,
+    trailing: Option<El>,
 }
 
 impl<'a> ListRow<'a> {
@@ -37,6 +38,7 @@ impl<'a> ListRow<'a> {
             icon: None,
             selected: false,
             height: None,
+            trailing: None,
         }
     }
 
@@ -69,6 +71,14 @@ impl<'a> ListRow<'a> {
         self
     }
 
+    /// One control at the row's right end, outside the row's own press target. Give it a
+    /// fixed width.
+    #[allow(dead_code, reason = "the conversion groups add the call sites")]
+    pub(in crate::view) fn trailing(mut self, action: El) -> Self {
+        self.trailing = Some(action);
+        self
+    }
+
     pub(in crate::view) fn build(self, state: &State, press: impl Fn(&mut State) + 'static) -> El {
         let height = self.height.unwrap_or_else(|| {
             if self.detail.is_some() {
@@ -78,7 +88,14 @@ impl<'a> ListRow<'a> {
             }
         });
         let icon_w = self.icon.map_or(0.0, |_| ICON_SM + SPACE_XS);
-        let budget = (self.width - 2.0 * SPACE_MD - icon_w).max(40.0);
+        let trailing_w = self.trailing.as_ref().map_or(0.0, |action| {
+            let w = match action.style.width {
+                Size::Fixed(w) => w,
+                _ => CONTROL_COMPACT,
+            };
+            w + SPACE_XS
+        });
+        let budget = (self.width - 2.0 * SPACE_MD - icon_w - trailing_w).max(40.0);
         let title_role = TextRole::Label.style();
         let detail_role = TextRole::Caption.style();
         let title = fit_text(self.title, title_role.size, budget, false);
@@ -126,16 +143,38 @@ impl<'a> ListRow<'a> {
         };
         let fill = if self.selected {
             state_selected()
-        } else if is_hovered(state, &self.key) {
+        } else if is_hovered(state, &self.key)
+            || self
+                .trailing
+                .as_ref()
+                .and_then(|action| action.key.as_deref())
+                .is_some_and(|key| is_hovered(state, key))
+        {
             state_hover()
         } else {
             Color::TRANSPARENT
         };
-        let mut row_press = Pressable::new(self.key, label).rest(fill);
+        let rest = if self.trailing.is_some() {
+            Color::TRANSPARENT
+        } else {
+            fill
+        };
+        let mut row_press = Pressable::new(self.key, label).rest(rest);
         if self.selected {
             row_press = row_press.access(AccessInfo::default().with_selected(true));
         }
-        row_press.build(body, press)
+        let pressed = row_press.build(body, press);
+        let Some(action) = self.trailing else {
+            return pressed;
+        };
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(height))
+            .radius(RADIUS_SM)
+            .fill(fill)
+            .padding(edges(0.0, 0.0, SPACE_XS, 0.0))
+            .align(Align::Center)
+            .child(pressed)
+            .child(action)
     }
 }
 

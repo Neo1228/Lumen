@@ -96,8 +96,14 @@ impl State {
     }
 
     /// Ask the window to focus the element with this key on the next frame.
-    pub(crate) fn request_focus_key(&mut self, key: &str) {
+    pub fn request_focus_key(&mut self, key: &str) {
         self.layout.pending_focus_key = Some(key.to_owned());
+    }
+
+    /// A path that differs between data folders, for what the view keeps per folder.
+    #[must_use]
+    pub fn data_folder_mark(&self) -> &std::path::Path {
+        &self.store.path
     }
 
     /// The focus request a shortcut left, once.

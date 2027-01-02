@@ -235,9 +235,47 @@ fn count_fns(lines: &[&str], prefixes: &[&str]) -> usize {
         .count()
 }
 
+/// Calls of `name` that are not part of a longer name and not its declaration, with the
+/// argument list each one opens.
+fn calls<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
+    text.match_indices(name)
+        .filter(|(at, _)| {
+            let before = &text[..*at];
+            !before.ends_with(|c: char| c.is_alphanumeric() || c == '_') && !before.ends_with("fn ")
+        })
+        .map(|(at, _)| &text[at + name.len()..])
+        .collect()
+}
+
+/// The older button factories, each a call that `Button` or `IconButtonSpec` replaces. The
+/// current `icon_button` takes a state, a spec and a press; the older one takes five or more.
+fn count_legacy_buttons(text: &str) -> usize {
+    let named: usize = [
+        "small_button(",
+        "small_button_with_icon(",
+        "ghost_svg_button(",
+        "icon_pill_button(",
+    ]
+    .iter()
+    .map(|name| calls(text, name).len())
+    .sum();
+    let wide = calls(text, "icon_button(")
+        .iter()
+        .filter(|args| {
+            top_level_args(args)
+                .iter()
+                .filter(|arg| !arg.trim().is_empty())
+                .count()
+                >= 5
+        })
+        .count();
+    named + wide
+}
+
 /// Rule name and count for one file.
 fn file_counts(source: &str) -> Vec<(&'static str, usize)> {
     let lines = active_lines(source);
+    let text = lines.join("\n");
     let colour = count_pattern(&lines, "Color::rgb(", starts_numeric)
         + count_pattern(&lines, "Color::rgba(", |args| {
             starts_numeric(args) || is_wash_form(args)
@@ -260,6 +298,8 @@ fn file_counts(source: &str) -> Vec<(&'static str, usize)> {
             "alpha-literal",
             count_pattern(&lines, "fg_u8(", starts_numeric),
         ),
+        ("hand-pressable", calls(&text, "Pressable::new(").len()),
+        ("legacy-button", count_legacy_buttons(&text)),
         ("raw-button", count_pattern(&lines, ".button(", |_| true)),
         ("dup-component", count_duplicate_fns(&lines)),
         ("private-widget", count_fns(&lines, &WIDGET_FNS)),
@@ -388,6 +428,19 @@ fn token_guard_counts_known_shapes() {
     assert_eq!(counts["alpha-literal"], 1);
     assert_eq!(counts["radius-literal"], 1);
     assert_eq!(counts["dup-component"], 1);
+}
+
+#[test]
+fn token_guard_counts_hand_built_and_older_buttons() {
+    let source = "let a = Pressable::new(key, label);\n\
+let b = small_button(s, l, k, w);\nlet c = small_button_with_icon(s, l, k, w, i);\n\
+let d = ghost_svg_button(s, i, k);\nlet e = icon_pill_button(s, i, k, l);\n\
+let f = icon_button(\n    s,\n    AppIcon::Add,\n    key,\n    &tr(\"a\", b),\n    ICON_LG,\n);\n\
+let g = icon_button(state, IconButtonSpec::new(k, l, i), press);\n\
+fn small_button(a: u8) {}\nlet h = my_small_button(1);\n";
+    let counts: BTreeMap<_, _> = file_counts(source).into_iter().collect();
+    assert_eq!(counts["hand-pressable"], 1);
+    assert_eq!(counts["legacy-button"], 5);
 }
 
 #[test]

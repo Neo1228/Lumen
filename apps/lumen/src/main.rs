@@ -357,7 +357,9 @@ fn app_spec() -> AppSpec<State> {
         .scene_pressed(State::scene_pressed)
         .on_key(|state, key| {
             view::access::note_keyboard();
-            state.handle_key(key);
+            if !view::tab_keys(state, &key) {
+                state.handle_key(key);
+            }
         })
         .on_chord(|state, chord| {
             view::access::note_keyboard();

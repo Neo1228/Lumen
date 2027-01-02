@@ -14,6 +14,7 @@ pub(in crate::view) mod frame;
 pub(in crate::view) mod inline_edit;
 pub(in crate::view) mod keys;
 mod labels;
+mod link;
 pub(in crate::view) mod list_row;
 mod marks;
 pub(in crate::view) mod menu;
@@ -25,6 +26,7 @@ mod segmented;
 mod spinner;
 mod states;
 pub(in crate::view) mod surfaces;
+mod tabs;
 pub(in crate::view) mod text_area;
 pub(in crate::view) mod tooltip;
 pub(in crate::view) mod warning_strip;
@@ -42,12 +44,16 @@ pub(super) use labels::{
     fitted_line, fixed_label, fixed_label_medium, fixed_label_semibold, keycap, line_label,
     line_label_medium, line_label_semibold, paragraph, sized_label, text_line,
 };
+#[allow(unused_imports, reason = "the conversion groups add the call sites")]
+pub(super) use link::TextLink;
 pub(super) use marks::{dashed_outline, dot, worker_dock_dot_grid};
 pub(super) use overlay::{
     dialog_surface, elevate, lift, modal_overlay, overlay_root, pane_focus_rim, popover_surface,
     popover_surface_on, scrim, workspace_reveal_glow,
 };
 pub(super) use rows::{META_TOGGLE_H, choice_row, meta_toggle, section_header};
+#[allow(unused_imports, reason = "the conversion groups add the call sites")]
+pub(super) use rows::{radio_row, radio_row_disabled};
 pub(super) use scroll::{ScrollThumb, scroll_thumb, thumb_len};
 pub(super) use segmented::{
     SWITCH_W, checkbox, segment_group, segment_group_height, segment_group_locked,
@@ -56,6 +62,9 @@ pub(super) use segmented::{
 pub(super) use spinner::{disclosure_chevron, loading_spinner, progress_fill, working_spinner};
 pub(super) use states::{empty_state, inline_empty, loading_pane, loading_row, panel_note};
 pub(super) use surfaces::{DialogScaffold, group_card, shadow_card};
+pub(crate) use tabs::tab_keys;
+#[allow(unused_imports, reason = "the conversion groups add the call sites")]
+pub(super) use tabs::{TabItem, tab_bar};
 
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
@@ -120,6 +129,9 @@ pub(super) fn spacer() -> El {
 pub(super) fn blank(height: f32) -> El {
     row().size(Size::Grow(1.0), Size::Fixed(height))
 }
+
+#[cfg(test)]
+mod new_widgets_tests;
 
 #[cfg(test)]
 mod align_tests {

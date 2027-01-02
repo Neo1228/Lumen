@@ -1,6 +1,8 @@
 //! Full-width rows: section header, disclosure header and picker choice.
 
+use super::is_hovered;
 use super::labels::fixed_label_semibold;
+use super::press::Pressable;
 use super::spacer;
 use super::spinner::disclosure_chevron;
 use crate::icons::{self, AppIcon};
@@ -8,9 +10,10 @@ use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, slug, text_width_px};
 use crate::view::theme::{
-    CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_BODY,
-    LINE_H_SMALL, PICKER_ROW_H, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_XS, TextRole, dim, edges,
-    fg_text, muted, sidebar_surface,
+    CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, HAIRLINE, ICON_MD, LINE_H_BODY,
+    LINE_H_SMALL, PICKER_ROW_H, RADIUS_MD, RADIUS_PILL, ROW_DETAIL_H, ROW_H, SPACE_MD, SPACE_SM,
+    SPACE_XS, TARGET_MIN, TextRole, accent, dim, disabled, edges, fg_text, muted, sidebar_surface,
+    state_hover,
 };
 
 /// Sidebar section header: a 32px row with 8px above it (the sidebar's 4px stack gap plus 4px of
@@ -156,4 +159,108 @@ pub(in crate::view) fn choice_row<F: Fn(&mut State) + 'static>(
         Color::TRANSPARENT
     })
     .fade_fill()
+}
+
+/// One option of a single choice: a round mark, the label and an optional second line. The
+/// caller keeps which option is `selected`.
+#[allow(dead_code, reason = "the conversion groups add the call sites")]
+pub(in crate::view) fn radio_row(
+    state: &State,
+    key: &str,
+    label: &str,
+    detail: Option<&str>,
+    selected: bool,
+    width: f32,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    radio(state, key, label, detail, selected, width, true).build(press)
+}
+
+/// A [`radio_row`] that cannot be chosen now: dimmed, out of the focus order, no press.
+#[allow(dead_code, reason = "the conversion groups add the call sites")]
+pub(in crate::view) fn radio_row_disabled(
+    state: &State,
+    key: &str,
+    label: &str,
+    detail: Option<&str>,
+    selected: bool,
+    width: f32,
+) -> El {
+    radio(state, key, label, detail, selected, width, false).build(|_| {})
+}
+
+struct Radio {
+    pressable: Pressable,
+    body: El,
+    selected: bool,
+}
+
+impl Radio {
+    fn build(self, press: impl Fn(&mut State) + 'static) -> El {
+        self.pressable
+            .build(self.body, press)
+            .role("radio")
+            .checked(self.selected)
+    }
+}
+
+fn radio(
+    state: &State,
+    key: &str,
+    label: &str,
+    detail: Option<&str>,
+    selected: bool,
+    width: f32,
+    enabled: bool,
+) -> Radio {
+    let tone = |color: Color| if enabled { color } else { disabled(color) };
+    let height = if detail.is_some() {
+        ROW_DETAIL_H
+    } else {
+        ROW_H
+    };
+    let text_w = (width - 2.0 * SPACE_MD - ICON_MD - SPACE_MD).max(TARGET_MIN);
+    let mut mark = row()
+        .size(Size::Fixed(ICON_MD), Size::Fixed(ICON_MD))
+        .radius(RADIUS_PILL)
+        .border(tone(if selected { accent() } else { muted() }), HAIRLINE)
+        .center();
+    if selected {
+        mark = mark.child(
+            row()
+                .size(Size::Fixed(SPACE_SM), Size::Fixed(SPACE_SM))
+                .radius(RADIUS_PILL)
+                .fill(tone(accent())),
+        );
+    }
+    let line = |text: &str, size: f32, color: Color, line: f32| {
+        El::text(fit_text(text, size, text_w, false), size, tone(color))
+            .size(Size::Fixed(text_w), Size::Fixed(line))
+    };
+    let mut words = col()
+        .size(Size::Fixed(text_w), Size::Auto)
+        .gap(0.0)
+        .child(line(label, FS_BODY, fg_text(), LINE_H_BODY));
+    if let Some(detail) = detail {
+        words = words.child(line(detail, FS_SMALL, muted(), LINE_H_SMALL));
+    }
+    let body = row()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_MD)
+        .align(Align::Center)
+        .child(mark)
+        .child(words);
+    let name = detail.map_or_else(|| label.to_owned(), |detail| format!("{label} · {detail}"));
+    let rest = if enabled && is_hovered(state, key) {
+        state_hover()
+    } else {
+        Color::TRANSPARENT
+    };
+    Radio {
+        pressable: Pressable::new(key, name).enabled(enabled).rest(rest),
+        body,
+        selected,
+    }
 }
