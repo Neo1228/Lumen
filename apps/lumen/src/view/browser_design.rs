@@ -23,7 +23,7 @@ use crate::view::widgets::DialogScaffold;
 const CARD_W: f32 = 420.0;
 /// Height of the element picture on the card.
 const SHOT_H: f32 = 96.0;
-const CONFIRM_W: f32 = 380.0;
+const CONFIRM_W: f32 = crate::view::widgets::frame::DialogWidth::Confirm.px();
 
 /// The decoded element picture, keyed by the PNG it came from.
 type ShotCache = Option<(Vec<u8>, Arc<Image>)>;

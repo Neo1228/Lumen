@@ -12,14 +12,12 @@ use crate::view::widgets::line_label;
 
 // ---- cleanup ---------------------------------------------------------------------------------
 
-pub(super) const CLEANUP_W: f32 = 640.0;
-
 pub(super) const CLEANUP_ROW_H: f32 = 52.0;
 
 /// `Review workspaces`: 720px tall, header padded 16px by 12px.
 pub(super) const CLEANUP_PANEL_H: f32 = 720.0;
 
-pub(super) const CLEANUP_HEADER_H: f32 = 52.0;
+pub(super) const CLEANUP_HEADER_H: f32 = crate::view::widgets::frame::HEADER_H;
 
 /// A row of 28px pills, 16px sides and 8px below, and the 28px search row under it.
 pub(super) const CLEANUP_PILLS_H: f32 = ROW_DETAIL_H;
@@ -146,7 +144,7 @@ pub(super) fn cleanup_dialog(state: &State, view: &CleanupView, width: f32, heig
             height,
         );
     }
-    let panel_w = CLEANUP_W.min(width - 32.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
     let inner = panel_w - 2.0 * DIALOG_PAD - 2.0;
     let mut blocks: Vec<(El, f32)> = Vec::new();
     match view.phase {
@@ -201,7 +199,7 @@ pub(super) fn cleanup_review_panel(
     width: f32,
     height: f32,
 ) -> (El, f32, f32) {
-    let panel_w = CLEANUP_W.min(width - 32.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
     let panel_h = CLEANUP_PANEL_H
         .min(height - 64.0)
         .max(360.0)
@@ -218,9 +216,24 @@ pub(super) fn cleanup_review_panel(
     let all_key = "cleanup.all";
     let header = row()
         .size(Size::Grow(1.0), Size::Fixed(CLEANUP_HEADER_H))
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(crate::view::widgets::frame::header_pad())
         .gap(SPACE_MD)
         .align(Align::Center)
+        .child(
+            El::text(tr("cleanup.title"), FS_TITLE, fg_text())
+                .semibold()
+                .key("frame.title")
+                .size(
+                    Size::Fixed(text_width_px(&tr("cleanup.title"), FS_TITLE, true) + 2.0),
+                    Size::Fixed(24.0),
+                ),
+        )
+        .child(line_label(
+            &fit_text(&meta, FS_SMALL, 220.0, false),
+            FS_SMALL,
+            dim(),
+        ))
+        .child(spacer())
         .child(
             crate::view::widgets::press::Pressable::new(all_key, tr("cleanup.select_all"))
                 .build(
@@ -233,20 +246,6 @@ pub(super) fn cleanup_review_panel(
                 )
                 .hover_wash(state),
         )
-        .child(
-            El::text(tr("cleanup.title"), FS_TITLE, fg_text())
-                .semibold()
-                .size(
-                    Size::Fixed(text_width_px(&tr("cleanup.title"), FS_TITLE, true) + 2.0),
-                    Size::Fixed(24.0),
-                ),
-        )
-        .child(line_label(
-            &fit_text(&meta, FS_SMALL, 220.0, false),
-            FS_SMALL,
-            dim(),
-        ))
-        .child(spacer())
         .child(fixed_label(&shown, FS_SMALL, muted(), LINE_H_SMALL))
         .child(cleanup_refresh_button(state, view.scanning))
         .child(crate::view::widgets::controls::dialog_close(
@@ -384,6 +383,7 @@ pub(super) fn cleanup_review_panel(
         tr_args("cleanup.remove_n", &[("n", Arg::Usize(view.selected))])
     };
     let footer_row = row()
+        .key("frame.footer")
         .size(Size::Grow(1.0), Size::Fixed(CLEANUP_FOOTER_H))
         .padding(Edges::xy(SPACE_XL, 0.0))
         .gap(SPACE_MD)

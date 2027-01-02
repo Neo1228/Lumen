@@ -7,8 +7,8 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, fit_text_owned, mono_width, text_width_px};
 use crate::view::theme::{
-    CONTROL, CONTROL_LARGE, FS_CAPTION, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
-    SCRIM_ALPHA, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, divider, edges, fg_body,
+    CONTROL, CONTROL_LARGE, FS_CAPTION, FS_SMALL, FS_TITLE, LINE_H_SMALL, LINE_H_TITLE,
+    SCRIM_ALPHA, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, divider, edges, fg_body,
     fg_text, muted, yellow,
 };
 use crate::view::widgets::fitted_line as line;
@@ -21,7 +21,6 @@ const HEADER_H: f32 = CONTROL_LARGE;
 const NOTE_H: f32 = CONTROL;
 const ROW_H: f32 = 68.0;
 const BUTTON_W: f32 = 84.0;
-const CHANGE_W: f32 = 600.0;
 
 /// The section's blocks with their heights, in order.
 pub(in crate::view) fn registry_blocks(state: &State, content_w: f32) -> Vec<(El, f32)> {
@@ -222,8 +221,8 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
 pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let held = state.agent_change()?;
     let change = &held.change;
-    let panel_w = CHANGE_W.min((width - 32.0).max(320.0));
-    let inner_w = panel_w - 40.0;
+    let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
+    let inner_w = panel_w - 2.0 * SPACE_3XL;
     let title = tr_args("agents.changed.title", &[("name", Arg::Str(held.name))]);
     let why = tr(if change.looks_like_update() {
         "agents.changed.update"
@@ -264,7 +263,7 @@ pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f
     let why_h = why_lines.len() as f32 * LINE_H_SMALL;
     let facts_h = facts.len() as f32 * LINE_H_SMALL;
     let panel_h =
-        2.0 * SPACE_2XL + LINE_H_BODY + 2.0 * SPACE_MD + why_h + facts_h + SPACE_XL + CONTROL;
+        2.0 * SPACE_3XL + LINE_H_TITLE + 2.0 * SPACE_MD + why_h + facts_h + SPACE_XL + CONTROL;
     let mut body = col()
         .role("group")
         .label(digests)
@@ -296,28 +295,30 @@ pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f
         .label(title.clone())
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .border(divider(), 1.0)
-        .padding(edges(SPACE_2XL, SPACE_2XL, SPACE_2XL, SPACE_2XL))
+        .padding(Edges::all(SPACE_3XL))
         .absolute(
             ((width - panel_w) / 2.0).round().max(8.0),
             ((height - panel_h) / 2.0).round().max(12.0),
         )
         .child(
             col()
-                .size(Size::Fixed(inner_w), Size::Fixed(panel_h - 40.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(panel_h - 2.0 * SPACE_3XL))
                 .child(
                     El::text(
-                        fit_text(&title, FS_EMPHASIS, inner_w, true),
-                        FS_EMPHASIS,
+                        fit_text(&title, FS_TITLE, inner_w, true),
+                        FS_TITLE,
                         fg_text(),
                     )
                     .semibold()
-                    .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_BODY)),
+                    .key("frame.title")
+                    .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_TITLE)),
                 )
                 .child(row().size(Size::Fixed(inner_w), Size::Fixed(SPACE_MD)))
                 .child(body)
                 .child(row().size(Size::Fixed(inner_w), Size::Fixed(SPACE_XL)))
                 .child(
                     row()
+                        .key("frame.footer")
                         .size(Size::Fixed(inner_w), Size::Fixed(CONTROL))
                         .gap(SPACE_MD)
                         .justify(Justify::End)

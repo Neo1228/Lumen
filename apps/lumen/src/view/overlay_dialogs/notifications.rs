@@ -16,7 +16,7 @@ pub(super) fn notifications_overlay(
     width: f32,
     height: f32,
 ) -> El {
-    let panel_w = (width - 48.0).clamp(320.0, 500.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let label = tr("overlay.notify.title");
     let status = state.notification_status();

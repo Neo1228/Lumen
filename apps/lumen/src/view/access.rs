@@ -201,7 +201,7 @@ pub(crate) fn wants_ime(state: &State) -> bool {
 /// Quick Open dialog geometry (`pickers/mod.rs`): 660px wide, at most 90% of the window, its top at
 /// 20% less a 6px offset; a 45px header with 12px sides and 8px gaps, 13px search glyph and 14px
 /// caret.
-const QUICK_DIALOG_W: f32 = 660.0;
+const QUICK_DIALOG_W: f32 = crate::view::widgets::frame::DialogWidth::Detail.px();
 const QUICK_PAD_X: f32 = SPACE_LG;
 const QUICK_ICON: f32 = ICON_MD;
 const QUICK_GAP: f32 = SPACE_MD;
@@ -209,7 +209,7 @@ const QUICK_GAP: f32 = SPACE_MD;
 /// Jump palette geometry (`pickers/mod.rs`): 900px wide, at most 96% of the window, its top at 10%
 /// capped at 65px; 13px inset, 58px search field with 14px sides and 10px gaps, 16px glyph and 20px
 /// caret.
-const JUMP_DIALOG_W: f32 = 900.0;
+const JUMP_DIALOG_W: f32 = crate::view::widgets::frame::DialogWidth::Workbench.px();
 const JUMP_TOP_FRAC: f32 = 0.10;
 const JUMP_TOP_MAX: f32 = 65.0;
 const JUMP_INSET: f32 = SPACE_LG;

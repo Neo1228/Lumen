@@ -319,13 +319,39 @@ impl<S: 'static> Runtime<S> {
         if !is_dialog {
             return false;
         }
-        let Some(first) = self.focusable_keys().into_iter().next() else {
+        let keys = self.focusable_keys();
+        let Some(first) = self.dialog_start(&keys).cloned() else {
             return false;
         };
         self.focus_key = Some(first);
         self.focus_visible = false;
         self.dirty = true;
         true
+    }
+
+    /// Where a dialog opens: its first text field, else the element marked as the safe
+    /// start, else the first focusable one.
+    fn dialog_start<'a>(&self, keys: &'a [String]) -> Option<&'a String> {
+        let hit = |key: &String| {
+            self.scene.hits.iter().find(|hit| {
+                hit.takes_input(self.active_layer) && hit.key.as_deref() == Some(key.as_str())
+            })
+        };
+        let field = |key: &&String| {
+            hit(key).is_some_and(|hit| {
+                matches!(
+                    hit.role.as_deref(),
+                    Some("textbox" | "searchbox" | "combobox" | "textarea")
+                )
+            })
+        };
+        let marked = |key: &&String| {
+            hit(key).is_some_and(|hit| hit.access.as_ref().is_some_and(|a| a.initial_focus))
+        };
+        keys.iter()
+            .find(field)
+            .or_else(|| keys.iter().find(marked))
+            .or_else(|| keys.first())
     }
 
     /// Keys Tab visits on the active layer, in focus order: landmark order (main content first,

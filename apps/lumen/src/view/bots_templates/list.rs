@@ -4,7 +4,7 @@ use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, ICON_SM, LINE_H_BODY,
-    LINE_H_SMALL, RADIUS_MD, RADIUS_XS, ROW_DETAIL_H, SPACE_XL, control_border, edges, fg_text,
+    LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, RADIUS_XS, ROW_DETAIL_H, control_border, edges, fg_text,
     muted, reading_height, reading_line, select_fill,
 };
 use crate::view::widgets::chip::Chip;
@@ -20,13 +20,14 @@ pub(super) fn header(state: &State, panel_w: f32) -> El {
     );
     row()
         .size(Size::Fixed(panel_w), Size::Fixed(HEADER_H))
-        .padding(edges(PAD, 0.0, SPACE_XL, 0.0))
+        .padding(crate::view::widgets::frame::header_pad())
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(
             El::text(title, FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
+                .key("frame.title")
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_TITLE)),
         )
         .child(header_button(
             state,

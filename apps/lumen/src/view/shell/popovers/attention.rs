@@ -9,7 +9,7 @@ use crate::view::theme::{
 use crate::view::widgets::inline_empty;
 
 pub(super) fn attention_panel(state: &State, width: f32, height: f32) -> El {
-    const PANEL_W: f32 = 360.0;
+    const PANEL_W: f32 = crate::view::widgets::frame::POPOVER_W;
     let items = state.attention_items();
     let count = items.len();
     let inner = PANEL_W - 2.0 * PAD;

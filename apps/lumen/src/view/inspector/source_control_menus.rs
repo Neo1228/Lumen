@@ -448,7 +448,7 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
         Some(note) => format!("{body}\n{note}"),
         None => body,
     };
-    let dialog_w = 420.0_f32.min((width - 32.0).max(160.0));
+    let dialog_w = crate::view::widgets::frame::DialogWidth::Confirm.fit(width);
     let inner_w = (dialog_w - 42.0).max(80.0);
     let title_shown = fit_text(&title, DIALOG_TITLE_FS, inner_w, true);
     let lines: Vec<String> = wrap_to_width(&body, FS_BODY, inner_w, false)
@@ -468,6 +468,7 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
         .child(
             El::text(title_shown.clone(), DIALOG_TITLE_FS, fg_text())
                 .semibold()
+                .key("frame.title")
                 .size(Size::Grow(1.0), Size::Fixed(title_h)),
         )
         .child(row().size(Size::Fixed(1.0), Size::Fixed(SPACE_XS)));
@@ -480,6 +481,7 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
         .child(row().size(Size::Fixed(1.0), Size::Fixed(DIALOG_GAP + 8.0)))
         .child(
             row()
+                .key("frame.footer")
                 .size(Size::Grow(1.0), Size::Fixed(DIALOG_BTN_H))
                 .gap(SPACE_MD)
                 .justify(Justify::End)

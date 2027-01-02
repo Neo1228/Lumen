@@ -21,7 +21,6 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 
-const TASK_W: f32 = 640.0;
 /// A card's title, summary and action rows.
 const TITLE_H: f32 = LINE_H_BODY;
 const SUMMARY_H: f32 = LINE_H_SMALL;
@@ -303,7 +302,7 @@ pub(super) fn task_group_dialog(
     width: f32,
     height: f32,
 ) -> El {
-    let panel_w = TASK_W.min(width - 32.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
     let inner = panel_w - 2.0 * DIALOG_PAD - 2.0;
     let busy = view.busy.is_some();
     let title = tr_args("task.view.title", &[("name", Arg::Str(&view.name))]);
@@ -318,14 +317,8 @@ pub(super) fn task_group_dialog(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
-                .child(line_label_semibold(&title, FS_TITLE, fg_text()))
-                .child(spacer())
-                .child(crate::view::widgets::controls::dialog_close(
-                    state,
-                    "task.close",
-                    &tr("task.action.close"),
-                    |s: &mut State| s.close_nav_overlay(),
-                )),
+                .child(line_label_semibold(&title, FS_TITLE, fg_text()).key("frame.title"))
+                .child(spacer()),
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(4.0)));
     for line in &desc_lines {
@@ -422,6 +415,7 @@ pub(super) fn task_group_dialog(
             ACTIONS_H,
         ));
         let last = row()
+            .key("frame.footer")
             .size(Size::Grow(1.0), Size::Fixed(ACTIONS_H))
             .gap(SPACE_MD)
             .align(Align::Center)
@@ -467,6 +461,13 @@ pub(super) fn task_group_dialog(
             font: FS_BODY,
         },
     );
+    let close = crate::view::widgets::controls::dialog_close(
+        state,
+        "task.close",
+        &tr("task.action.close"),
+        |s: &mut State| s.close_nav_overlay(),
+    );
+    let body = body.child(crate::view::widgets::frame::pinned(close, panel_w));
     dialog_frame(
         "task.scrim",
         &tr_args("task.view.title", &[("name", Arg::Str(&view.name))]),

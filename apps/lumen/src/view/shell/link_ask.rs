@@ -12,11 +12,9 @@ use crate::view::shell::dialog_kit::{
 use crate::view::text::fit_text;
 use crate::view::theme::FS_SMALL;
 
-const W: f32 = 540.0;
-
 /// The dialog and its scrim.
 pub(in crate::view) fn overlay(state: &State, ask: &LinkAsk, width: f32, height: f32) -> El {
-    let w = W.min(width - 16.0).max(300.0);
+    let w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let inner = w - 2.0 * PAD - 2.0;
     let title = tr("terminal_browser.link.ask_title");
     let url = fit_text(&ask.url, FS_SMALL, inner, false);

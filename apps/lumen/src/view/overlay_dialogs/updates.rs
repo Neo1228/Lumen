@@ -29,7 +29,7 @@ pub(super) const WHATS_NEW: [(&str, &str); 3] = [
 ];
 
 pub(super) fn whats_new_overlay(state: &State, width: f32, height: f32) -> El {
-    let panel_w = (width - 48.0).clamp(320.0, 520.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let label = tr("overlay.whatsnew.title");
     let version = env!("CARGO_PKG_VERSION");
@@ -258,7 +258,7 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
 }
 
 pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
-    let panel_w = (width - 48.0).clamp(320.0, 500.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let status = state.update_status().clone();
     let (label, heading, body, url, outcome_color) = status_texts(&status);

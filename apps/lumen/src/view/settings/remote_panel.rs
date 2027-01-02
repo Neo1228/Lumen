@@ -12,7 +12,7 @@ use crate::view::shell::dialog_kit::{
 };
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, FS_TITLE, LINE_H_BODY, LINE_H_SMALL,
     ROW_DETAIL_H, SPACE_MD, SPACE_XS, fg_text, muted, red,
 };
 use crate::view::widgets::controls::{IconButtonSpec, icon_button};
@@ -22,7 +22,6 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 
-const PANEL_W: f32 = 640.0;
 const PANEL_H: f32 = 560.0;
 /// A result or file row: a name and a detail line.
 const ROW_H: f32 = ROW_DETAIL_H;
@@ -820,7 +819,7 @@ fn wrapped(text: &str, color: Color, width: f32) -> El {
 /// The dialog, when one is open.
 pub(in crate::view) fn remote_panel_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let panel = state.remote_panel()?;
-    let panel_w = PANEL_W.min(width - 2.0 * DIALOG_MARGIN);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
     let panel_h = PANEL_H.min(height - 2.0 * DIALOG_MARGIN);
     let inner = panel_w - 2.0 * PAD - 2.0;
     let folder = panel
@@ -837,11 +836,12 @@ pub(in crate::view) fn remote_panel_overlay(state: &State, width: f32, height: f
     let mut blocks: Vec<(El, f32)> = vec![
         (
             line_label_medium(
-                &fit_text(&title, FS_EMPHASIS, inner, true),
-                FS_EMPHASIS,
+                &fit_text(&title, FS_TITLE, inner, true),
+                FS_TITLE,
                 fg_text(),
-            ),
-            20.0,
+            )
+            .key("frame.title"),
+            24.0,
         ),
         tabs(state, panel, inner),
     ];

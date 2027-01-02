@@ -3,7 +3,7 @@
 use super::*;
 use crate::view::theme::{
     CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, LINE_H_BODY,
-    LINE_H_SMALL, RADIUS_MD, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, dim, edges, muted,
+    LINE_H_SMALL, RADIUS_MD, SPACE_2XL, SPACE_MD, SPACE_XL, SPACE_XS, dim, edges, muted,
     reading_height, reading_line, red,
 };
 use crate::view::widgets::{line_label, line_label_semibold};
@@ -31,12 +31,12 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         return row().size(Size::Fixed(width), Size::Fixed(height));
     };
     let is_edit = draft.id.is_some();
-    let dialog_w = (1040.0_f32).min(width - 48.0).max(360.0);
+    let dialog_w = crate::view::widgets::frame::DialogWidth::Workbench.fit(width);
     let dialog_h = (760.0_f32).min(height - 40.0).max(320.0);
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
     let top = ((height - dialog_h) / 2.0).round().max(0.0);
     let pad = 20.0;
-    let header_h = 44.0;
+    let header_h = crate::view::widgets::frame::HEADER_H;
     let footer_h = 52.0;
     let body_h = dialog_h - header_h - footer_h - 2.0;
     // Two columns need room for both; otherwise the schedule follows the other fields and the
@@ -52,10 +52,10 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
     };
     let header = row()
         .size(Size::Fixed(dialog_w), Size::Fixed(header_h))
-        .padding(edges(SPACE_2XL, 0.0, SPACE_LG, 0.0))
+        .padding(crate::view::widgets::frame::header_pad())
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(line_label_semibold(&title, FS_TITLE, fg_text()))
+        .child(line_label_semibold(&title, FS_TITLE, fg_text()).key("frame.title"))
         .child(spacer())
         .child(crate::view::widgets::controls::dialog_close(
             state,
@@ -284,6 +284,7 @@ fn editor_footer(state: &State, dialog_w: f32, footer_h: f32) -> El {
     );
 
     row()
+        .key("frame.footer")
         .size(Size::Fixed(dialog_w), Size::Fixed(footer_h))
         .padding(edges(SPACE_2XL, 0.0, SPACE_XL, 0.0))
         .align(Align::Center)
@@ -416,7 +417,7 @@ pub(super) fn report_editor_fields(
 pub(super) fn delete_dialog(state: &State, width: f32, height: f32) -> El {
     let target = state.automation_delete_target().unwrap_or_default();
     let name = state.automation_name(target);
-    let dialog_w = 420.0_f32.min(width - 48.0);
+    let dialog_w = crate::view::widgets::frame::DialogWidth::Confirm.fit(width);
     let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
     // The sentence says what is lost, so it wraps instead of ending in an ellipsis.
     let detail = wrap_to_width(

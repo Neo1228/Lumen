@@ -17,9 +17,9 @@ pub(super) fn shortcuts_overlay(
     height: f32,
 ) -> El {
     let panel_w = if width >= 900.0 {
-        424.0
+        crate::view::widgets::frame::DialogWidth::Confirm.px()
     } else {
-        (width - 24.0).clamp(320.0, 424.0)
+        (width - 24.0).min(crate::view::widgets::frame::DialogWidth::Confirm.px())
     };
     let panel_h = height.max(320.0);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
@@ -32,13 +32,7 @@ pub(super) fn shortcuts_overlay(
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(title_line(&label, inner_w - 40.0))
-        .child(spacer())
-        .child(crate::view::widgets::controls::dialog_close(
-            state,
-            "sheet.close",
-            &tr("overlay.sheet.close"),
-            |s: &mut State| s.close_shortcuts_sheet(),
-        ));
+        .child(spacer());
 
     // Search field: a bordered box showing the filter query.
     let search_text = if sheet.query.is_empty() {
@@ -109,7 +103,16 @@ pub(super) fn shortcuts_overlay(
         .child(search)
         .child(chips)
         .child(list)
-        .child(footer);
+        .child(footer)
+        .child(crate::view::widgets::frame::pinned(
+            crate::view::widgets::controls::dialog_close(
+                state,
+                "sheet.close",
+                &tr("overlay.sheet.close"),
+                |s: &mut State| s.close_shortcuts_sheet(),
+            ),
+            panel_w,
+        ));
     crate::view::widgets::DialogScaffold::new(
         "sheet.scrim",
         &label,

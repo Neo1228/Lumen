@@ -12,7 +12,7 @@ use crate::view::widgets::{line_label, line_label_medium, line_label_semibold};
 // ---- ports -----------------------------------------------------------------------------------
 
 /// The Ports modal is 340px wide, like the forward form it opens.
-pub(super) const PORTS_W: f32 = crate::view::shell::ports::W;
+pub(super) const PORTS_W: f32 = crate::view::widgets::frame::POPOVER_W;
 
 pub(super) const PORTS_ROWS_MAX: usize = 8;
 

@@ -28,9 +28,8 @@ pub(in crate::view) use dialog::{
 };
 use list::{header, list_pane};
 
-const PANEL_W: f32 = 1080.0;
 const PANEL_MAX_H: f32 = 780.0;
-const HEADER_H: f32 = 60.0;
+const HEADER_H: f32 = crate::view::widgets::frame::HEADER_H;
 const DETAIL_W: f32 = 400.0;
 const PAD: f32 = SPACE_3XL;
 /// Space above the search field and below it before the chips.

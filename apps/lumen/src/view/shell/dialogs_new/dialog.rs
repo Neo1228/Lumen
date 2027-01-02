@@ -18,7 +18,7 @@ pub(in super::super) fn new_workspace_dialog(
     width: f32,
     height: f32,
 ) -> El {
-    let panel_w = NEW_W.min(width - 32.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     // 24px padding plus the 1px border.
     let inner = panel_w - 2.0 * (NEW_PAD + 1.0);
     if view.creating {
@@ -79,7 +79,10 @@ pub(in super::super) fn new_workspace_dialog(
         panel = panel.child(block);
     }
     // `absolute` offsets measure from the content box, 24px inside the panel's corner.
-    panel = panel.child(close_button(state).absolute(panel_w - 64.0, -12.0));
+    panel = panel.child(crate::view::widgets::frame::pinned(
+        close_button(state),
+        panel_w,
+    ));
     let Fitted {
         panel,
         panel_h,
@@ -680,6 +683,7 @@ fn footer_row(state: &State, view: &NewWorkspaceView, stack: &mut Stack) {
     let can_create = view.problem.is_none();
     stack.push(
         row()
+            .key("frame.footer")
             .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
             .gap(SPACE_LG)
             .align(Align::Center)

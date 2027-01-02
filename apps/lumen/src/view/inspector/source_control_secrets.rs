@@ -16,7 +16,6 @@ use lumen_i18n::Arg;
 
 /// Findings listed before "and N more".
 const LISTED: usize = 6;
-const WIDTH: f32 = 480.0;
 
 pub(super) fn stop_overlay(state: &State, stop: &SecretStop, width: f32, height: f32) -> El {
     let (title_key, go_key) = match stop.kind() {
@@ -26,7 +25,7 @@ pub(super) fn stop_overlay(state: &State, stop: &SecretStop, width: f32, height:
         StopKind::PullRequestEdit => ("git.secrets.title.pr_edit", "git.secrets.go.pr_edit"),
     };
     let title = tr(title_key);
-    let dialog_w = WIDTH.min((width - 32.0).max(240.0));
+    let dialog_w = crate::view::widgets::frame::DialogWidth::Confirm.fit(width);
     let inner = dialog_w - 2.0 * dialog_kit::PAD - 2.0;
     let line_h = LINE_H_BODY;
 
@@ -67,7 +66,12 @@ pub(super) fn stop_overlay(state: &State, stop: &SecretStop, width: f32, height:
             );
         }
         let height = titles.len() as f32 * DIALOG_TITLE_LINE;
-        (block.size(Size::Fixed(inner), Size::Fixed(height)), height)
+        (
+            block
+                .key("frame.title")
+                .size(Size::Fixed(inner), Size::Fixed(height)),
+            height,
+        )
     };
     let (list, list_h) = text_block(&rows, fg_text(), SPACE_XS);
     let (help, help_h) = text_block(&body, muted(), 0.0);

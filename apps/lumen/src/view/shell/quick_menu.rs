@@ -321,7 +321,7 @@ fn switch_line(
 }
 
 fn editor_dialog(state: &State, editor: &QuickEditor, width: f32, height: f32) -> El {
-    let panel_w = 400.0_f32.min(width - 16.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let inner = panel_w - 2.0 * PAD - 2.0;
     let title = tr(if editor.index.is_some() {
         "terminal_browser.quick.edit_title"
@@ -518,7 +518,7 @@ fn preset_choices(state: &State, editor: &QuickEditor, inner: f32) -> (El, f32) 
 }
 
 fn delete_dialog(state: &State, index: usize, width: f32, height: f32) -> El {
-    let panel_w = 340.0_f32.min(width - 16.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Confirm.fit(width);
     let inner = panel_w - 2.0 * PAD - 2.0;
     let title = tr("terminal_browser.quick.delete_title");
     let name = state

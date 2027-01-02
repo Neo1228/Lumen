@@ -8,7 +8,7 @@ use crate::view::theme::{
 
 /// Consent for managed agent status hooks: no third-party config is written before this.
 pub(super) fn agent_hooks_consent_overlay(state: &State, width: f32, height: f32) -> El {
-    let panel_w = (width - 48.0).clamp(340.0, 460.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let title = tr("overlay.agent_hooks.title");
     let body = tr("overlay.agent_hooks.body");
@@ -41,12 +41,14 @@ pub(super) fn agent_hooks_consent_overlay(state: &State, width: f32, height: f32
                 fg_text(),
             )
             .semibold()
+            .key("frame.title")
             .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(body_el)
         .child(spacer())
         .child(
             row()
+                .key("frame.footer")
                 .size(Size::Fixed(inner_w), Size::Fixed(BUTTON_H))
                 .gap(DIALOG_GAP)
                 .align(Align::Center)
@@ -79,7 +81,7 @@ pub(super) fn agent_command_overlay(
     height: f32,
 ) -> El {
     use crate::state::AgentCommandKind as CommandKind;
-    let panel_w = (width - 48.0).clamp(340.0, 520.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let title = tr_args(
         match prompt.kind {

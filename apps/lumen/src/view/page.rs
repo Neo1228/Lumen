@@ -4,16 +4,14 @@ use crate::view::prelude::*;
 use crate::view::theme::{SPACE_XL, edges};
 use crate::view::widgets::{ScrollThumb, scroll_thumb, thumb_len};
 
-pub(super) fn page_column(main_w: f32, height: f32) -> (El, f32) {
-    let horizontal_pad = if main_w < 380.0 {
-        16.0
-    } else if main_w < 480.0 {
-        36.0
-    } else {
-        64.0
-    };
-    let content_w = (main_w - horizontal_pad)
-        .clamp(0.0, 780.0)
+pub(super) fn page_column(
+    main_w: f32,
+    height: f32,
+    max: crate::view::widgets::frame::PageWidth,
+) -> (El, f32) {
+    let pad = crate::view::widgets::frame::page_pad(main_w);
+    let content_w = (main_w - 2.0 * pad)
+        .clamp(0.0, max.px())
         .min((main_w - 16.0).max(0.0));
     let page = col()
         .size(Size::Fixed(content_w), Size::Fixed(height))

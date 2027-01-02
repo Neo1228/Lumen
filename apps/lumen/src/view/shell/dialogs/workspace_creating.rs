@@ -10,8 +10,6 @@ use crate::view::widgets::line_label;
 
 // ---- new workspace ---------------------------------------------------------------------------
 
-pub(in super::super) const NEW_W: f32 = 512.0;
-
 pub(in super::super) const NEW_PAD: f32 = SPACE_3XL;
 
 pub(super) const NEW_GAP: f32 = SPACE_LG;

@@ -32,9 +32,8 @@ use failure::failure_overlay;
 
 const ICON_MARK: f32 = ICON_LG;
 
-const PANEL_W: f32 = 760.0;
 const PANEL_MAX_H: f32 = 720.0;
-const HEADER_H: f32 = 64.0;
+const HEADER_H: f32 = crate::view::widgets::frame::HEADER_H;
 const PAD_X: f32 = SPACE_2XL;
 const BODY_PAD_Y: f32 = SPACE_MD;
 const BLOCK_GAP: f32 = SPACE_MD;
@@ -65,7 +64,7 @@ pub(in crate::view) fn agents_catalog_overlay(
 }
 
 fn catalog_dialog(state: &State, width: f32, height: f32) -> El {
-    let panel_w = PANEL_W.min((width - 48.0).max(320.0));
+    let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
     let panel_h = (height - 48.0).clamp(320.0, PANEL_MAX_H);
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(12.0);
@@ -140,7 +139,7 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
     let subtitle = tr("agents.launch_subtitle");
     row()
         .size(Size::Fixed(panel_w), Size::Fixed(HEADER_H))
-        .padding(edges(PAD_X, SPACE_LG, SPACE_LG, SPACE_MD))
+        .padding(crate::view::widgets::frame::header_pad())
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(
@@ -150,6 +149,7 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
                 .child(
                     El::text(title.clone(), FS_TITLE, fg_text())
                         .semibold()
+                        .key("frame.title")
                         .size(
                             Size::Fixed(text_width_px(&title, FS_TITLE, true) + 1.0),
                             Size::Fixed(24.0),

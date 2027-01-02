@@ -13,7 +13,7 @@ use crate::view::settings::rows::{
 use crate::view::text::fit_text;
 use crate::view::theme::{
     CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_MD,
-    LINE_H_SMALL, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, reading_height, reading_line,
+    LINE_H_SMALL, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_XL, reading_height, reading_line,
 };
 use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::line_label_medium;
@@ -572,16 +572,16 @@ pub(in crate::view) fn browser_dialog_overlay(
     let dialog_error = state.pane_prefs().browser_dialog_error.clone();
     let error_h = f32::from(!dialog_error.is_empty()) * (LINE_H_SMALL + SPACE_MD);
     let (panel_w, panel_h, title): (f32, f32, &str) =
-        (520.0, 228.0 + error_h, "Import browser cookies");
-    let panel_w = panel_w.min(width - 32.0).max(280.0);
+        (520.0, 240.0 + error_h, "Import browser cookies");
+    let panel_w = panel_w.min(crate::view::widgets::frame::DialogWidth::Form.fit(width));
     let panel_h = panel_h.min(height - 32.0).max(160.0);
     let x = ((width - panel_w) / 2.0).max(0.0);
     let y = ((height - panel_h) / 2.0).max(0.0);
-    let inner_w = panel_w - 40.0;
+    let inner_w = panel_w - 48.0;
     let header = row()
-        .size_px(panel_w, 52.0)
+        .size_px(panel_w, crate::view::widgets::frame::HEADER_H)
         .align(Align::Center)
-        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .padding(crate::view::widgets::frame::header_pad())
         .child(
             El::text(tr(title), FS_TITLE, crate::view::theme::fg_text())
                 .semibold()
@@ -598,7 +598,7 @@ pub(in crate::view) fn browser_dialog_overlay(
             .size_px(panel_w, 64.0)
             .align(Align::Center)
             .justify(Justify::End)
-            .padding(Edges::xy(SPACE_2XL, 0.0))
+            .padding(Edges::xy(SPACE_3XL, 0.0))
             .gap(SPACE_MD)
             .children(buttons)
     };
@@ -637,7 +637,7 @@ pub(in crate::view) fn browser_dialog_overlay(
         }
         let mut body = col()
             .size(Size::Fixed(panel_w), Size::Grow(1.0))
-            .padding(Edges::xy(SPACE_2XL, 0.0))
+            .padding(Edges::xy(SPACE_3XL, 0.0))
             .gap(SPACE_MD)
             .child(desc_col)
             .child(

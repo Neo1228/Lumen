@@ -83,6 +83,7 @@ fn title_line(title: &str, width: f32) -> El {
     let title = fit_text(title, FS_TITLE, width, true);
     El::text(title, FS_TITLE, fg_text())
         .semibold()
+        .key("frame.title")
         .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
 }
 
@@ -151,6 +152,7 @@ fn wrap_path(path: &str, size: f32, width: f32) -> Vec<String> {
 
 fn footer_row(width: f32, children: Vec<El>) -> El {
     let mut row_el = row()
+        .key("frame.footer")
         .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
         .gap(SPACE_MD)
         .align(Align::Center);
@@ -227,7 +229,7 @@ pub(in crate::view) fn overlay_dialogs_overlay(
 // ---- large paste -------------------------------------------------------------------
 
 fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f32) -> El {
-    let panel_w = (width - 48.0).clamp(360.0, 520.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let label = tr("overlay.paste.title");
     let (chars, lines) = state.large_paste_info();
@@ -269,14 +271,6 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
             vec![
                 dialog_button(
                     state,
-                    "paste.insert",
-                    &tr("overlay.paste.insert"),
-                    ButtonTone::Primary,
-                    focus == 0,
-                    |s: &mut State| s.large_paste_insert(),
-                ),
-                dialog_button(
-                    state,
                     "paste.save",
                     &tr("overlay.paste.save"),
                     ButtonTone::Outline,
@@ -291,6 +285,14 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
                     ButtonTone::Outline,
                     focus == 2,
                     |s: &mut State| s.large_paste_cancel(),
+                ),
+                dialog_button(
+                    state,
+                    "paste.insert",
+                    &tr("overlay.paste.insert"),
+                    ButtonTone::Primary,
+                    focus == 0,
+                    |s: &mut State| s.large_paste_insert(),
                 ),
             ],
         ));

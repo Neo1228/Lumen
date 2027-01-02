@@ -21,7 +21,7 @@ pub(super) fn quick_manage_dialog(
     width: f32,
     height: f32,
 ) -> El {
-    let panel_w = NEW_W.min(width - 32.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let inner = panel_w - 2.0 * DIALOG_PAD - 2.0;
     let mut blocks: Vec<(El, f32)> = Vec::new();
     blocks.push(title_block(

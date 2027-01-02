@@ -529,6 +529,11 @@ impl State {
             }
             return true;
         }
+        // An SSH question declines on Escape; its field takes every other key.
+        if self.askpass_prompt().is_some() && matches!(key, KeyInput::Escape) {
+            self.askpass_answer(false);
+            return true;
+        }
         self.side_confirm_key(key)
     }
 }

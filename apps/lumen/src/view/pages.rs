@@ -3,7 +3,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{PageKind, State};
-use crate::theme_tokens::{SPACE_3XL, SPACE_LG, SPACE_SM};
+use crate::theme_tokens::{SPACE_LG, SPACE_SM};
 use crate::view::i18n::{align_start, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::rail::{HistoryDir, history_button};
@@ -34,8 +34,9 @@ pub(in crate::view) fn page_overlay(state: &State, height: f32) -> Option<El> {
     let page_h = (height - state.status_bar_h() - menu_h).max(220.0);
     // The header, its hairline and the surface's own bottom edge: scrolled cards stop above it.
     let body_h = (page_h - PAGE_HEADER_H - 2.0).max(80.0);
-    let pad_x = if page_w < 520.0 { 16.0 } else { 28.0 };
-    let content_w = (page_w - pad_x * 2.0).clamp(220.0, 920.0);
+    let pad_x = crate::view::widgets::frame::page_pad(page_w);
+    let content_w =
+        (page_w - pad_x * 2.0).clamp(220.0, crate::view::widgets::frame::PageWidth::Wide.px());
     let (body, content_h) = (page.body?)(state, content_w);
     // Every page starts its first control `PAGE_BODY_TOP` under the header hairline. Some bodies
     // open with a row that already centres its control lower, so only the rest is added here.
@@ -167,7 +168,12 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
     row()
         .key(format!("page.header.{}", kind.key()))
         .size(Size::Fixed(page_w), Size::Fixed(PAGE_HEADER_H))
-        .padding(edges(SPACE_3XL, 0.0, SPACE_3XL, 0.0))
+        .padding(edges(
+            crate::view::widgets::frame::page_pad(page_w),
+            0.0,
+            crate::view::widgets::frame::CLOSE_RIGHT,
+            0.0,
+        ))
         .gap(SPACE_LG)
         .align(Align::Center)
         .child(history_pair(state))
@@ -175,7 +181,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
             row()
                 .heading(1)
                 .label(title.clone())
-                .child(line_label_semibold(&title, FS_TITLE, fg_text())),
+                .child(line_label_semibold(&title, FS_TITLE, fg_text()).key("frame.title")),
         )
         .child(spacer())
         .then_if(kind == PageKind::Skills, |el| {

@@ -42,7 +42,7 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
     if let Some(preview) = state.skills_import_preview() {
         return import_preview_dialog(state, preview, width, height);
     }
-    let dialog_w = 480.0_f32.min(width - 48.0);
+    let dialog_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
     let error = state
         .skills_import_error()
@@ -159,7 +159,7 @@ pub(super) fn import_preview_dialog(
     height: f32,
 ) -> El {
     const WARNINGS_SHOWN: usize = 5;
-    let dialog_w = 600.0_f32.min(width - 48.0);
+    let dialog_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
     let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
     let mut warnings: Vec<String> = preview
         .content_warnings
@@ -367,7 +367,7 @@ pub(super) fn share_dialog(state: &State, width: f32, height: f32) -> El {
         .skills_share_path_open()
         .unwrap_or_default()
         .to_owned();
-    let dialog_w = 460.0_f32.min(width - 48.0);
+    let dialog_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let dialog_h = 2.0 * DIALOG_PAD + INSTALL_HEAD_H + CONTROL + CONTROL_LARGE + 2.0 * DIALOG_GAP;
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
     let top = ((height - dialog_h) / 2.0).round().max(0.0);

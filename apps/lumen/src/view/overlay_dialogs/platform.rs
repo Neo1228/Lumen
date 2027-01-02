@@ -39,7 +39,7 @@ fn mono_block(text: &str, width: f32, max_lines: usize) -> (El, f32) {
 
 /// The first-run consent card. Both answers are equal buttons; Enter and Escape decline.
 pub(super) fn consent_overlay(state: &State, width: f32, height: f32) -> El {
-    let panel_w = (width - 48.0).clamp(340.0, 520.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let label = tr("platform.consent.title");
     let (body_el, body_h) = wrapped_lines(
@@ -111,7 +111,7 @@ fn off_reason(pane: &TelemetryPane) -> String {
 
 /// The local event log: state line, destination, newest events and the exact next upload.
 pub(super) fn telemetry_viewer_overlay(state: &State, width: f32, height: f32) -> El {
-    let panel_w = (width - 48.0).clamp(360.0, 640.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let label = tr("platform.viewer.title");
     let pane = state.telemetry_pane();
@@ -201,14 +201,14 @@ pub(super) fn telemetry_viewer_overlay(state: &State, width: f32, height: f32) -
                 |s: &mut State| s.delete_telemetry_data(),
             ),
             spacer(),
-            dialog_button(
+            crate::view::widgets::frame::safe_start(dialog_button(
                 state,
                 "telemetry.close",
                 &tr("overlay.action.close"),
                 ButtonTone::Primary,
                 false,
                 |s: &mut State| s.set_telemetry_viewer(false),
-            ),
+            )),
         ],
     ));
     let panel = dialog_surface("telemetry.dialog")
@@ -382,7 +382,7 @@ fn data_folder_row(state: &State, width: f32) -> El {
 pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let report = state.crash_report()?;
     let dialog = state.crash_dialog();
-    let panel_w = (width - 48.0).clamp(340.0, 640.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let label = tr("crash.title");
     let (subtitle_el, subtitle_h) = wrapped_lines(
