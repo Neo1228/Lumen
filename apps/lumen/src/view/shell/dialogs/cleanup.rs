@@ -1,7 +1,7 @@
 //! The workspace cleanup dialog.
 
 use super::*;
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_TINT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE,
     ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_XS, ROW_DETAIL_H,
@@ -244,22 +244,9 @@ pub(super) fn cleanup_review_panel(
         ));
     let mut pills = row()
         .size(Size::Grow(1.0), Size::Fixed(CLEANUP_PILLS_H))
-        .padding(Edges::xy(SPACE_XL, SPACE_MD))
+        .padding(Edges::xy(SPACE_3XL, SPACE_MD))
         .gap(SPACE_SM)
         .align(Align::Center);
-    // Select all heads the rows' checkboxes.
-    pills = pills.child(
-        crate::view::widgets::press::Pressable::new(all_key, tr("cleanup.select_all"))
-            .build(
-                row()
-                    .checked(view.all_selected)
-                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
-                    .center()
-                    .child(checkbox(view.all_selected, view.total == 0)),
-                |s: &mut State| s.cleanup_toggle_all(),
-            )
-            .hover_wash(state),
-    );
     for (index, filter) in CleanupFilter::ALL.into_iter().enumerate() {
         pills = pills.child(cleanup_pill(
             state,
@@ -327,7 +314,7 @@ pub(super) fn cleanup_review_panel(
         );
     let search_row = row()
         .size(Size::Grow(1.0), Size::Fixed(CLEANUP_SEARCH_H))
-        .padding(edges(SPACE_XL, 0.0, SPACE_XL, SPACE_MD))
+        .padding(edges(SPACE_3XL, 0.0, SPACE_3XL, SPACE_MD))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(search)
@@ -339,14 +326,16 @@ pub(super) fn cleanup_review_panel(
         - 1.0
         - CLEANUP_PILLS_H
         - CLEANUP_SEARCH_H
+        - CONTROL_COMPACT
         - CLEANUP_FOOTER_H)
         .max(32.0);
+    let select_all = select_all_row(view, all_key);
     let mut list = col()
         .key("cleanup.list")
         .role("list")
         .label(tr("cleanup.removable_list"))
         .size(Size::Fixed(inner), Size::Fixed(list_h))
-        .padding(Edges::xy(SPACE_MD, SPACE_XS))
+        .padding(Edges::xy(SPACE_XL, SPACE_XS))
         .gap(0.0);
     if view.rows.is_empty() {
         let message = if view.scanning {
@@ -366,7 +355,7 @@ pub(super) fn cleanup_review_panel(
             state,
             view.offset + index,
             row_view,
-            inner - 16.0,
+            inner - 2.0 * SPACE_XL,
             true,
         ));
     }
@@ -386,7 +375,7 @@ pub(super) fn cleanup_review_panel(
     let footer_row = row()
         .key("frame.footer")
         .size(Size::Grow(1.0), Size::Fixed(CLEANUP_FOOTER_H))
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_3XL, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(line_label(
@@ -422,9 +411,34 @@ pub(super) fn cleanup_review_panel(
         ))
         .child(pills)
         .child(search_row)
+        .child(select_all)
         .child(list)
         .child(footer_row);
     (body, panel_w, panel_h)
+}
+
+/// Heads the rows' checkboxes, and says what it does.
+fn select_all_row(view: &CleanupView, all_key: &'static str) -> El {
+    let all_label = tr("cleanup.select_all");
+    let all_w = (text_width_px(&all_label, FS_SMALL, false) + 1.0).ceil();
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
+        .padding(Edges::xy(SPACE_3XL, 0.0))
+        .child(
+            crate::view::widgets::press::Pressable::new(all_key, all_label.clone()).build(
+                row()
+                    .checked(view.all_selected)
+                    .size(
+                        Size::Fixed(CONTROL_COMPACT + SPACE_SM + all_w),
+                        Size::Fixed(CONTROL_COMPACT),
+                    )
+                    .gap(SPACE_SM)
+                    .align(Align::Center)
+                    .child(checkbox(view.all_selected, view.total == 0))
+                    .child(fixed_label(&all_label, FS_SMALL, fg_body(), LINE_H_SMALL)),
+                |s: &mut State| s.cleanup_toggle_all(),
+            ),
+        )
 }
 
 /// A preset pill: label and count; the active one is filled with the foreground colour.

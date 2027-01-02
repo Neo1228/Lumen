@@ -52,13 +52,13 @@ pub(super) fn header(state: &State, panel_w: f32) -> El {
 
 /// Width of a category chip with `label`.
 pub(super) fn category_width(label: &str) -> f32 {
-    // Border 1, 6px sides, the 12px icon and its 4px gap around the label.
+    // Border 1 and 6px sides around the label.
     let text = crate::view::text::text_width_px_weight(
         label,
         FS_SMALL,
         lumen_framework::FontWeight::Medium,
     );
-    text.ceil() + 30.0
+    text.ceil() + 16.0
 }
 
 /// The glyph of a category, on its chip and on its list heading.
@@ -78,12 +78,10 @@ pub(super) fn category_chip(
     state: &State,
     key: String,
     label: &str,
-    icon: AppIcon,
     active: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     Chip::new(label)
-        .icon(icons::svg(icon))
         .width(category_width(label))
         .radius(RADIUS_MD)
         .filter(state, &key, active, press)
@@ -105,7 +103,6 @@ pub(super) fn list_pane(
             state,
             "bots.templates.cat.all".to_owned(),
             &all_label,
-            category_icon(None),
             ui.category.is_none(),
             |s| s.bots_set_template_category(None),
         ),
@@ -119,7 +116,6 @@ pub(super) fn list_pane(
                 state,
                 format!("bots.templates.cat.{slug}"),
                 &label,
-                category_icon(Some(category)),
                 ui.category == Some(category),
                 move |s| s.bots_set_template_category(Some(category)),
             ),

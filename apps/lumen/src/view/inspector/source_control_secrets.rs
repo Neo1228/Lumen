@@ -26,7 +26,7 @@ pub(super) fn stop_overlay(state: &State, stop: &SecretStop, width: f32, height:
     };
     let title = tr(title_key);
     let dialog_w = crate::view::widgets::frame::DialogWidth::Confirm.fit(width);
-    let inner = dialog_w - 2.0 * dialog_kit::PAD - 2.0;
+    let inner = dialog_w - 2.0 * dialog_kit::PAD;
     let line_h = LINE_H_BODY;
 
     let titles = wrap_to_width(&title, DIALOG_TITLE_PX, inner, false);

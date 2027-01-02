@@ -245,7 +245,7 @@ fn link_field(
         view.link_status.is_some(),
         |s: &mut State| s.new_workspace_lookup_link(),
     ));
-    let source_y = stack.push(body, FIELD_H);
+    let source_y = stack.push(crate::view::widgets::frame::safe_start(body), FIELD_H);
     fields.push(("newws.link", source_y, 1.0 + 12.0 + 14.0 + 8.0, text_w));
 }
 
@@ -309,7 +309,8 @@ fn name_field(
     ))
     .child(spacer())
     .child(El::icon(SMILE, ICON_MD, muted()));
-    let source_y = stack.push(body, FIELD_H);
+    // The field the dialog opens on.
+    let source_y = stack.push(crate::view::widgets::frame::safe_start(body), FIELD_H);
     fields.push(("newws.name", source_y, 1.0 + 12.0 + 14.0 + 8.0, text_w));
 }
 

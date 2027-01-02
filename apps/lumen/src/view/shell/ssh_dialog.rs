@@ -12,7 +12,7 @@ use crate::view::shell::dialog_kit::{
 };
 
 const W: f32 = crate::view::widgets::frame::DialogWidth::Form.px();
-const INNER: f32 = W - 2.0 * PAD - 2.0;
+const INNER: f32 = W - 2.0 * PAD;
 
 fn error_text(error: &SshFormError) -> String {
     tr(match error {

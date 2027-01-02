@@ -3,7 +3,7 @@
 use super::*;
 use crate::view::theme::{
     CONTROL, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY,
-    LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_XS, SCRIM_ALPHA, SPACE_2XL, SPACE_LG, SPACE_MD,
+    LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_XS, SCRIM_ALPHA, SPACE_3XL, SPACE_LG, SPACE_MD,
     SPACE_XL, SPACE_XS, control_border, divider, edges, fg_text, muted,
 };
 
@@ -573,8 +573,9 @@ pub(super) fn bot_dialog(
     let body_h = content_height(&body);
     let body = body.size(Size::Fixed(panel_w), Size::Fixed(body_h));
     let footer = row()
-        .size(Size::Fixed(panel_w - 2.0), Size::Fixed(FOOTER_BAR_H))
-        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .key("frame.footer")
+        .size(Size::Fixed(panel_w), Size::Fixed(FOOTER_BAR_H))
+        .padding(Edges::xy(SPACE_3XL, 0.0))
         .align(Align::Center)
         .justify(Justify::End)
         .gap(SPACE_MD)

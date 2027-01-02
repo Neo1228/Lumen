@@ -19,7 +19,7 @@ use lumen_i18n::Arg;
 
 /// The dialog width, border included.
 pub(in crate::view) const W: f32 = crate::view::widgets::frame::DialogWidth::Confirm.px();
-const INNER: f32 = W - 2.0 * PAD - 2.0;
+const INNER: f32 = W - 2.0 * PAD;
 /// Width of the term column of the details list.
 const TERM_W: f32 = 88.0;
 const TERM_GAP: f32 = SPACE_LG;

@@ -423,20 +423,20 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                     .gap(SPACE_MD)
                     .align(Align::Center)
                     .justify(Justify::End)
-                    .key("frame.footer")
-                    .child(close_button)
-                    .child(run_button),
+                    .key("board.composer")
+                    .child(run_button)
+                    .child(close_button),
             )
     } else {
         row()
             .size(Size::Grow(1.0), Size::Fixed(prompt_h))
             .gap(SPACE_MD)
-            .key("frame.footer")
+            .key("board.composer")
             .align(Align::Center)
             .child(prompt_label)
             .child(prompt_field)
-            .child(close_button)
             .child(run_button)
+            .child(close_button)
     };
     push(&mut blocks, &mut heights, prompt_row, prompt_h);
     let panel = dialog_surface("board.panel")

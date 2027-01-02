@@ -317,6 +317,17 @@ impl State {
         if self.frame.context_menu.is_some() || self.browser_page_focused() {
             return true;
         }
+        // A focused way out of a dialog takes Enter itself, whatever field also takes text.
+        if self.dialog_open()
+            && self.composer.fields.kb_focus.as_deref().is_some_and(|key| {
+                matches!(
+                    key.rsplit('.').next(),
+                    Some("cancel" | "close" | "close_x" | "dismiss")
+                )
+            })
+        {
+            return false;
+        }
         // Confirmations have no text field: Enter and Space press their focused button.
         if self.side_confirm_open() {
             return false;

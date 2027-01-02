@@ -22,7 +22,7 @@ pub(super) fn shortcuts_overlay(
         (width - 24.0).min(crate::view::widgets::frame::DialogWidth::Confirm.px())
     };
     let panel_h = height.max(320.0);
-    let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
+    let inner_w = panel_w - 2.0 * PANEL_PAD;
     let label = tr("overlay.sheet.title");
     let groups = state.shortcuts_sheet_groups();
     let categories = state.shortcuts_sheet_categories();

@@ -424,7 +424,7 @@ pub(super) fn delete_dialog(state: &State, width: f32, height: f32) -> El {
     let target = state.automation_delete_target().unwrap_or_default();
     let name = state.automation_name(target);
     let dialog_w = crate::view::widgets::frame::DialogWidth::Confirm.fit(width);
-    let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
+    let inner = dialog_w - 2.0 * DIALOG_PAD;
     // The sentence says what is lost, so it wraps instead of ending in an ellipsis.
     let detail = wrap_to_width(
         &tr_args("automations.delete.detail", &[("name", Arg::Str(&name))]),
@@ -444,12 +444,15 @@ pub(super) fn delete_dialog(state: &State, width: f32, height: f32) -> El {
         .absolute(left, top)
         .padding(Edges::all(DIALOG_PAD))
         .gap(DIALOG_GAP)
-        .child(fixed_label_semibold(
-            &tr("automations.delete.title"),
-            DIALOG_TITLE_PX,
-            fg_text(),
-            DIALOG_TITLE_LINE,
-        ))
+        .child(
+            fixed_label_semibold(
+                &tr("automations.delete.title"),
+                DIALOG_TITLE_PX,
+                fg_text(),
+                DIALOG_TITLE_LINE,
+            )
+            .key("frame.title"),
+        )
         .child(
             col()
                 .size(Size::Fixed(inner), Size::Fixed(detail_h))
@@ -464,6 +467,7 @@ pub(super) fn delete_dialog(state: &State, width: f32, height: f32) -> El {
         )
         .child(
             row()
+                .key("frame.footer")
                 .size(Size::Fixed(inner), Size::Fixed(FOOTER_H))
                 .gap(SPACE_MD)
                 .justify(Justify::End)

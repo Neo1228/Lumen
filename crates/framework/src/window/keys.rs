@@ -303,22 +303,22 @@ fn control_byte(physical: PhysicalKey, logical: &Key) -> Option<u8> {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct KeyFlags {
-    pub(super) raw_tab: bool,
-    pub(super) raw_ctrl: bool,
-    pub(super) raw_escape: bool,
-    pub(super) on_key: bool,
-    pub(super) focus_visible: bool,
-    pub(super) focused_has_key: bool,
-    pub(super) focused_is_text: bool,
-    pub(super) repeat: bool,
+pub(crate) struct KeyFlags {
+    pub(crate) raw_tab: bool,
+    pub(crate) raw_ctrl: bool,
+    pub(crate) raw_escape: bool,
+    pub(crate) on_key: bool,
+    pub(crate) focus_visible: bool,
+    pub(crate) focused_has_key: bool,
+    pub(crate) focused_is_text: bool,
+    pub(crate) repeat: bool,
     /// Windows/Linux: the Super (Windows) key is an OS/window-manager
     /// modifier, never the app command key. Chords with it are swallowed.
-    pub(super) ignore_super: bool,
+    pub(crate) ignore_super: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum KeyCommand {
+pub(crate) enum KeyCommand {
     Ignore,
     Consumed,
     Exit,
@@ -439,7 +439,7 @@ fn named_key_is(logical: &Key, physical: PhysicalKey, named: NamedKey, code: Key
         || matches!(physical, PhysicalKey::Code(key) if key == code)
 }
 
-pub(super) fn resolve_key(
+pub(crate) fn resolve_key(
     logical: &Key,
     physical: PhysicalKey,
     text: Option<&str>,

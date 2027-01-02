@@ -87,17 +87,31 @@ Settings pages keep their trail in the header and repeat the page name as the fi
 | title | 18, at 24 from the left and top; a trail (back) may stand above it | DESIGN-RULES T1, S1 |
 | close button | where there is one: 28, 12 from the right, centred on the title line | one position, UI-AUDIT S4; hit target at least 24 (WCAG 2.5.8) |
 | padding, radius, scrim | 24, 12, `SCRIM_ALPHA` | DESIGN-RULES S1, D1 |
-| footer | right-aligned, the way out before the main action, main action last; other or destructive choices may stand at the left | [Apple HIG, Alerts](https://developer.apple.com/design/human-interface-guidelines/alerts): default button trailing, Cancel leading |
+| footer | right-aligned, 24 from the panel's outer edge; the way out before the main action; other or destructive choices may stand at the left. One exception: the update dialog keeps Close last, so Download or Install never stands where Close was | [Apple HIG, Alerts](https://developer.apple.com/design/human-interface-guidelines/alerts); see Button order |
 | destructive | danger style, never the focus start, so Enter never takes it by itself | Apple HIG, Alerts; [ARIA APG dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal): focus the least destructive action |
 | Escape | cancels | ARIA APG; Apple HIG |
 | Enter | presses the focused control | ARIA APG |
-| focus | starts on the first text field, else the control marked `safe_start`, else the first control; stays inside; returns to the opener | ARIA APG |
+| focus | opens on the first text field, else a control marked `safe_start`, else the first way out; never on an action. The key that acts is the one shown: arrows and Tab move the same focus Enter presses. Stays inside; returns to the opener | ARIA APG |
 
-A footer row carries the key `frame.footer`, a title `frame.title`; the sweep finds both by key.
+A footer row carries the key `frame.footer`, a title `frame.title`; the sweep finds both by key. A header with a subtitle is 80 high.
+
+A composer row is not an answer footer. The workspace board's prompt row keeps `field, Run prompt, Close` (key `board.composer`): it writes a message, so Run stands beside the field, and moving Close there would have sent a prompt on a practised Close click.
+
+### Button order on each platform
+
+Lumen uses one order on macOS, Windows and Linux: way out first, main action last, at the right.
+
+| platform | convention | source |
+| --- | --- | --- |
+| macOS | Cancel leading, default button trailing | [Apple HIG, Alerts](https://developer.apple.com/design/human-interface-guidelines/alerts) |
+| GNOME (Linux) | Cancel before the affirmative button | [GNOME HIG, Dialogs](https://developer.gnome.org/hig/patterns/feedback/dialogs.html) |
+| Windows | action buttons leftmost, the safe button rightmost | [Microsoft, Dialog controls](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/dialogs-and-flyouts/dialogs) |
+
+Windows differs, and Lumen does not follow it per platform. The app draws its own controls and has one layout on all three; a second order would move Delete and Run between the systems a person uses, and double every dialog picture and test. The keys follow all three: Escape takes the way out, Enter never takes a destructive action by itself.
 
 ### Popovers, menus and sheets
 
-* Popovers (accounts, ports, SSH hosts, resources, attention) share one width, 320, the radius and Escape. They keep a compact title at 16, take no footer rule and no focus start.
+* Popovers (accounts, ports, resources, usage) share the radius and Escape, and are 320 wide; usage is 440 because two columns of limits do not fit 320. They keep a compact title at 16 and take no footer rule and no focus start.
 * The shortcut sheet shares the title position, close position, footer and Escape. It docks to the right edge at 420 with no radius.
 * Menus are outside these frames.
 
@@ -105,29 +119,27 @@ A footer row carries the key `frame.footer`, a title `frame.title`; the sweep fi
 
 "Framed" leaves out the exceptions and popovers below.
 
-| measure | before, all | after, all | before, framed | after, framed |
-| --- | --- | --- | --- | --- |
-| dialog widths | 24 | 11 | 16 | 4 |
-| title positions | 18 | 11 | 9 | 2 |
-| close positions | 10 | 4 | 6 | 1 |
-| footer right insets | 9 | 8 | 7 | 5 |
-
-The two title positions left are (24, 24) and the add-project field page, which has a back trail above its title. Footer insets differ by the panel border (24 or 26), by a footer that sits beside a disabled button (`ssh.add`), and by the template list, whose rows sit in the bottom band.
+| measure | before, framed | after, framed |
+| --- | --- | --- |
+| dialog widths | 16 | 4 (420, 520, 640, 920) |
+| title positions | 9 | 2 (the add-project field page has a back trail above) |
+| close positions | 6 | 1 |
+| footer right insets | 7 | 1 (24) |
 
 ## Exceptions
 
 | surface | why it takes no dialog frame |
 | --- | --- |
-| `page.surface.*` | full pages; the page frame applies |
+| `page.surface.*`, `settings.surface` | full pages; the page frame applies |
 | `lightbox.stage` | full-window picture viewer |
 | `floating.panel`, `worker.sheet.panel` | movable or docked work surfaces with their own header bar |
-| `picker.panel`, `quick.panel`, `symbol.picker` | command surfaces anchored to the composer or the editor; `quick.panel` is the quick command list |
-| `usage.panel` | popover at 440: two columns of limits do not fit 320 |
+| `picker.panel`, `symbol.picker` | pickers anchored to the composer or the editor |
 | `browser.overlay.panel`, `browser.prompt.card` | drawn inside the browser pane, sized by the page |
 | `sheet.dialog` | right-docked sheet |
-| `onboarding.dialog` | first-run steps with their own step header; only its width changed (640) |
+| `onboarding.dialog` | not migrated. Only its width changed (640). It keeps its step header and its own Skip, Back, Next row and keys, which first run (UI program step 8) redesigns |
 
 ## Not covered
 
-* Dialogs no scene opens (delete an automation, new, import and share bot, skills install and share, link question, design mode) take the widths and helpers but the sweep does not see them.
-* The paste dialog's arrow keys still step Insert, Save, Cancel, while the buttons stand Save, Cancel, Insert.
+* The sweep asserts the set of modal surfaces the scenes open and the number of places in the view code that raise one (63). It checks the framed ones; popovers get width only, exceptions nothing.
+* Variants of a dialog with no scene: the skills import preview, the other browser settings questions, an agent update.
+* Arrow keys move focus only where the dialog keeps its own choice (paste, confirmations, folder trust). Elsewhere Tab does.

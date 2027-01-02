@@ -21,6 +21,11 @@ pub(in crate::view) const CLOSE_RIGHT: f32 = SPACE_LG;
 /// Height of the header of a dialog that runs its body to the panel's edges: the title
 /// sits where a padded panel puts it, with the body gap below.
 pub(in crate::view) const HEADER_H: f32 = SPACE_3XL + LINE_H_TITLE + SPACE_XL;
+/// Height of a header whose title carries a subtitle line.
+pub(in crate::view) const SUBTITLE_HEADER_H: f32 = 80.0;
+/// The footer's right inset, from the panel's outer edge; the sweep holds every footer to it.
+#[cfg(test)]
+pub(in crate::view) const FOOTER_INSET: f32 = SPACE_3XL;
 /// Size of the close button.
 pub(in crate::view) const CLOSE_SIZE: f32 = 28.0;
 
@@ -108,6 +113,37 @@ pub(in crate::view) fn page_pad(page_w: f32) -> f32 {
     } else {
         PAGE_PAD
     }
+}
+
+/// The last segments of the keys of controls that only leave a dialog.
+const WAY_OUT: &[&str] = &["cancel", "close", "close_x", "dismiss", "no", "x"];
+
+fn marked(el: &El) -> bool {
+    el.access.as_ref().is_some_and(|info| info.initial_focus) || el.children.iter().any(marked)
+}
+
+fn mark_first_way_out(el: &mut El) -> bool {
+    let way_out = el.focusable
+        && el
+            .key
+            .as_deref()
+            .and_then(|key| key.rsplit('.').next())
+            .is_some_and(|last| WAY_OUT.contains(&last));
+    if way_out {
+        let taken = std::mem::replace(el, crate::view::widgets::spacer());
+        *el = safe_start(taken);
+        return true;
+    }
+    el.children.iter_mut().any(mark_first_way_out)
+}
+
+/// Where a dialog with no field opens: on the control it marked itself, else on its first
+/// way out, never on an action.
+pub(in crate::view) fn with_safe_start(mut panel: El) -> El {
+    if !marked(&panel) {
+        mark_first_way_out(&mut panel);
+    }
+    panel
 }
 
 /// Mark `button` as the place focus starts when its dialog has no text field.

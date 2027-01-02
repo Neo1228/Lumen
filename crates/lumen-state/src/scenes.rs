@@ -282,6 +282,7 @@ mod agents;
 mod browser;
 mod chat;
 mod chat_surface;
+mod dialogs;
 mod editor;
 mod forge;
 mod git;
@@ -296,7 +297,7 @@ mod workspace;
 pub type SceneBuilder = fn(&mut State);
 
 /// The product areas that hold scenes, in table order.
-pub const SCENE_GROUPS: [&str; 10] = [
+pub const SCENE_GROUPS: [&str; 11] = [
     "chat",
     "agents",
     "settings",
@@ -307,10 +308,11 @@ pub const SCENE_GROUPS: [&str; 10] = [
     "browser",
     "platform",
     "shell",
+    "dialogs",
 ];
 
 /// Each group's table, parallel to [`SCENE_GROUPS`].
-const TABLES: [&[(&str, SceneBuilder)]; 10] = [
+const TABLES: [&[(&str, SceneBuilder)]; 11] = [
     chat::SCENES,
     agents::SCENES,
     settings::SCENES,
@@ -321,6 +323,7 @@ const TABLES: [&[(&str, SceneBuilder)]; 10] = [
     browser::SCENES,
     platform::SCENES,
     shell::SCENES,
+    dialogs::SCENES,
 ];
 
 /// Named scenes for `lumen --scene <name>`: deterministic states the headless renderer

@@ -37,7 +37,7 @@ macro_rules! sweep_shards {
             }
             #[test]
             fn $frames() {
-                frames_sweep(&shard($index, 12));
+                let _ = frames_sweep(&shard($index, 12));
             }
         )*
     };

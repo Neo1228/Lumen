@@ -522,6 +522,12 @@ impl State {
         if self.onboarding_key(key) {
             return true;
         }
+        // An SSH question is painted over the remote panel, so Escape declines it first; its
+        // field takes every other key.
+        if self.askpass_prompt().is_some() && matches!(key, KeyInput::Escape) {
+            self.askpass_answer(false);
+            return true;
+        }
         // The remote host dialog's fields take their own text; Escape closes it.
         if self.remote_panel().is_some() {
             if matches!(key, KeyInput::Escape) {
@@ -529,12 +535,27 @@ impl State {
             }
             return true;
         }
-        // An SSH question declines on Escape; its field takes every other key.
-        if self.askpass_prompt().is_some() && matches!(key, KeyInput::Escape) {
-            self.askpass_answer(false);
+        // Dialogs that take no other keys of their own: Escape closes them.
+        if matches!(key, KeyInput::Escape) && self.close_plain_dialog() {
             return true;
         }
         self.side_confirm_key(key)
+    }
+
+    /// Close the topmost of the settings and skills dialogs that only Escape leaves.
+    fn close_plain_dialog(&mut self) -> bool {
+        if self.pane_prefs().remote_dialog_open {
+            self.settings_remote_dialog_close();
+        } else if !self.pane_prefs().browser_dialog.is_empty() {
+            self.browser_dialog_close();
+        } else if self.settings_ui().mcp().catalog_open() {
+            self.mcp_catalog_close();
+        } else if self.skills_share_path_open().is_some() {
+            self.skills_close_share();
+        } else {
+            return false;
+        }
+        true
     }
 }
 

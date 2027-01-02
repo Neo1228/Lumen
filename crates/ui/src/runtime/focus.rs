@@ -341,7 +341,7 @@ impl<S: 'static> Runtime<S> {
             hit(key).is_some_and(|hit| {
                 matches!(
                     hit.role.as_deref(),
-                    Some("textbox" | "searchbox" | "combobox" | "textarea")
+                    Some("textbox" | "searchbox" | "combobox" | "textarea" | "text")
                 )
             })
         };

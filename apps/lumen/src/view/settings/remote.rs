@@ -459,7 +459,7 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     use crate::view::theme::{fg_text, muted};
     let question = state.askpass_prompt()?;
     let panel_w = crate::view::widgets::frame::DialogWidth::Confirm.fit(width);
-    let inner = panel_w - 2.0 * PAD - 2.0;
+    let inner = panel_w - 2.0 * PAD;
     let title = crate::view::i18n::tr("terminal_browser.remote.askpass_title");
     // The whole question shows: a host key prompt ends with the fingerprint to compare.
     let (words, words_h) =
@@ -619,6 +619,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
             &tr("terminal_browser.ssh.jump_desc"),
         ));
     let footer = row()
+        .key("frame.footer")
         .size(Size::Fixed(panel_w), Size::Fixed(64.0))
         .align(Align::Center)
         .justify(Justify::End)

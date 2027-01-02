@@ -303,7 +303,7 @@ pub(super) fn task_group_dialog(
     height: f32,
 ) -> El {
     let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
-    let inner = panel_w - 2.0 * DIALOG_PAD - 2.0;
+    let inner = panel_w - 2.0 * DIALOG_PAD;
     let busy = view.busy.is_some();
     let title = tr_args("task.view.title", &[("name", Arg::Str(&view.name))]);
     let title = fit_text(&title, FS_TITLE, inner - 36.0, true);
@@ -467,6 +467,7 @@ pub(super) fn task_group_dialog(
         &tr("task.action.close"),
         |s: &mut State| s.close_nav_overlay(),
     );
+    let close = crate::view::widgets::frame::safe_start(close);
     let body = body.child(crate::view::widgets::frame::pinned(close, panel_w));
     dialog_frame(
         "task.scrim",

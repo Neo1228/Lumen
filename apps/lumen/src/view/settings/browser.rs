@@ -558,6 +558,18 @@ fn browser_modal_button(
     )
 }
 
+/// The button row of a browser settings dialog.
+fn modal_footer(panel_w: f32, buttons: Vec<El>) -> El {
+    row()
+        .key("frame.footer")
+        .size_px(panel_w, 64.0)
+        .align(Align::Center)
+        .justify(Justify::End)
+        .padding(Edges::xy(SPACE_3XL, 0.0))
+        .gap(SPACE_MD)
+        .children(buttons)
+}
+
 /// Browser settings dialog: Import cookies.
 pub(in crate::view) fn browser_dialog_overlay(
     state: &State,
@@ -585,6 +597,7 @@ pub(in crate::view) fn browser_dialog_overlay(
         .child(
             El::text(tr(title), FS_TITLE, crate::view::theme::fg_text())
                 .semibold()
+                .key("frame.title")
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(crate::view::widgets::controls::dialog_close(
@@ -593,15 +606,6 @@ pub(in crate::view) fn browser_dialog_overlay(
             &tr("Close"),
             |s| s.browser_dialog_close(),
         ));
-    let footer = |buttons: Vec<El>| {
-        row()
-            .size_px(panel_w, 64.0)
-            .align(Align::Center)
-            .justify(Justify::End)
-            .padding(Edges::xy(SPACE_3XL, 0.0))
-            .gap(SPACE_MD)
-            .children(buttons)
-    };
     let close_btn = browser_modal_button(
         state,
         "settings.browser.dialog.close",
@@ -705,7 +709,7 @@ pub(in crate::view) fn browser_dialog_overlay(
         .gap(0.0)
         .child(header)
         .child(body)
-        .child(footer(buttons));
+        .child(modal_footer(panel_w, buttons));
     let scrim = scrim(
         "settings.browser.dialog.scrim",
         &tr("Close"),

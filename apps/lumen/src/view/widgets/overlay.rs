@@ -60,7 +60,11 @@ pub(in crate::view) fn scrim(
 pub(in crate::view) fn modal_overlay(width: f32, height: f32, scrim: El, panel: El) -> El {
     overlay_root(width, height)
         .child(scrim)
-        .child(panel.modal())
+        .child(if panel.role.is_none() {
+            super::frame::with_safe_start(panel).role("dialog").modal()
+        } else {
+            super::frame::with_safe_start(panel).modal()
+        })
 }
 
 /// Give an overlay panel its material: fill and matching hairline border. The one place the

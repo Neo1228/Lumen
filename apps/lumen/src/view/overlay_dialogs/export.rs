@@ -11,7 +11,7 @@ use crate::view::widgets::line_label;
 
 pub(super) fn export_overlay(state: &State, export: &ExportDialog, width: f32, height: f32) -> El {
     let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
-    let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
+    let inner_w = panel_w - 2.0 * PANEL_PAD;
     let label = tr("overlay.export.title");
     let title = fit_text(&export.title, FS_BODY, inner_w, true);
     let messages = tr_args(

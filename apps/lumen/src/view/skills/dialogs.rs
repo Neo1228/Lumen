@@ -29,6 +29,7 @@ pub(super) fn dialog_title(title: &str, width: f32) -> El {
         fg_text(),
         DIALOG_TITLE_LINE,
     )
+    .key("frame.title")
 }
 
 /// Two or three lines that belong together, spaced closer than the dialog's blocks.
@@ -43,7 +44,7 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
         return import_preview_dialog(state, preview, width, height);
     }
     let dialog_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
-    let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
+    let inner = dialog_w - 2.0 * DIALOG_PAD;
     let error = state
         .skills_import_error()
         .map(|message| crate::view::shell::dialogs::nav_error(message, inner));
@@ -116,6 +117,7 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
         .children(error.map(|(line, _)| line))
         .child(
             row()
+                .key("frame.footer")
                 .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                 .gap(SPACE_MD)
                 .justify(Justify::End)
@@ -160,7 +162,7 @@ pub(super) fn import_preview_dialog(
 ) -> El {
     const WARNINGS_SHOWN: usize = 5;
     let dialog_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
-    let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
+    let inner = dialog_w - 2.0 * DIALOG_PAD;
     let mut warnings: Vec<String> = preview
         .content_warnings
         .iter()
@@ -324,6 +326,7 @@ pub(super) fn import_preview_dialog(
         .child(files);
     let panel = panel.child(content).child(
         row()
+            .key("frame.footer")
             .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
             .gap(SPACE_MD)
             .justify(Justify::End)
@@ -371,7 +374,7 @@ pub(super) fn share_dialog(state: &State, width: f32, height: f32) -> El {
     let dialog_h = 2.0 * DIALOG_PAD + INSTALL_HEAD_H + CONTROL + CONTROL_LARGE + 2.0 * DIALOG_GAP;
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
     let top = ((height - dialog_h) / 2.0).round().max(0.0);
-    let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
+    let inner = dialog_w - 2.0 * DIALOG_PAD;
     let panel = dialog_surface("skills.share.dialog")
         .role("dialog")
         .label(tr("skills.share_title"))
@@ -405,6 +408,7 @@ pub(super) fn share_dialog(state: &State, width: f32, height: f32) -> El {
         )
         .child(
             row()
+                .key("frame.footer")
                 .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                 .justify(Justify::End)
                 .align(Align::Center)

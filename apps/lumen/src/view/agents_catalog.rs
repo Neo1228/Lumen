@@ -33,7 +33,7 @@ use failure::failure_overlay;
 const ICON_MARK: f32 = ICON_LG;
 
 const PANEL_MAX_H: f32 = 720.0;
-const HEADER_H: f32 = crate::view::widgets::frame::HEADER_H;
+const HEADER_H: f32 = crate::view::widgets::frame::SUBTITLE_HEADER_H;
 const PAD_X: f32 = SPACE_2XL;
 const BODY_PAD_Y: f32 = SPACE_MD;
 const BLOCK_GAP: f32 = SPACE_MD;
@@ -44,7 +44,8 @@ const SETTINGS_H: f32 = 2.0 * SPACE_LG + CONTROL_LARGE + 4.0 * (FIELD_H + SPACE_
 /// The label line, a small gap and the field.
 const FIELD_H: f32 = LINE_H_SMALL + SPACE_XS + CONTROL_LARGE;
 /// The note line over the command and its buttons.
-const INSTALL_H: f32 = 2.0 * SPACE_2XS + LINE_H_SMALL + SPACE_XS + CONTROL_LARGE;
+const INSTALL_H: f32 =
+    2.0 * SPACE_2XS + LINE_H_SMALL + SPACE_XS + CONTROL_LARGE + SPACE_XS + CONTROL_COMPACT;
 const SESSION_ROW_H: f32 = 52.0;
 const EMPTY_H: f32 = CONTROL_LARGE;
 
@@ -64,7 +65,7 @@ pub(in crate::view) fn agents_catalog_overlay(
 }
 
 fn catalog_dialog(state: &State, width: f32, height: f32) -> El {
-    let panel_w = crate::view::widgets::frame::DialogWidth::Workbench.fit(width);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
     let panel_h = (height - 48.0).clamp(320.0, PANEL_MAX_H);
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(12.0);
@@ -141,7 +142,7 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
         .size(Size::Fixed(panel_w), Size::Fixed(HEADER_H))
         .padding(crate::view::widgets::frame::header_pad())
         .gap(SPACE_MD)
-        .align(Align::Center)
+        .align(Align::Start)
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H + SPACE_2XS))
@@ -462,7 +463,8 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
     let home_id = cli.id.to_owned();
     let inner_w = (content_w - 16.0).max(120.0);
     let installable = state.agent_installable(cli.id);
-    let command_w = (inner_w - 172.0 - if installable { 74.0 } else { 0.0 }).max(80.0);
+    // The command has a line of its own, so it is read whole; its actions follow.
+    let command_w = inner_w;
     let run_id = cli.id.to_owned();
     let note = tr_args("agents.install_note", &[("cli", Arg::Str(cli.name))]);
     let card = col()
@@ -476,30 +478,30 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
         )
         .child(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
+                .size(Size::Fixed(command_w), Size::Fixed(CONTROL_LARGE))
+                .fill(t().surface)
+                .border(divider(), 1.0)
+                .radius(RADIUS_SM)
+                .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
+                .align(Align::Center)
+                .clip()
+                .child(
+                    El::mono(
+                        fit_mono_text(cli.install_hint, FS_SMALL, command_w - 16.0),
+                        FS_SMALL,
+                        fg_body(),
+                    )
+                    .size(
+                        Size::Fixed((command_w - 16.0).max(20.0)),
+                        Size::Fixed(LINE_H_SMALL),
+                    ),
+                ),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
                 .gap(SPACE_MD)
                 .align(Align::Center)
-                .child(
-                    row()
-                        .size(Size::Fixed(command_w), Size::Fixed(CONTROL_LARGE))
-                        .fill(t().surface)
-                        .border(divider(), 1.0)
-                        .radius(RADIUS_SM)
-                        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
-                        .align(Align::Center)
-                        .clip()
-                        .child(
-                            El::mono(
-                                fit_mono_text(cli.install_hint, FS_SMALL, command_w - 16.0),
-                                FS_SMALL,
-                                fg_body(),
-                            )
-                            .size(
-                                Size::Fixed((command_w - 16.0).max(20.0)),
-                                Size::Fixed(LINE_H_SMALL),
-                            ),
-                        ),
-                )
                 .then_if(installable, |line| {
                     line.child(primary_button(
                         state,

@@ -28,7 +28,7 @@ mod first_key;
 mod glass;
 mod gpu;
 mod ime;
-mod keys;
+pub(crate) mod keys;
 mod menu;
 #[cfg(target_os = "macos")]
 mod menu_native;
@@ -36,7 +36,7 @@ mod menu_native;
 #[path = "menu_native_stub.rs"]
 mod menu_native;
 mod os_open;
-mod pointer;
+pub(crate) mod pointer;
 pub(crate) use self::pointer::is_text_key;
 mod present;
 mod probe;

@@ -821,7 +821,7 @@ pub(in crate::view) fn remote_panel_overlay(state: &State, width: f32, height: f
     let panel = state.remote_panel()?;
     let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
     let panel_h = PANEL_H.min(height - 2.0 * DIALOG_MARGIN);
-    let inner = panel_w - 2.0 * PAD - 2.0;
+    let inner = panel_w - 2.0 * PAD;
     let folder = panel
         .workspace
         .rsplit('/')
@@ -872,7 +872,7 @@ pub(in crate::view) fn remote_panel_overlay(state: &State, width: f32, height: f
     }
     let gap = GAP;
     let used: f32 = blocks.iter().map(|(_, h)| h + gap).sum::<f32>() + BUTTON_H;
-    let view_h = (panel_h - used - 2.0 * PAD - 2.0).max(40.0);
+    let view_h = (panel_h - used - 2.0 * PAD).max(40.0);
     let body = col().gap(SPACE_XS).children(rows);
     let (body, _, _) = scroll_body(state, "remote.panel.body", body, inner, view_h);
 

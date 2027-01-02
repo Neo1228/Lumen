@@ -230,7 +230,7 @@ pub(in crate::view) fn overlay_dialogs_overlay(
 
 fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f32) -> El {
     let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
-    let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
+    let inner_w = panel_w - 2.0 * PANEL_PAD;
     let label = tr("overlay.paste.title");
     let (chars, lines) = state.large_paste_info();
     let body = tr_args(
@@ -274,7 +274,7 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
                     "paste.save",
                     &tr("overlay.paste.save"),
                     ButtonTone::Outline,
-                    focus == 1,
+                    focus == 0,
                     |s: &mut State| s.large_paste_save_file(),
                 ),
                 spacer(),
@@ -283,17 +283,17 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
                     "paste.cancel",
                     &tr("overlay.action.cancel"),
                     ButtonTone::Outline,
-                    focus == 2,
+                    focus == 1,
                     |s: &mut State| s.large_paste_cancel(),
                 ),
-                dialog_button(
+                crate::view::widgets::frame::safe_start(dialog_button(
                     state,
                     "paste.insert",
                     &tr("overlay.paste.insert"),
                     ButtonTone::Primary,
-                    focus == 0,
+                    focus == 2,
                     |s: &mut State| s.large_paste_insert(),
-                ),
+                )),
             ],
         ));
     modal_frame(

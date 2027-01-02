@@ -196,7 +196,7 @@ pub(super) fn confirm_overlay(
     height: f32,
 ) -> El {
     let panel_w = crate::view::widgets::frame::DialogWidth::Confirm.fit(width);
-    let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
+    let inner_w = panel_w - 2.0 * PANEL_PAD;
     let focus = confirm.focus;
     // Unified dialog typography: 18px semibold title over a 13px description line.
     let title_h = 24.0;
