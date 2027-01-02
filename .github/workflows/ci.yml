@@ -213,7 +213,7 @@ jobs:
 
   # Windows clippy and launch smoke, beside the test slices so that neither
   # lengthens one of them.
-  # macOS tests run after the merge (extended.yml); this catches a change that does not build there.
+  # Catches a change that does not build there, in minutes; the tests are the `macos` job below.
   macos-lint:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -232,6 +232,21 @@ jobs:
           cache-on-failure: true
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+  # The suite on macOS (arm64), beside the required checks and not one of them: it neither gates
+  # the merge nor lengthens it, and its result shows on the pull request. After the merge
+  # extended.yml runs it and saves the build cache this restores, so pushes to main skip it here.
+  macos:
+    needs: changes
+    if: >-
+      !cancelled() && needs.changes.outputs.code != 'false' &&
+      (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/tests.yml
+    with:
+      system: macos
+      runner: macos-latest
+      # Four, as after the merge: the account runs five macOS jobs at once and macos-lint is one.
+      slices: "[1, 2, 3, 4]"
 
   windows-lint:
     needs: changes

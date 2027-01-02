@@ -50,7 +50,11 @@ class Quarantine(unittest.TestCase):
         self.assertEqual(problems(config(retries="threads-required = 2")), [])
 
     def test_a_whole_profile_must_not_retry(self):
-        self.assertIn("retries every test", problems("[profile.ci]\nretries = 1\n")[0])
+        for text in ("[profile.default]\nretries = 1\n", "[profile.ci]\nretries = 2\n"):
+            self.assertIn("retries every test", problems(text)[0])
+
+    def test_the_ci_profile_may_repeat_a_failed_test_once(self):
+        self.assertEqual(problems('[profile.ci]\nretries = 1\nflaky-result = "pass"\n'), [])
 
     def test_the_repository_config_passes(self):
         text = quarantine_check.CONFIG.read_text(encoding="utf-8")

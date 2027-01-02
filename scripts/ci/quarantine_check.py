@@ -9,8 +9,10 @@ stand two comments:
   # quarantine-owner: who fixes it
   # quarantine-until: YYYY-MM-DD, at most 30 days ahead
 
-It keeps running, and retries in a whole profile are not allowed. The flaky-hunt profile
-retries everything on purpose and is left alone.
+It keeps running, and retries in a whole profile are not allowed, with one exception: the ci
+profile repeats a failed test once and lets the run pass, and the job summary and the ci-health
+history list each such test. The flaky-hunt profile retries everything on purpose and is left
+alone.
 """
 
 import datetime
@@ -21,6 +23,8 @@ from pathlib import Path
 CONFIG = Path(__file__).resolve().parent.parent.parent / ".config/nextest.toml"
 DAYS = 30
 HUNT = "flaky-hunt"
+# The profile that may repeat every failed test, and how often at most.
+REPORTED, ONCE = "ci", 1
 # [profile.NAME], [profile.NAME.junit], [[profile.NAME.overrides]], [test-groups]
 HEADER = re.compile(r"^\[\[?(?:(profile)(\.([\w-]+)(\.[\w-]+)?)?|[\w.-]+)\]\]?")
 
@@ -37,12 +41,12 @@ def tables(text):
     return out
 
 
-def retried(body):
+def retries(body):
     found = re.search(r"^retries\s*=\s*(.+)$", body, re.M)
     if not found:
-        return False
+        return 0
     count = re.search(r"count\s*=\s*(\d+)", found[1]) or re.match(r"(\d+)", found[1])
-    return bool(count and int(count[1]))
+    return int(count[1]) if count else 0
 
 
 def problems(text, today):
@@ -54,10 +58,11 @@ def problems(text, today):
         name, override = table[3], table[4] == ".overrides"
         passes = re.search(r"""^flaky-result\s*=\s*["']pass""", body, re.M)
         if not override:
-            if not table[4] and (retried(body) or passes):
+            allowed = name == REPORTED and retries(body) <= ONCE
+            if not table[4] and (retries(body) or passes) and not allowed:
                 found.append(f"profile {name} retries every test; quarantine single tests instead")
             continue
-        if not retried(body) and not passes:
+        if not retries(body) and not passes:
             continue
         chosen = re.search(r"^(?:filter|platform)\s*=\s*(.+)$", body, re.M)
         what = f"profile {name}, {chosen[1] if chosen else 'override'}"

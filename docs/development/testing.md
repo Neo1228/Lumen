@@ -2,6 +2,8 @@
 
 ## Running tests
 
+For the loop while you work, see [Fast loop](fast-loop.md).
+
 ```sh
 # Full quality gate: format, clippy, tests, unused dependencies, licenses
 scripts/check.sh
@@ -49,7 +51,7 @@ The cross steps type-check only: nothing is linked or run, so a Windows or Linux
 | Profile | Selected when | Settings |
 | --- | --- | --- |
 | `default` | Local runs | `fail-fast = false`, retries 0, `slow-timeout` 30 s × 3 (killed at 90 s, 5 s grace), `leak-timeout` 500 ms reported |
-| `ci` | `$CI` set (Linux PR CI and macOS `extended.yml`) | Slow-test kill at 180 s, leak after 1 s fails, global timeout 30 min, JUnit `target/nextest/ci/junit.xml`, retries 0 with `flaky-result = "fail"` |
+| `ci` | `$CI` set (Linux, Windows and macOS CI) | Slow-test kill at 180 s, leak after 1 s fails, global timeout 30 min, JUnit `target/nextest/ci/junit.xml`, retries 1 with `flaky-result = "pass"` ([Flaky tests](#flaky-tests)) |
 | `flaky-hunt` | `--flaky N` | Retries 3, `flaky-result = "fail"` — a test that needs a retry fails the run |
 
 Test groups:
@@ -76,7 +78,7 @@ A test build takes nothing from the machine it runs on (`crates/common/src/host.
 - A `State` does not ask git about a folder outside the temp directory, such as the crate folder a test binary starts in, and git is not started for a folder with no `.git` in or above it. A `State` never waits for the drive either (`fs_atomic::skip_flush_for_tests`): no test can tell what a power cut would leave.
 - A `State` that is only drawn is made with `State::unsaved(|| …)`: its session store, phone snapshot and draft stay in memory. The scene sweeps use it; whatever reads a state's files back needs a state that saves. `setup_cost.rs` in the state and the view tests holds the commands made and files written by one state and one drawn scene to fixed numbers.
 
-`scripts/ci/host_guard.sh [nextest arguments]` runs the suite with an empty `HOME` and logging stand-ins first on `PATH`, and fails on any call or write. `scripts/check.sh`, the Linux CI slices and the macOS slices in `extended.yml` run through it.
+`scripts/ci/host_guard.sh [nextest arguments]` runs the suite with an empty `HOME` and logging stand-ins first on `PATH`, and fails on any call or write. `scripts/check.sh`, the Linux and macOS CI slices run through it.
 
 It also fails on what the run leaves behind, naming the test: a process still running (it then ends it), an entry in the test's temporary folder, a git command that writes to this checkout, or a changed file of this worktree. Each test process gets a temporary folder of its own, through a nextest target runner. `scripts/ci/host_guard.sh --strays` only reports orphaned processes of this checkout's test runs. Both need macOS or Linux.
 
@@ -231,7 +233,7 @@ Pull requests have five required checks. Four run on Linux: `fmt`, `clippy` (wit
 
 The `portability` step and the `fmt` job run the tests of the CI scripts themselves (`scripts/ci/*_test.py`).
 
-macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Every night the tests of all crates run on all three systems, joined by the `nightly-tests` check; the `fit_*` sweeps run on macOS only. The other text-fit suites report their findings on macOS only. `ko_coverage` still renders every scene in Korean on every system, so a crash on Korean text fails any run; `layout_geometry` renders outside macOS only at night (English and Korean, `LUMEN_LAYOUT_REPORT`). The render smoke (Ubuntu and Windows) runs nightly and on manual dispatch; it builds on the dependency cache of the test build, which took its `cargo build` from about 450 s to 78 s on Linux and 126 s on Windows. Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
+A pull request runs the macOS tests in the `macos` jobs of `ci.yml` (arm64, four slices); they are not a required check. Pushes to `main` run them again, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Every night the tests of all crates run on all three systems, joined by the `nightly-tests` check; the `fit_*` sweeps run on macOS only. The other text-fit suites report their findings on macOS only. `ko_coverage` still renders every scene in Korean on every system, so a crash on Korean text fails any run; `layout_geometry` renders outside macOS only at night (English and Korean, `LUMEN_LAYOUT_REPORT`). The render smoke (Ubuntu and Windows) runs nightly and on manual dispatch; it builds on the dependency cache of the test build, which took its `cargo build` from about 450 s to 78 s on Linux and 126 s on Windows. Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
 
 ### After a run
 
@@ -241,9 +243,11 @@ macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.gith
 
 ### Flaky tests
 
-- **Before the merge.** The `stress` job repeats the tests a pull request adds or changes for 90 seconds on Linux and Windows, with half of the cores kept busy (`scripts/ci/stress_changed.py`). It leaves out the long tests (`scripts/ci/test_seconds.json`), and does not find tests that a macro generates, or tests of which only a helper changed, and it repeats at most 200.
+- **One retry in CI.** In the `ci` profiles a failed test runs once more. If it then passes, the run stays green and the test is flaky; if it fails twice, the job fails. A local run does not retry.
+- **Where to see the list.** For one run: the summary of its `report` job ("Tests that did not simply pass") names each flaky test and how often it failed, with a warning at the failing line. Over the last 30 days: the summary of the newest `ci-health` run, table "Flaky tests" (`gh run list --workflow ci-health.yml --limit 1`, then `gh run view ID --web`). It counts pushes to `main` and nightly runs, not pull requests.
+- **Before the merge.** The `stress` job repeats the tests a pull request adds or changes for 90 seconds on Linux and Windows, without retries, with half of the cores kept busy (`scripts/ci/stress_changed.py`). It leaves out the long tests (`scripts/ci/test_seconds.json`), and does not find tests that a macro generates, or tests of which only a helper changed, and it repeats at most 200.
 - **History.** `.github/workflows/ci-health.yml` runs once a day (`scripts/ci/ci_health.py`). It reads pushes to `main` and nightly runs only. Its job summary shows, by month, wall, compile and test time, and the tests that passed when repeated in the last 30 days. The history is the `ci-trend` artifact; after 90 days without a run it starts again.
-- **Quarantine.** Fix first. A test that has to be retried for a while gets its own override in `.config/nextest.toml` with `# quarantine-owner:` and `# quarantine-until: YYYY-MM-DD` (at most 30 days ahead) above it; `scripts/ci/quarantine_check.py` in the `fmt` job fails without them and after the date. Retries for a whole profile are refused.
+- **Quarantine.** Fix first. A test that has to be retried for a while gets its own override in `.config/nextest.toml` with `# quarantine-owner:` and `# quarantine-until: YYYY-MM-DD` (at most 30 days ahead) above it; `scripts/ci/quarantine_check.py` in the `fmt` job fails without them and after the date. Retries for a whole profile are refused, except the one of the `ci` profile.
 
 ### Keeping CI fast
 

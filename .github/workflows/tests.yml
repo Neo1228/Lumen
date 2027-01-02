@@ -207,7 +207,8 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  # The tests a pull request adds or changes, again and again on a busy machine.
+  # The tests a pull request adds or changes, again and again on a busy machine. No retry here:
+  # this job exists to fail on a test that passes only sometimes.
   stress:
     needs: build
     if: needs.build.outputs.any == 'true' && needs.build.outputs.stress != ''
@@ -250,7 +251,7 @@ jobs:
           # shellcheck disable=SC2086
           python3 scripts/ci/stress_changed.py run --seconds 90 -- \
             $RUNNER_PREFIX --archive-file tests.tar.zst --extract-to . --extract-overwrite \
-            --workspace-remap . --profile ${{ inputs.profile }} --no-tests pass -E "($FILTER) & ($STRESS) & ($OTHERS)"
+            --workspace-remap . --profile ${{ inputs.profile }} --retries 0 --no-tests pass -E "($FILTER) & ($STRESS) & ($OTHERS)"
       # The guard can fail a slice whose report names no failed test; the marker holds what it found.
       - name: Mark a failed slice
         if: failure()

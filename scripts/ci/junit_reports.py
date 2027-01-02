@@ -40,6 +40,7 @@ class Case:
     message: str = ""
     path: str = ""
     line: int = 0
+    failed: int = 0  # failed tries of a test the same run then passed
 
     @property
     def test(self):
@@ -88,10 +89,8 @@ def read(path):
         binary, _, iteration = suite.get("name", "").partition(STRESS)
         for case in suite.iter("testcase"):
             bad = next((case.find(t) for t in ("failure", "error") if case.find(t) is not None), None)
-            flaky = next(
-                (case.find(t) for t in ("flakyFailure", "flakyError") if case.find(t) is not None),
-                None,
-            )
+            tries = [*case.findall("flakyFailure"), *case.findall("flakyError")]
+            flaky = tries[0] if tries else None
             outcome = "flaky" if flaky is not None else "fail" if bad is not None else "pass"
             element = bad if bad is not None else flaky
             message, where, line = explain(element) if element is not None else ("", "", 0)
@@ -107,6 +106,7 @@ def read(path):
                 message,
                 where,
                 line,
+                len(tries),
             )
 
 
