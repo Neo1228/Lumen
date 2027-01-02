@@ -13,3 +13,17 @@ pub mod menu_nav;
 pub mod table;
 
 pub use keymap::{KEYBINDINGS_FILE, Keymap, Resolved};
+
+#[cfg(test)]
+mod ci_fast_probe {
+    /// Test-only, removed before the merge: fails on its first run in a checkout.
+    #[test]
+    fn fails_once() {
+        let marker = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/ci-fast-probe");
+        if !std::path::Path::new(marker).exists() {
+            std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target")).unwrap();
+            std::fs::write(marker, "").unwrap();
+            panic!("ci-fast probe: first run");
+        }
+    }
+}
