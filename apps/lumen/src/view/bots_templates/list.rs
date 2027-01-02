@@ -125,19 +125,7 @@ pub(super) fn list_pane(
             ),
         ));
     }
-    // Chips that do not fit whole are left out instead of being cut off.
-    let mut chips = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(CHIP_H))
-        .gap(SPACE_XS)
-        .clip();
-    let mut used = 0.0;
-    for (width, el) in chip_list {
-        if used + width > inner_w {
-            break;
-        }
-        used += width + 3.0;
-        chips = chips.child(el);
-    }
+    let (chips, chips_h) = wrapped_filters(chip_list, inner_w);
     // Rows grouped under category headings, in catalog order.
     let mut rows: Vec<El> = Vec::new();
     let mut content_h = 0.0;
@@ -182,7 +170,7 @@ pub(super) fn list_pane(
         );
         content_h = 40.0;
     }
-    let viewport_h = h - LIST_TOP;
+    let viewport_h = h - LIST_TOP - (chips_h - CHIP_H);
     let max_scroll = (content_h - viewport_h).max(0.0);
     let offset = ui.scroll.clamp(0.0, max_scroll);
     let list = col()
@@ -223,6 +211,34 @@ pub(super) fn list_pane(
         .child(chips)
         .child(row().size(Size::Fixed(inner_w), Size::Fixed(CHIPS_GAP)))
         .child(viewport)
+}
+
+/// The category chips on as many lines as they need, so every category stays in reach.
+fn wrapped_filters(chips: Vec<(f32, El)>, width: f32) -> (El, f32) {
+    let line = || {
+        row()
+            .size(Size::Fixed(width), Size::Fixed(CHIP_H))
+            .gap(SPACE_XS)
+    };
+    let mut lines = vec![line()];
+    let mut used = 0.0;
+    for (chip_w, chip) in chips {
+        if used > 0.0 && used + chip_w > width {
+            lines.push(line());
+            used = 0.0;
+        }
+        used += chip_w + SPACE_XS;
+        if let Some(last) = lines.pop() {
+            lines.push(last.child(chip));
+        }
+    }
+    let count = lines.len() as f32;
+    let height = count * CHIP_H + (count - 1.0) * SPACE_XS;
+    let block = col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .gap(SPACE_XS)
+        .children(lines);
+    (block, height)
 }
 
 /// The width left for a row's name and summary beside the avatar and the hover button.
