@@ -9,6 +9,7 @@ use std::time::Duration;
 
 #[cfg(unix)]
 mod unix {
+    use super::super::process::{LAST_WORDS, stop_together};
     use super::*;
 
     #[test]
@@ -51,6 +52,57 @@ mod unix {
         );
         process.stop();
         assert!(!process.is_alive());
+    }
+
+    #[test]
+    fn a_killed_plugin_has_no_writer_of_its_log_left() {
+        let f = fixture(json!([]), "1.0", json!({}), FakeNet::default());
+        let ctx = Arc::new(f.ctx);
+        let Ok(process) = PluginProcess::start(&spec("noisy", &f.dir, &f.dir), ctx) else {
+            panic!("start");
+        };
+        let started = std::time::Instant::now();
+        process.kill();
+        // On a loaded machine the wait may run out first; it never ends early with lines left.
+        let gave_up = started.elapsed() >= LAST_WORDS;
+        let logs = process.logs();
+        assert!(
+            gave_up || logs.iter().any(|line| line == "stderr: noise 1999"),
+            "{:?}",
+            logs.last()
+        );
+    }
+
+    #[test]
+    fn a_plugin_that_is_gone_is_not_waited_for_again() {
+        let f = fixture(json!([]), "1.0", json!({}), FakeNet::default());
+        let ctx = Arc::new(f.ctx);
+        let Ok(process) = PluginProcess::start(&spec("echo", &f.dir, &f.dir), ctx) else {
+            panic!("start");
+        };
+        process.kill();
+        process.hold_a_pipe_open();
+        let started = std::time::Instant::now();
+        process.kill();
+        assert!(started.elapsed() < Duration::from_millis(250));
+    }
+
+    #[test]
+    fn plugins_are_stopped_side_by_side() {
+        let limit = Duration::from_secs(2);
+        let processes: Vec<_> = (0..3)
+            .map(|_| fixture(json!([]), "1.0", json!({}), FakeNet::default()))
+            .map(|f| {
+                let spec = spec("deaf", &f.dir, &f.dir);
+                let started = PluginProcess::start(&spec, Arc::new(f.ctx));
+                (f.dir, started.unwrap_or_else(|err| panic!("{err}")))
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        stop_together(processes.iter().map(|(_, process)| process), limit);
+        // One after another they would take the limit three times.
+        assert!(started.elapsed() < limit * 2, "{:?}", started.elapsed());
+        assert!(processes.iter().all(|(_, process)| !process.is_alive()));
     }
 
     #[test]

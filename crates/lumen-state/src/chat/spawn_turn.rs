@@ -15,6 +15,8 @@ pub(crate) struct TurnPrep {
     pub(crate) compaction: Option<CompactionPlan>,
     /// Which parts of the turn go to a cheaper model.
     pub(crate) models: crate::model_routing::TurnModels,
+    /// The state's data folder, whose gates apply to the turn.
+    pub(crate) data_dir: PathBuf,
 }
 
 /// Summarize the old turns, announce the pinned summary, then send the real turn.
@@ -159,8 +161,12 @@ pub(super) fn spawn_chat_turn_with(
             images: prep.images,
             rounds: Vec::new(),
         });
-        let _ = lumen_provider::in_conversation(&extras.conversation, || {
-            lumen_provider::routing::scope(prep.models.routing, || providers.send(&request, emit))
+        let _ = lumen_provider::in_data_folder(&prep.data_dir, || {
+            lumen_provider::in_conversation(&extras.conversation, || {
+                lumen_provider::routing::scope(prep.models.routing, || {
+                    providers.send(&request, emit)
+                })
+            })
         });
     })
 }
@@ -170,11 +176,12 @@ pub(super) fn spawn_chat_turn_with(
 pub(crate) fn spawn_joined_turn(
     providers: Arc<ProviderRegistry>,
     request: ChatRequest,
+    data_dir: PathBuf,
 ) -> mpsc::Receiver<ChatEvent> {
     let language = lumen_i18n::current();
     stream_events(move |emit| {
         lumen_i18n::set_current(language);
-        let _ = providers.send(&request, emit);
+        let _ = lumen_provider::in_data_folder(&data_dir, || providers.send(&request, emit));
     })
 }
 

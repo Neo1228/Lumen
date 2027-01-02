@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use lumen_common::testutil::TestDir;
 use serde_json::{Value, json};
 
-use super::{Verdict, take_unanswered};
+use super::{Verdict, take_unanswered_in};
 use crate::plugins::v2::fakeplugin::spec;
 use crate::plugins::v2::runtime::TEST_SPEC;
 use crate::plugins::v2::{consent, contrib::OnError};
@@ -127,7 +127,7 @@ fn a_plugin_refuses_a_call_with_its_reason_and_passes_another() {
         "denied by hook `on_pre_tool_use` of plugin `judge`: \"lumen\" may not remove"
     );
     assert_eq!(admit(&pipeline, &fixture.work, "ls"), Verdict::Allow);
-    assert_eq!(take_unanswered(), []);
+    assert_eq!(take_unanswered_in(&fixture.data), []);
 }
 
 /// Every way to give no usable answer, and what its reason has to say.
@@ -153,7 +153,11 @@ fn without_an_answer_deny_refuses_the_call_and_says_why() {
         for part in ["on_pre_tool_use", "plugin `judge`", why, "onError"] {
             assert!(reason.contains(part), "{mode}: {part}: {reason}");
         }
-        assert_eq!(take_unanswered(), [], "{mode}: refused, so not noted");
+        assert_eq!(
+            take_unanswered_in(&fixture.data),
+            [],
+            "{mode}: refused, so not noted"
+        );
     }
 }
 
@@ -172,7 +176,7 @@ fn without_an_answer_the_default_lets_the_call_go_on_and_leaves_a_note() {
             Verdict::Allow,
             "{mode}"
         );
-        let notes = take_unanswered();
+        let notes = take_unanswered_in(&fixture.data);
         assert_eq!(notes.len(), 1, "{mode}: {notes:?}");
         assert_eq!(notes[0].plugin, "judge");
         assert!(notes[0].reason.contains(why), "{mode}: {notes:?}");
@@ -187,7 +191,10 @@ fn a_program_that_cannot_start_refuses_whatever_the_manifest_says() {
         let reason = refusal(fixture.admit("ls"));
         assert!(reason.contains("could not start"), "{reason}");
         assert!(reason.ends_with(&consent::ways_out(Some("judge"))));
-        assert_eq!(take_unanswered().is_empty(), on_error == "deny");
+        assert_eq!(
+            take_unanswered_in(&fixture.data).is_empty(),
+            on_error == "deny"
+        );
     }
 }
 

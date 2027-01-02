@@ -717,13 +717,10 @@ mod tests {
     }
 
     fn parse(text: &str, tag: &str) -> Result<Persisted, LoadFailure> {
-        let dir = std::env::temp_dir().join(format!("lumen-read-{tag}-{}", std::process::id()));
-        let _ = fs::create_dir_all(&dir);
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-read", tag);
         let path = dir.join("sessions.json");
         let _ = fs::write(&path, text);
-        let parsed = parse_persisted(&path);
-        let _ = fs::remove_dir_all(&dir);
-        parsed
+        parse_persisted(&path)
     }
 
     fn same(a: &Persisted, b: &Persisted) -> bool {
@@ -904,8 +901,7 @@ mod tests {
         ];
         let text = store_text(&sessions);
         let whole: Persisted = serde_json::from_str(&text).unwrap();
-        let dir = std::env::temp_dir().join(format!("lumen-read-big-{}", std::process::id()));
-        let _ = fs::create_dir_all(&dir);
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-read", "big");
         let path = dir.join("sessions.json");
         let _ = fs::write(&path, &text);
         let size = text.len() as u64;

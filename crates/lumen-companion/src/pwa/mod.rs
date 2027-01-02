@@ -31,7 +31,7 @@ mod tests;
 
 pub use push::push_notify;
 pub use secret_inbox::{offer_secrets, take_secrets};
-pub use server::{CompanionServer, start, start_for_tailnet};
+pub use server::{CompanionServer, start, start_for_tailnet, start_when_free};
 pub use store::{
     Answer, AttentionCard, AttentionPublisher, approval_answer, claim_approval, publish_attention,
     release_approval, settle_approval, take_approvals, take_approvals_where, waiting_approvals,

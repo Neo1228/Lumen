@@ -69,6 +69,11 @@ fn fake_plugin_main() {
         return;
     }
     eprintln!("fake plugin started in mode {mode}");
+    if mode == "noisy" {
+        for line in 0..2000 {
+            eprintln!("noise {line}");
+        }
+    }
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines().map_while(Result::ok);
     let mut next_id = 1000;
@@ -81,6 +86,9 @@ fn fake_plugin_main() {
                         "log",
                         &json!({"message": "initialized"}),
                     ));
+                    if mode == "deaf" {
+                        std::thread::sleep(Duration::from_secs(30));
+                    }
                     if mode == "crash-after-init" {
                         std::process::exit(4);
                     }

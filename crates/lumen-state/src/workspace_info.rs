@@ -6,6 +6,7 @@
 //! shows up without a restart).
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use lumen_core::jobs::{Job, JobPoll};
@@ -27,6 +28,8 @@ pub(crate) struct WorkspaceInfo {
     branch_job: Option<(PathBuf, Job<Option<String>>)>,
     host: Option<String>,
     host_job: Option<Job<String>>,
+    /// When the name was last asked for; `None` for a seeded one, which stays.
+    host_checked: Option<Instant>,
 }
 
 /// `HEAD` and a `.git` pointer file are tiny; a large one is not a repository description.
@@ -81,7 +84,33 @@ pub fn is_detached_head(label: &str) -> bool {
     label.len() == 7 && label.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// How long the computer's name is believed: nothing says when it changes.
+const NAME_FRESH: Duration = Duration::from_secs(5 * 60);
+
+/// The name of the computer, asked of the system once for the process and again after
+/// [`NAME_FRESH`].
 fn machine_name() -> String {
+    static KNOWN: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    remembered(&mut known, Instant::now(), read_machine_name)
+}
+
+fn remembered(
+    known: &mut Option<(Instant, String)>,
+    now: Instant,
+    read: impl FnOnce() -> String,
+) -> String {
+    if let Some((at, name)) = known
+        && now.saturating_duration_since(*at) < NAME_FRESH
+    {
+        return name.clone();
+    }
+    let name = read();
+    *known = Some((now, name.clone()));
+    name
+}
+
+fn read_machine_name() -> String {
     #[cfg(target_os = "macos")]
     if let Ok(out) = lumen_common::proc::command("scutil")
         .args(["--get", "ComputerName"])
@@ -111,6 +140,7 @@ impl State {
     pub fn seed_workspace_info(&mut self, branch: &str, host: &str) {
         self.ws.info.branch = Some(branch.to_owned());
         self.ws.info.host = Some(host.to_owned());
+        self.ws.info.host_checked = None;
     }
 
     /// Git branch (or detached short sha) of the active workspace; `None` outside a repository
@@ -126,6 +156,7 @@ impl State {
     pub(crate) fn seed_scene_host(&mut self) {
         self.ws.info.host = Some(SEED_HOST.to_owned());
         self.ws.info.host_job = None;
+        self.ws.info.host_checked = None;
     }
 
     /// Drop the cached branch (workspace switched): the next tick re-reads it.
@@ -156,16 +187,22 @@ impl State {
             return false;
         }
         let mut changed = false;
-        if self.ws.info.host.is_none() && self.ws.info.host_job.is_none() {
+        let old_name = self
+            .ws
+            .info
+            .host_checked
+            .is_some_and(|at| at.elapsed() >= NAME_FRESH);
+        if (self.ws.info.host.is_none() || old_name) && self.ws.info.host_job.is_none() {
+            self.ws.info.host_checked = Some(Instant::now());
             self.ws.info.host_job = Some(Job::spawn(machine_name));
         }
         if let Some(job) = &self.ws.info.host_job {
             match job.poll() {
                 JobPoll::Pending => {}
                 JobPoll::Done(name) => {
+                    changed = self.ws.info.host.as_ref() != Some(&name);
                     self.ws.info.host = Some(name);
                     self.ws.info.host_job = None;
-                    changed = true;
                 }
                 JobPoll::Lost => {
                     self.ws.info.host = Some("this computer".into());
@@ -205,5 +242,25 @@ impl State {
             self.ws.info.branch_job = Some((root, Job::spawn(move || read_head(&work_root))));
         }
         changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_name_is_read_again_only_after_some_minutes() {
+        let start = Instant::now();
+        let mut known = None;
+        let read = |name: &str| {
+            let name = name.to_owned();
+            move || name
+        };
+        assert_eq!(remembered(&mut known, start, read("one")), "one");
+        let soon = start + NAME_FRESH - Duration::from_secs(1);
+        assert_eq!(remembered(&mut known, soon, read("two")), "one");
+        let later = start + NAME_FRESH;
+        assert_eq!(remembered(&mut known, later, read("two")), "two");
     }
 }

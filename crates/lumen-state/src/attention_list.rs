@@ -460,7 +460,10 @@ impl State {
     /// Look for bots and workers that wait, and show paired phones the same. True when the
     /// list changed.
     pub(crate) fn sync_attention(&mut self) -> bool {
-        let bots = lumen_bots::open_approvals().into_iter().map(|asked| {
+        let mine = lumen_bots::open_approvals()
+            .into_iter()
+            .filter(|asked| asked.data_dir == self.host.data_dir);
+        let bots = mine.map(|asked| {
             (
                 Waiter::Bot(asked.id),
                 AttentionItem {
@@ -795,7 +798,9 @@ mod tests {
     fn a_new_bot_or_worker_request_never_takes_the_place_of_one_that_waits() {
         let (dir, mut state) = state("order");
         let (_, _, first) = waiting_worker(&mut state, &dir);
-        let pending = Arc::new(lumen_bots::owner_approval::PendingApprovals::default());
+        let pending = Arc::new(lumen_bots::owner_approval::PendingApprovals::in_data_dir(
+            &state.host.data_dir,
+        ));
         let hook = pending.hook(
             "telegram:1".into(),
             "u1".into(),
@@ -804,7 +809,11 @@ mod tests {
             Duration::from_secs(20),
         );
         let asking = std::thread::spawn(move || hook(ApprovalRequest::tool("run_command", "ls")));
-        lumen_common::testutil::wait_for("the bot", || !lumen_bots::open_approvals().is_empty());
+        lumen_common::testutil::wait_for("the bot", || {
+            lumen_bots::open_approvals()
+                .iter()
+                .any(|asked| asked.data_dir == state.host.data_dir)
+        });
         state.poll_companion_approvals();
         let listed: Vec<u64> = state.attention().iter().map(|item| item.id).collect();
         assert_eq!(listed.first(), Some(&first), "{listed:?}");

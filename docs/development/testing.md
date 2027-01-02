@@ -227,7 +227,7 @@ No test covers these. Run them when the code they name changes.
 
 ## Continuous integration
 
-Pull requests have five required checks. Four run on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (the tests, plus `linux-smoke` with the doctests and a launch smoke). The `windows` check passes when `windows-lint` (clippy), `windows-smoke` (launch smoke) and `windows-tests` pass (profile `ci-windows`, 20 minute global timeout; the `fit_*` sweeps, which can fail on macOS only, are left out). It is required too. A skipped job counts as passed only when the path filter found no code in the change. `macos-lint` (clippy on macOS) also runs on pull requests and is not required.
+Pull requests have five required checks. Four run on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (the tests, plus `linux-smoke` with the doctests and a launch smoke, and `linux-threads`, plain `cargo test` of the crates that share state inside a process). The `windows` check passes when `windows-lint` (clippy), `windows-smoke` (launch smoke) and `windows-tests` pass (profile `ci-windows`, 20 minute global timeout; the `fit_*` sweeps, which can fail on macOS only, are left out). It is required too. A skipped job counts as passed only when the path filter found no code in the change. `macos-lint` (clippy on macOS) also runs on pull requests and is not required.
 
 The `portability` step and the `fmt` job run the tests of the CI scripts themselves (`scripts/ci/*_test.py`).
 

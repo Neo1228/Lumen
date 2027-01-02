@@ -135,6 +135,37 @@ jobs:
       slices: "[1, 2, 3, 4]"
       filter: not test(/^view::tests::sweeps::fit_/)
 
+  # nextest gives each test a process of its own. Plain `cargo test` runs a crate's tests as
+  # threads of one, which is where state shared inside a process shows.
+  linux-threads:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      LC_ALL: en_US.UTF-8
+      LUMEN_FONTS: bundled
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Linux system packages
+        uses: ./.github/actions/system-packages
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: linux-nextest
+          save-if: false
+      - run: >-
+          cargo test --locked --no-fail-fast -p lumen-bots -p lumen-common -p lumen-companion
+          -p lumen-core -p lumen-documents -p lumen-editor -p lumen-provider -p lumen-state
+          -p lumen-workspace -- --skip sandbox::tests::enforced
+      # Confined commands share the user's one sandbox temporary folder, and what stands in it
+      # for a missing file is recorded with each test's own data folder: one test at a time.
+      - if: ${{ !cancelled() }}
+        run: >-
+          cargo test --locked -p lumen-common --lib sandbox::tests::enforced -- --test-threads=1
+
   # Doctests, and the launch smoke: the binary starts and answers without a window.
   linux-smoke:
     needs: changes
@@ -160,7 +191,7 @@ jobs:
   # The required check. It passes when every selected test passed, or when the path filter
   # found no code in the change (documentation only) and so skipped them.
   nextest:
-    needs: [changes, linux, linux-smoke]
+    needs: [changes, linux, linux-smoke, linux-threads]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -170,12 +201,13 @@ jobs:
           CODE: ${{ needs.changes.outputs.code }}
           TESTS: ${{ needs.linux.result }}
           SMOKE: ${{ needs.linux-smoke.result }}
+          THREADS: ${{ needs.linux-threads.result }}
         # Only the path filter may skip the tests: any other skip must not read as a pass.
         run: |
           test "$CHANGES" = success
           wanted=success
           if [ "$CODE" = false ]; then wanted=skipped; fi
-          for result in "$TESTS" "$SMOKE"; do
+          for result in "$TESTS" "$SMOKE" "$THREADS"; do
             test "$result" = "$wanted"
           done
 

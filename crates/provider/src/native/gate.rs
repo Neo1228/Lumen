@@ -21,6 +21,7 @@ use watch::identity;
 
 use lumen_common::admin_policy::AdminPolicy;
 use std::cell::Cell;
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -74,6 +75,36 @@ const GUARDED_WORKSPACE: [&str; 4] = [
     ".claude/settings.local.json",
 ];
 
+thread_local! {
+    /// The data folder of whoever runs the turn on this thread.
+    static DATA_FOLDER: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+struct Restore(Option<PathBuf>);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        let previous = self.0.take();
+        DATA_FOLDER.with(|current| *current.borrow_mut() = previous);
+    }
+}
+
+/// Run `send` with the gates of `data_dir`: the folder a run with one of its own (`--data-dir`)
+/// keeps its hooks, plugins and notices in.
+pub fn in_data_folder<T>(data_dir: &Path, send: impl FnOnce() -> T) -> T {
+    let previous = DATA_FOLDER.with(|current| current.replace(Some(data_dir.to_path_buf())));
+    let _restore = Restore(previous);
+    send()
+}
+
+/// Where a turn on this thread reads its gates from: Lumen's own folder when none is named.
+#[must_use]
+pub fn gate_folder() -> PathBuf {
+    DATA_FOLDER
+        .with(|current| current.borrow().clone())
+        .unwrap_or_else(crate::mcp::config_dir)
+}
+
 /// The gates that apply to a turn.
 #[derive(Debug, Default)]
 pub(crate) struct Gates {
@@ -85,7 +116,7 @@ pub(crate) struct Gates {
 impl Gates {
     /// Read the trusted gates of `cwd` and the extra folders.
     pub(crate) fn load(cwd: &Path, extra: &[PathBuf]) -> Self {
-        let data_dir = crate::mcp::config_dir();
+        let data_dir = gate_folder();
         Self {
             set: Arc::new(GateSet::load(&data_dir, cwd, extra)),
             data_dir,
@@ -507,5 +538,20 @@ pub(crate) fn screened(verdict: Verdict) -> Result<Option<String>, String> {
         Verdict::Allow => Ok(None),
         Verdict::Ask(reason) => Ok(Some(reason)),
         Verdict::Deny(reason) => Err(reason),
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    #[test]
+    fn gates_of_a_turn_are_read_from_the_folder_the_turn_names() {
+        let dir = lumen_common::testutil::TestDir::new("gate-folder");
+        let own = Gates::load(&dir, &[]).data_dir;
+        assert_ne!(own, dir.to_path_buf());
+        let named = in_data_folder(&dir, || Gates::load(&dir, &[]).data_dir);
+        assert_eq!(named, dir.to_path_buf());
+        assert_eq!(gate_folder(), own);
     }
 }

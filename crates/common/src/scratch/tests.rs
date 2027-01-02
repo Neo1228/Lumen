@@ -360,11 +360,15 @@ fn a_copy_folder_goes_with_its_owner_and_an_abandoned_one_with_the_next() {
         panic!("a folder is held");
     };
     fs::write(dir.join("left"), "x").expect("content");
+    // A crash lets go of the lock. Closing the file here would not where another thread is
+    // starting a program, which holds a copy of it until it runs.
+    let copy = lock.try_clone().expect("copy");
+    lock.unlock().expect("unlocked");
     drop(lock);
     let next = CopyFolder::make(&data).expect("folder");
     assert!(!dir.exists(), "abandoned by a crash");
     assert!(live.path().is_dir() && next.path().is_dir());
-    drop((live, next));
+    drop((copy, live, next));
     assert!(names(&root).is_empty());
 }
 

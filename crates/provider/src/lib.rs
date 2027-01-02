@@ -112,6 +112,7 @@ pub use model_table::{
     ModelFamily, ModelInfo, ModelPricing, PRICES_CHECKED, context_window, family_for, input_budget,
     model_info, output_reserve,
 };
+pub use native::gate::{gate_folder, in_data_folder};
 pub use native::routing::{self, Purpose, Routing};
 pub use native::{head_tail, line_counts, run_shell_bounded, serve_agent_tools, text_diff_preview};
 pub use openai_compat::{EndpointError, endpoint_error};

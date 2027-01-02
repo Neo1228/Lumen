@@ -54,5 +54,16 @@ class Code(unittest.TestCase):
             self.assertEqual(self.code("README.md", path), "code=true", path)
 
 
+class Threads(unittest.TestCase):
+    """nextest gives each test a process of its own; one job runs them as threads of one."""
+
+    def test_the_required_check_waits_for_a_plain_cargo_test(self):
+        flow = SCRIPT.parents[2] / ".github/workflows/ci.yml"
+        text = flow.read_text(encoding="utf-8")
+        self.assertIn("cargo test --locked --no-fail-fast -p lumen-bots -p lumen-common", text)
+        self.assertIn("needs: [changes, linux, linux-smoke, linux-threads]", text)
+        self.assertIn('for result in "$TESTS" "$SMOKE" "$THREADS"; do', text)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -76,7 +76,6 @@ fn state_in(dir: &std::path::Path) -> State {
     state
 }
 
-#[cfg(unix)]
 fn settle(state: &mut State) {
     while state.mobile_probe_pending() {
         state.poll_settings_mobile();
@@ -272,6 +271,7 @@ fn serve_answers_only_the_owner_until_the_tailnet_is_let_in() {
     assert!(pair_as(port, "guest@mail.test").contains("403"));
 
     state.mobile_set_tailnet_any_user(true);
+    settle(&mut state);
     assert!(pair_as(port, "guest@mail.test").contains("200"));
 
     // A companion remembered without an owner (or with another one) catches up.
@@ -375,4 +375,57 @@ fn a_serving_mobile_companion_reports_a_failed_renewal_once() {
     state.status = StatusMessage::ready();
     assert!(!state.mobile_watch(now + WATCH_EVERY), "said once");
     state.mobile_stop();
+}
+
+fn serving_port(state: &State) -> u16 {
+    let server = state.app.settings_ui.mobile.server.as_ref();
+    server.map_or(0, |server| server.addr().port())
+}
+
+#[test]
+fn restarting_and_stopping_the_server_do_not_wait_on_this_thread() {
+    let dir = TestDir::with_prefix("lumen-mobile", "no-wait");
+    let mut state = hermetic(&dir);
+    let actions: [fn(&mut State); 3] = [
+        |state| state.mobile_start(false),
+        |state| state.mobile_set_network(true),
+        State::mobile_stop,
+    ];
+    for act in actions {
+        state.mobile_set_network(false);
+        state.mobile_start(false);
+        settle(&mut state);
+        let port = serving_port(&state);
+        assert_ne!(port, 0, "{:?}", state.settings_ui().mobile().error());
+        lumen_core::jobs::hold_workers(true);
+        act(&mut state);
+        // The old server waits for a worker to stop it: this thread did not.
+        assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_err());
+        lumen_core::jobs::hold_workers(false);
+        settle(&mut state);
+    }
+}
+
+#[test]
+fn a_restart_onto_a_port_that_stays_taken_says_so() {
+    let dir = TestDir::with_prefix("lumen-mobile", "held-port");
+    let mut state = hermetic(&dir);
+    state.mobile_start(false);
+    let holder = std::net::TcpListener::bind("127.0.0.1:0").expect("bound");
+    let port = holder.local_addr().expect("address").port();
+    state.app.settings_ui.mobile.port = port;
+    state.mobile_start(false);
+    // Nothing has failed yet: the wait for the port is a worker's.
+    assert!(
+        state.status().to_string().contains("Restarting"),
+        "{}",
+        state.status()
+    );
+    settle(&mut state);
+    assert!(!state.settings_ui().mobile().running());
+    let said = state.status().to_string();
+    assert!(
+        said.contains(&port.to_string()) && said.contains("in use"),
+        "{said}"
+    );
 }

@@ -44,11 +44,23 @@ impl State {
             return false;
         }
         self.ws.windows.last_poll = Some(self.store.clock.now());
+        if self.ws.windows.released() && !self.close_is_pending() {
+            // The close after a move was cancelled: the folder is this window's again.
+            let folder = self.ws.cwd.clone();
+            self.ws.windows.set_workspace(&folder);
+        }
         if self.ws.windows.take_focus() {
             self.request_window_command(lumen_input::WindowCommand::Raise);
             return true;
         }
         false
+    }
+
+    /// A close that was asked for, is being asked about, or was agreed to.
+    fn close_is_pending(&self) -> bool {
+        self.layout.pending_window_command == Some(lumen_input::WindowCommand::Close)
+            || self.app.overlay_dialogs.confirm.is_some()
+            || self.code.tools.exit.close_approved()
     }
 
     /// Ask another window to come forward; the target raises itself on its next registry poll.
@@ -172,20 +184,20 @@ impl State {
 mod tests {
     use super::*;
     use lumen_companion::window_registry::read_registry;
+    use std::cell::{Cell, RefCell};
     use std::collections::HashSet;
-    use std::sync::Mutex;
-    use std::sync::atomic::Ordering;
 
-    static LAUNCHED: Mutex<Vec<Option<PathBuf>>> = Mutex::new(Vec::new());
-    static LAUNCH_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    // One per test: tests run as threads of one process under `cargo test`.
+    thread_local! {
+        static LAUNCHED: RefCell<Vec<Option<PathBuf>>> = const { RefCell::new(Vec::new()) };
+        static LAUNCH_OK: Cell<bool> = const { Cell::new(true) };
+    }
 
     fn record_launch(workspace: Option<&Path>) -> Result<u32, String> {
-        if !LAUNCH_OK.load(Ordering::Relaxed) {
+        if !LAUNCH_OK.get() {
             return Err("spawn refused".into());
         }
-        if let Ok(mut log) = LAUNCHED.lock() {
-            log.push(workspace.map(Path::to_path_buf));
-        }
+        LAUNCHED.with_borrow_mut(|log| log.push(workspace.map(Path::to_path_buf)));
         Ok(4242)
     }
 
@@ -274,18 +286,16 @@ mod tests {
         let mut state = state(&data, &sibling.join(".."));
         state.set_workspace(&first);
         state.ws.windows.set_launcher(record_launch);
-        if let Ok(mut log) = LAUNCHED.lock() {
-            log.clear();
-        }
-        LAUNCH_OK.store(true, Ordering::Relaxed);
+        LAUNCHED.with_borrow_mut(Vec::clear);
+        LAUNCH_OK.set(true);
         state.ws.recent_workspaces = vec![sibling.to_string_lossy().into_owned()];
         state.new_window();
-        let launched = LAUNCHED.lock().map(|log| log.clone()).unwrap_or_default();
+        let launched = LAUNCHED.with_borrow(Clone::clone);
         assert_eq!(launched, vec![Some(sibling)]);
-        LAUNCH_OK.store(false, Ordering::Relaxed);
+        LAUNCH_OK.set(false);
         state.new_window();
         assert!(state.status.text().contains("Could not open a new window"));
-        LAUNCH_OK.store(true, Ordering::Relaxed);
+        LAUNCH_OK.set(true);
     }
 
     #[test]
@@ -295,11 +305,9 @@ mod tests {
         let first = scratch.dir("one");
         let mut state = state(&data, &first);
         state.ws.windows.set_launcher(record_launch);
-        if let Ok(mut log) = LAUNCHED.lock() {
-            log.clear();
-        }
+        LAUNCHED.with_borrow_mut(Vec::clear);
         state.move_workspace_to_new_window();
-        let launched = LAUNCHED.lock().map(|log| log.clone()).unwrap_or_default();
+        let launched = LAUNCHED.with_borrow(Clone::clone);
         assert_eq!(launched, vec![Some(first.clone())]);
         assert!(
             state
@@ -315,5 +323,49 @@ mod tests {
         );
         // The released workspace is immediately free for the moved window.
         assert!(workspace_owner(&data, &first).is_none());
+    }
+
+    #[test]
+    fn a_move_whose_close_is_cancelled_keeps_the_window_live_and_focusable() {
+        let scratch = Scratch::new("vetoed-move");
+        let data = scratch.dir("data");
+        let workspace = scratch.dir("one");
+        let mut window = state(&data, &workspace);
+        window.ws.windows.set_launcher(record_launch);
+        window
+            .chat
+            .turn
+            .queue
+            .push_back(crate::chat::PendingPrompt {
+                text: "keeps the window busy".to_owned(),
+                workspace: None,
+                session: None,
+                remote: None,
+                notes: Vec::new(),
+                held: true,
+                terminal: None,
+                model: None,
+            });
+        let id = window.current_window_id().unwrap_or_default();
+        window.move_workspace_to_new_window();
+        assert_eq!(
+            window.take_window_command(),
+            Some(lumen_input::WindowCommand::Close)
+        );
+        assert!(!window.allow_close(), "the close asks first");
+        // While it asks, the window still counts for the update installer and image pruning.
+        let live = live_windows(&data);
+        assert!(live.iter().any(|entry| entry.id == id), "{live:?}");
+        window.confirm_cancel();
+        window.ws.windows.last_poll = None;
+        window.windows_tick();
+        let live = live_windows(&data);
+        assert!(
+            live.iter()
+                .any(|entry| entry.id == id && entry.workspace == workspace_key(&workspace)),
+            "{live:?}"
+        );
+        let rows = window.window_menu_items();
+        assert!(rows.iter().any(|row| row.label.contains("one")), "{rows:?}");
     }
 }

@@ -115,6 +115,7 @@ Core	crates/lumen-state/src/tests/rail.rs
 Core	crates/lumen-state/src/tests/restore_safety.rs
 Core	crates/lumen-state/src/tests/security.rs
 Core	crates/lumen-state/src/tests/setup_cost.rs
+Core	crates/lumen-state/src/tests/shared_process.rs
 Core	crates/lumen-state/src/tests/shake.rs
 Core	crates/lumen-state/src/tests/state_ops_off_thread.rs
 Core	crates/lumen-state/src/tests/support.rs

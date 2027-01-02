@@ -223,6 +223,8 @@ pub fn sh_wait_until(condition: &str) -> String {
 impl TestDir {
     /// Take over an existing directory.
     fn own(path: PathBuf) -> Self {
+        // A store that breaks in it is this test's, not that of another test's state.
+        crate::store_file::claim_data_folder(&path);
         let owned = Arc::new(Owned {
             path: path.clone(),
             _folders: crate::scratch::ProcessFolders::hold(),
@@ -275,6 +277,7 @@ impl TestDir {
     #[must_use]
     pub fn canonical(mut self) -> Self {
         if let Ok(path) = crate::paths::canonicalize(&self.path) {
+            crate::store_file::claim_data_folder(&path);
             self.path = path;
         }
         self
@@ -371,10 +374,14 @@ pub fn rerun_with_env(module: &str, test: &str, env: &[(&str, &std::ffi::OsStr)]
     if crate::proc::login_env::var_os(RERUN).is_some() {
         return false;
     }
-    let module = module.split_once("::").map_or("", |(_, module)| module);
+    // A test at the root of an integration test binary has no module in front of its name.
+    let name = module.split_once("::").map_or_else(
+        || test.to_owned(),
+        |(_, module)| format!("{module}::{test}"),
+    );
     let mut child = crate::proc::command(std::env::current_exe().expect("test binary"));
     child
-        .args([&format!("{module}::{test}"), "--exact"])
+        .args([name.as_str(), "--exact"])
         .env(RERUN, "1")
         .envs(env.iter().copied());
     let out = child.output().expect("run the test binary");

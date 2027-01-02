@@ -4,7 +4,7 @@
 //! SIGHUP), and `pkill -s` is not portable: BSD/macOS `pkill` has no session
 //! option. Instead a `ps` snapshot selects every process that descends from the
 //! root, shares a process group with a member, or (Linux) shares its session,
-//! and one `kill -KILL` signals them all. That also reaches orphans that were
+//! and each of them gets `SIGKILL` from the system call. That also reaches orphans that were
 //! re-parented to init and jobs that left the group (`set -m`). Windows has no
 //! process groups: `taskkill /T` walks the tree instead.
 //!
@@ -12,8 +12,12 @@
 //! be recycled until then, so the snapshot cannot match an unrelated process.
 
 #[cfg(unix)]
+use rustix::process::{Pid, Signal, kill_process, kill_process_group};
+#[cfg(unix)]
 use std::collections::HashSet;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::Stdio;
+#[cfg(any(windows, test))]
+use std::process::{Command, ExitStatus};
 
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +96,7 @@ fn members(procs: &[Proc], shell: i32, own: i32, own_group: Option<i32>) -> Vec<
     pids
 }
 
+#[cfg(any(windows, test))]
 fn quiet(command: &mut Command) -> std::io::Result<ExitStatus> {
     command
         .stdin(Stdio::null())
@@ -149,17 +154,30 @@ fn sweepers() -> HashSet<i32> {
         .collect()
 }
 
-/// `kill -KILL` the pids (`--` first: group ids are negative).
+/// Send `signal` to `target`: a pid, or a negative process group id. The system call itself, so
+/// no program is started; it finds no one once the process or group is gone.
+#[cfg(unix)]
+fn send(target: i32, signal: Signal) {
+    let Some(pid) = target
+        .checked_abs()
+        .filter(|id| *id > 1)
+        .and_then(Pid::from_raw)
+    else {
+        return;
+    };
+    let _ = if target < 0 {
+        kill_process_group(pid, signal)
+    } else {
+        kill_process(pid, signal)
+    };
+}
+
+/// `SIGKILL` the processes (group ids are negative).
 #[cfg(unix)]
 fn sigkill(targets: &[i32]) {
-    if targets.is_empty() {
-        return;
+    for target in targets {
+        send(*target, Signal::KILL);
     }
-    let _ = quiet(
-        crate::proc::login_env::system_command("kill")
-            .args(["-KILL", "--"])
-            .args(targets.iter().map(i32::to_string)),
-    );
 }
 
 /// The process groups, other than its own, that the tree of the unreaped process `root_pid`
@@ -183,7 +201,7 @@ pub(super) fn other_groups(root_pid: u32) -> Vec<u32> {
     groups.into_iter().collect()
 }
 
-/// `kill -KILL` whole process groups; ids 0 and 1 (and `-1` = everything) are refused.
+/// `SIGKILL` whole process groups; ids 0 and 1 (and `-1` = everything) are refused.
 #[cfg(unix)]
 pub fn kill_groups(pgids: &[i32]) {
     let targets: Vec<i32> = pgids
@@ -194,15 +212,11 @@ pub fn kill_groups(pgids: &[i32]) {
     sigkill(&targets);
 }
 
-/// `kill -TERM` a whole process group, so that it can end by itself; ids 0 and 1 are refused.
+/// `SIGTERM` a whole process group, so that it can end by itself; ids 0 and 1 are refused.
 #[cfg(unix)]
 pub(super) fn terminate_group(pgid: i32) {
     if pgid > 1 {
-        let _ = quiet(crate::proc::login_env::system_command("kill").args([
-            "-TERM",
-            "--",
-            &(-pgid).to_string(),
-        ]));
+        send(-pgid, Signal::TERM);
     }
 }
 
