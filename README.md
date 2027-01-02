@@ -4,9 +4,7 @@
 
 # Lumen
 
-**A native GPU coding-agent workspace written in Rust.**
-
-Lumen is a desktop workspace built on its own retained UI framework and renderer. It brings agent chat, parallel sessions, file browsing and editing, terminal panes, Git, LSP and DAP tooling, a workspace browser, forge integrations, plugins, hooks, MCP, and a local companion app into one application. The same state runtime runs headlessly for PNG snapshots, accessibility trees, and input scripts.
+Lumen is a desktop app for working with coding agents. You ask for a change, watch the agent work, and allow or deny its edits and commands.
 
 [![CI](https://github.com/Neo1228/Lumen/actions/workflows/ci.yml/badge.svg)](https://github.com/Neo1228/Lumen/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
@@ -17,97 +15,78 @@ Lumen is a desktop workspace built on its own retained UI framework and renderer
 
 [Documentation](https://neo1228.github.io/Lumen/) · [Install](docs/getting-started/install.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
-![Lumen workspace](docs/screenshots/home.png)
+<!-- picture: approval card, scene approval-diff -->
+![A change waiting for approval in a chat](docs/screenshots/approval-diff.png)
 
-## Features
+**Status:** early development (0.x). There is no release yet, so you build Lumen from source. It is used on macOS. CI checks Linux and Windows, but nobody has checked their windows by hand.
 
-- **Agent chat.** Streaming replies and tool timelines, per-hunk diff approval, checkpoints, Plan / Build / Full modes and parallel subagents. See [Agent chat](docs/guide/agent-chat.md).
-- **Your agents and models.** Claude Code and Codex CLI logins, provider API keys or a local Ollama server, plus a catalog of 47 agent launch modes. No model is preset. See [Agent CLIs](docs/guide/agent-clis.md).
-- **Editor and files.** Multi-cursor and split editing, Vim mode, LSP, debugging, workspace search and rich previews. See [Editor](docs/guide/editor-vim.md) and [Files](docs/guide/files.md).
-- **Terminal and Git.** PTY panes, source control with history, stashes and branches, a diff viewer with review notes, and worktree workspaces. See [Git](docs/guide/git-source-control.md).
-- **Forges and tasks.** GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Linear and Jira. See [Forge integrations](docs/guide/forge.md).
-- **Remote and mobile.** SSH hosts, a headless daemon and a phone web app with Web Push. See [Remote](docs/guide/remote-companion.md).
-- **Extensible.** Plugins, hooks, MCP, bots, automations and multi-agent orchestration. See [Plugins](docs/guide/plugins.md).
-- **Native UI.** Its own GPU renderer, keyboard-first navigation, accessibility tree, custom themes and 11 interface languages.
+## What you need
 
-## Screenshots
+- Git.
+- Rust through [rustup](https://rustup.rs). The repository pins Rust 1.100.1, and rustup downloads it on the first build.
+- macOS: the Xcode Command Line Tools (`xcode-select --install`). Linux: the [development packages](docs/getting-started/install.md#requirements). Windows: the Visual Studio C++ build tools.
+- One of these: a signed-in Claude Code or Codex CLI, an API key from a model provider, or a running Ollama server.
 
-| Workspace | Chat with background tasks |
-| --- | --- |
-| ![Workspace](docs/screenshots/home.png) | ![Chat with background tasks](docs/screenshots/chat.png) |
-
-| Diff approval | Editor tabs |
-| --- | --- |
-| ![Diff approval](docs/screenshots/approval-diff.png) | ![Editor tabs](docs/screenshots/editor-tabs.png) |
-
-| Terminal | Settings |
-| --- | --- |
-| ![Terminal](docs/screenshots/terminal.png) | ![Settings](docs/screenshots/settings.png) |
-
-| Usage and cost | Workspace board |
-| --- | --- |
-| ![Usage and cost](docs/screenshots/stats.png) | ![Workspace board](docs/screenshots/board.png) |
-
-| Live browser | Chat beside a diff |
-| --- | --- |
-| ![Live browser](docs/screenshots/browser-live.png) | ![Chat beside a diff](docs/screenshots/split-diff.png) |
-
-| Chat on a remote host | Regex search and replace |
-| --- | --- |
-| ![Chat on a remote host](docs/screenshots/remote-chat.png) | ![Workspace search with a regular expression and a replacement preview](docs/screenshots/search.png) |
-
-| Parallel subagents | Who wrote each changed line |
-| --- | --- |
-| ![Three subagents working at the same time](docs/screenshots/subagents.png) | ![Diff with agent, own and unknown line markers](docs/screenshots/diff-authors.png) |
-
-| One task in several repositories | Orchestration |
-| --- | --- |
-| ![Task dialog for three repositories](docs/screenshots/tasks.png) | ![Orchestration task graph with gates and messages](docs/screenshots/orchestration.png) |
-
-| Settings managed by an administrator | |
-| --- | --- |
-| ![Mobile settings locked by the administrator](docs/screenshots/managed-settings.png) | |
-
-The screenshots are rendered at 2x from deterministic scenes with `scripts/screenshots.sh`.
-
-## Quick start
-
-Lumen builds from source with Rust 1.100 or newer on macOS, Linux and Windows. macOS is the verified interactive target; see [Project status](#project-status). No prebuilt release exists yet; [Packaging](docs/development/packaging.md#install-a-prebuilt-release) describes the archives a release will hold.
+## Install
 
 ```sh
 git clone https://github.com/Neo1228/Lumen.git
 cd Lumen
-cargo run -p lumen
+cargo build --release -p lumen
+./target/release/lumen
 ```
 
-On first launch a three-step setup asks for a provider, a project folder and a permission ([First run](docs/getting-started/first-run.md)). Lumen offers the providers it finds: a signed-in Claude Code or Codex CLI, an API key such as `OPENGATEWAY_API_KEY`, or a running Ollama server.
+On Windows the last line is `.\target\release\lumen.exe`. The first build takes several minutes. [Install and build](docs/getting-started/install.md) covers updates, data folders and packaging.
 
-The same binary runs headlessly:
+## First start
 
-```sh
-cargo run -p lumen -- status --json
-cargo run -p lumen -- ask --workspace /path/to/repo --new "summarize this repository"
-cargo run -p lumen -- --snap out.png --size 1568x1005 --scale 2
-```
+Lumen opens a **Welcome to Lumen** card with three steps.
 
-See the [CLI reference](docs/reference/cli.md).
+1. **Connect a provider.** Pick what Lumen found on your computer. A row that is not ready has an **Install**, **Sign in** or **Add key** button.
+2. **Open a folder.** Type the path of your project, then press **Open folder**.
+3. **When should an agent ask you?** Keep **Ask first**, then press **Finish**.
 
-## Security defaults
+## First task
 
-- New profiles start with the permission **Ask first**: edits and commands wait for a per-call decision in an approval card.
-- Workspace `.lumen/hooks.json` and `.lumen/mcp.json` do not run until content-hash trust is granted with `/hooks trust` or `/mcp trust`.
-- The file viewer, editor, and agent tools block `.env`, `.git`, `.ssh`, key files, and credential files.
-- `lumen remote`, `lumen companion`, and `lumen serve` bind to loopback by default. Plain HTTP on a non-loopback address is refused without an explicit flag.
-- Telemetry and crash reporting are local-first and opt-in. Nothing is sent until you opt in; if an upload endpoint is configured, opted-in events/reports may be sent to it. Telemetry lives under `telemetry/` (`events.jsonl`, `outbox.jsonl`, `settings.json`), crash reports under `crashes/` (`reports.json`, `breadcrumbs.json`, up to 5 redacted reports) with `crashes/settings.json` for the optional endpoint; `crash.json` is the local panic record.
+1. Type a request in the message box and press `Enter`.
+2. When a card asks, read the change or command, then press **Allow** or **Deny**.
+3. To take back the file changes of the last reply, press **Undo changes** on its card, then **Confirm undo**.
 
-## Project status
+The [ten-minute tutorial](docs/guide/first-agent-task.md) does this in an empty folder, so your own files are not touched.
 
-Lumen is in early development (0.x).
+## What the agent may do
 
-- The verified interactive target is macOS. CI tests macOS, Linux and Windows; the release workflow builds and verifies the Windows archive; interactive Windows support is not yet verified.
-- On macOS and Linux a background daemon keeps terminal shells running after the app quits. On Windows they stop by default, and restored tabs show as `restored-stopped`.
-- LSP covers diagnostics, definition, references, symbols, formatting, and rename; DAP covers breakpoints, stack, variables, and evaluation. Advanced debug visualizations and large multi-root editing remain outside scope.
-- Cloud sync, hosted review webhooks, and native mobile shells are not implemented.
+Change the permission with the control beside the message box.
+
+| Permission | What happens |
+| --- | --- |
+| **Plan only** | Reads and makes a plan. Nothing changes unless you allow it |
+| **Ask first** (default) | Asks before edits and commands |
+| **Edit freely** | Edits project files without asking. Commands, deletions and secret files still ask |
+| **Run without asking** | Edits and commands run without asking |
+| **Full access** | The same, also outside the project |
+
+Rules, secrets and leaving the sandbox still ask under every permission. Some external agents (ACP) decide themselves what they ask about. **Custom** means that the two settings behind this control do not match a named permission.
+
+**Settings → Agents → Command sandbox** limits what the shell commands Lumen runs for agents can reach. A new installation has it on (**Workspace**) on macOS and on Linux where `bwrap` works. It does not limit Claude Code or Codex CLI, which run their own commands. See [Command sandbox](docs/guide/agent-chat.md#command-sandbox).
+
+Also by default:
+
+- Hooks and MCP servers from a project's `.lumen/` folder do not run until you trust them.
+- Lumen's file viewer, editor and built-in agent tools block `.env`, `.git`, `.ssh`, key files and credential files.
+- `lumen remote`, `lumen companion` and `lumen serve` listen on this computer only, unless you say otherwise.
+
+## Your data
+
+Lumen keeps its data on your computer: in `~/.lumen` on macOS, and in [these folders](docs/getting-started/install.md#where-your-data-is-kept) elsewhere. The usage log stays on your computer unless you add a server address yourself. Your prompts and the files an agent reads go to the model provider you chose.
+
+## Where to go next
+
+- [Documentation](https://neo1228.github.io/Lumen/) and [all guides](docs/README.md)
+- [Chat with an agent](docs/guide/agent-chat.md), [workspaces and worktrees](docs/guide/workspaces-worktrees.md), [Git](docs/guide/git-source-control.md)
+- [The phone page](docs/guide/phone-app.md), [remote computers](docs/guide/remote-companion.md)
+- [Keyboard shortcuts](docs/reference/shortcuts.md), [command line](docs/reference/cli.md)
+- [Security model](docs/architecture/security.md)
 
 ## Contributing
 

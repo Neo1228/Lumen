@@ -1,49 +1,93 @@
 # Install and build
 
-Build Lumen from source, then run the desktop app, headless renderer, or CLI from the same binary.
+There is no release yet: no download, no Homebrew cask and no winget package. Build Lumen from source.
 
 ## Requirements
 
 | Item | Requirement |
 | --- | --- |
-| Rust | `1.100` or newer, edition 2024 (source builds only) |
-| Platform | macOS, Linux, or Windows (interactive verification target: macOS) |
-| Graphics | A wgpu-capable GPU. Headless snapshots also use offscreen wgpu |
-| Optional tools | `git`, `rg` (ripgrep; faster workspace search), `gh` or `glab`, language servers, debug adapters, Chrome or Chromium |
+| Rust | 1.100.1, pinned in `rust-toolchain.toml`. [rustup](https://rustup.rs) downloads it on the first build |
+| Git | To get the source, and for source control in the app |
+| System | macOS (used daily), Linux, or Windows. The Linux and Windows windows have not been checked by hand. See [platform support](../development/platforms.md) |
+| macOS | Xcode Command Line Tools: `xcode-select --install` |
+| Windows | Visual Studio C++ build tools |
+| Graphics | A GPU that wgpu supports |
+| Agent | A signed-in Claude Code or Codex CLI, an API key, or a running Ollama server |
 
-Linux runtime libraries: the `.deb` declares `libc6, libgcc-s1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libxcb1, libxext6, libxrandr2, libxcursor1, libxi6, libxinerama1, libfontconfig1, libvulkan1, libegl1, libgl1, libasound2t64 | libasound2, ca-certificates`. The AppImage does not bundle them, so install at least Vulkan/EGL/Mesa, X11/XCB/Wayland, xkbcommon, fontconfig and ALSA libraries on a bare system.
-
-Source builds on Linux need the following development packages.
+On Debian or Ubuntu, install the development packages first:
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y pkg-config libx11-dev libxkbcommon-dev \
-  libwayland-dev libxcb1-dev libasound2-dev
+sudo apt-get install -y pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev \
+  libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
 ```
 
-## Build from source
+For the command sandbox on Linux, also install `bubblewrap`.
 
-Check out the repository into a local directory, then build:
+## Build and start
+
+1. Get the source.
+
+   ```sh
+   git clone https://github.com/Neo1228/Lumen.git
+   cd Lumen
+   ```
+
+2. Build.
+
+   ```sh
+   cargo build --release -p lumen
+   ```
+
+3. Start Lumen.
+
+   ```sh
+   ./target/release/lumen
+   ```
+
+   On Windows, run `.\target\release\lumen.exe`.
+
+Then follow [First run](first-run.md) or the [tutorial](../guide/first-agent-task.md).
+
+## Update
+
+A build from source does not install updates itself. To update, quit Lumen, then run in the source folder:
 
 ```sh
-cd lumen
-cargo build -p lumen
+git pull
+cargo build --release -p lumen
 ```
+
+[Updates](../guide/updates.md) describes how a release build updates itself.
+
+## Where your data is kept
+
+| System | Folder |
+| --- | --- |
+| macOS | `~/.lumen` |
+| Linux | `~/.local/share/lumen/lumen` |
+| Windows | `%APPDATA%\lumen\lumen` |
+
+`LUMEN_HOME` or `XDG_DATA_HOME` moves it. See [Configuration](configuration.md).
+
+### From an older build on macOS
+
+Older builds kept data in `~/.hearth/lumen`. Lumen does not read that folder. Quit Lumen, then move it:
+
+```sh
+test ! -e ~/.lumen && mv ~/.hearth/lumen ~/.lumen
+```
+
+If `~/.lumen` already exists, the command does nothing. Rename `~/.lumen` first if you want the old data in its place.
+
+## Build commands
 
 | Task | Command |
 | --- | --- |
 | Debug build | `cargo build -p lumen` |
-| Release build | `cargo build -p lumen --release` |
-| Launch desktop app | `cargo run -p lumen` |
+| Start a debug build | `cargo run -p lumen` |
 | CLI help | `cargo run -p lumen -- help` |
 | Run all tests | `cargo test --workspace` |
-
-When the project-local `.local/` toolchain and offline cache exist, build offline.
-
-```sh
-CARGO_HOME="$PWD/.local/cargo" PATH="$PWD/.local/cargo/bin:$PWD/.local/toolchain/bin:$PATH" \
-  cargo build --offline -p lumen
-```
 
 ## Optional tools
 
