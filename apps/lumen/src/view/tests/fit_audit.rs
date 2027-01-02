@@ -523,10 +523,16 @@ pub(super) fn audit_runtime(
             );
         }
         // 10 px is the text of the miniature windows of Settings > Agents, and of nothing else.
-        // Scrolled out of the window, the miniature is not drawn and has no key.
-        let hidden = text.rect.y + text.rect.h <= 0.0;
-        let miniature =
-            (size - 10.0).abs() < 0.05 && (hidden || key.contains("settings.agents.surface."));
+        // Scrolled above the window of that page, the miniature has no hit target to name it.
+        let scrolled_out = text.rect.y + text.rect.h <= 0.0
+            && key == "unkeyed"
+            && hits.iter().any(|hit| {
+                hit.key
+                    .as_deref()
+                    .is_some_and(|key| key.contains("settings.agents."))
+            });
+        let miniature = (size - 10.0).abs() < 0.05
+            && (scrolled_out || key.contains("settings.agents.surface."));
         if !miniature
             && !TYPE_SCALE
                 .iter()
