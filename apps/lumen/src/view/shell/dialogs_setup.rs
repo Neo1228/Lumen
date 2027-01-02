@@ -185,7 +185,7 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
         .child(
             row()
                 .size(
-                    Size::Fixed(24.0),
+                    Size::Fixed(crate::view::widgets::frame::CLOSE_SIZE),
                     Size::Fixed(CONTROL_COMPACT + crate::view::widgets::frame::CLOSE_TOP),
                 )
                 .padding(edges(0.0, crate::view::widgets::frame::CLOSE_TOP, 0.0, 0.0))

@@ -108,9 +108,7 @@ fn dialog_violations(hits: &[HitTarget], root: usize, focused: Option<&str>) -> 
         if is_close && !popover {
             let right = panel.shape.x + panel.shape.w - (hit.shape.x + hit.shape.w);
             let top = hit.shape.y - panel.shape.y;
-            if !(near(right, CLOSE_RIGHT) || near(right, CLOSE_RIGHT + 1.0))
-                || !(near(top, CLOSE_TOP) || near(top, CLOSE_TOP + 1.0))
-            {
+            if !near(right, CLOSE_RIGHT) || !near(top, CLOSE_TOP) {
                 out.push(format!("close {} at right {right} top {top}", key_of(hit)));
             }
         }
@@ -133,6 +131,15 @@ fn dialog_violations(hits: &[HitTarget], root: usize, focused: Option<&str>) -> 
             }
         }
     }
+    out.extend(order_violations(hits, root));
+    let field = |h: &&HitTarget| matches!(role_of(h), "textbox" | "searchbox" | "combobox");
+    if let Some(focused) = focused
+        && !popover
+        && inside.iter().any(|h| h.focusable && field(h))
+        && !inside.iter().any(|h| key_of(h) == focused && field(h))
+    {
+        out.push(format!("focus skips the first field for {focused}"));
+    }
     match focused {
         _ if popover => {}
         None => out.push("no focus start".to_owned()),
@@ -146,6 +153,44 @@ fn dialog_violations(hits: &[HitTarget], root: usize, focused: Option<&str>) -> 
         }
     }
     out
+}
+
+/// In a footer the way out stands before the main action; another choice may stand first.
+fn order_violations(hits: &[HitTarget], root: usize) -> Vec<String> {
+    const OUT: &[&str] = &["cancel", "close", "back", "dismiss", "no"];
+    const ACT: &[&str] = &[
+        "accept", "allow", "confirm", "create", "go", "insert", "run", "save", "send", "submit",
+        "yes",
+    ];
+    let verb = |hit: &HitTarget| {
+        key_of(hit)
+            .rsplit('.')
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let mut footer: Vec<&HitTarget> = hits
+        .iter()
+        .filter(|h| h.press && role_of(h) == "button" && under(hits, h, root))
+        .filter(|h| {
+            hits.iter()
+                .enumerate()
+                .any(|(i, f)| key_of(f) == "frame.footer" && under(hits, h, i))
+        })
+        .collect();
+    footer.sort_by(|a, b| a.shape.x.total_cmp(&b.shape.x));
+    let main_act = footer.iter().rposition(|h| ACT.contains(&verb(h).as_str()));
+    let last_out = footer.iter().rposition(|h| OUT.contains(&verb(h).as_str()));
+    match (main_act, last_out) {
+        (Some(act), Some(out)) if act < out => {
+            vec![format!(
+                "footer order: {} stands before {}",
+                key_of(footer[act]),
+                key_of(footer[out])
+            )]
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// The header of a full page keeps the title and the close button where all pages do.
@@ -243,4 +288,20 @@ fn a_hand_built_dialog_is_caught() {
     let found = dialog_violations(&[panel], 0, None);
     assert!(found.iter().any(|f| f.contains("width 473")), "{found:?}");
     assert!(found.iter().any(|f| f == "no frame.title"), "{found:?}");
+}
+
+/// Closing a dialog puts focus back on what opened it.
+#[test]
+fn focus_returns_to_the_opener() {
+    let dir = temp_dir("frames-return");
+    let state = State::new_with_data_dir(dir.join("data"));
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    runtime.focus_next();
+    let opener = runtime.focused_key().map(str::to_owned);
+    assert!(opener.is_some());
+    runtime.state_mut().open_about_dialog();
+    runtime.frame(0.0);
+    assert_eq!(runtime.focused_key(), Some("about.check"));
+    assert!(closes_on_escape(&mut runtime, "about.dialog"));
+    assert_eq!(runtime.focused_key().map(str::to_owned), opener);
 }

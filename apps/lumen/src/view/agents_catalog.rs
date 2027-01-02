@@ -144,7 +144,8 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
         .align(Align::Center)
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
+                .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H + SPACE_2XS))
+                .padding(edges(0.0, SPACE_2XS, 0.0, 0.0))
                 .gap(SPACE_XS)
                 .child(
                     El::text(title.clone(), FS_TITLE, fg_text())

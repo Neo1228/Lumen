@@ -27,7 +27,7 @@ pub(in crate::view) const CLOSE_SIZE: f32 = 28.0;
 /// Padding of that header: the title 24 from the left and top, the close button 12 from
 /// the right edge, its centre on the title's.
 pub(in crate::view) fn header_pad() -> Edges {
-    edges(SPACE_3XL, SPACE_3XL, CLOSE_RIGHT, SPACE_XL)
+    edges(SPACE_3XL, CLOSE_TOP, CLOSE_RIGHT, SPACE_LG + SPACE_2XS)
 }
 
 /// The header of a dialog whose body runs to the panel's edges: title and close button.
@@ -47,7 +47,7 @@ pub(in crate::view) fn header(panel_w: f32, title: &str, close: El) -> El {
 
 /// Put the close button of a padded panel `panel_w` wide where every dialog has it.
 pub(in crate::view) fn pinned(close: El, panel_w: f32) -> El {
-    let edge = SPACE_3XL + 1.0;
+    let edge = SPACE_3XL;
     close.absolute(panel_w - CLOSE_SIZE - CLOSE_RIGHT - edge, CLOSE_TOP - edge)
 }
 

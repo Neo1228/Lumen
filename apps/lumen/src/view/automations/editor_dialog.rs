@@ -286,7 +286,12 @@ fn editor_footer(state: &State, dialog_w: f32, footer_h: f32) -> El {
     row()
         .key("frame.footer")
         .size(Size::Fixed(dialog_w), Size::Fixed(footer_h))
-        .padding(edges(SPACE_2XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(
+            crate::view::theme::SPACE_3XL,
+            0.0,
+            crate::view::theme::SPACE_3XL,
+            0.0,
+        ))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(note)
