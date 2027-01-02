@@ -2,7 +2,9 @@
 //! takes. The rules and their sources are in `docs/design/frames.md`.
 
 use crate::view::prelude::*;
-use crate::view::theme::{LINE_H_TITLE, SPACE_2XS, SPACE_3XL, SPACE_LG, SPACE_XL, edges};
+use crate::view::theme::{
+    FS_TITLE, LINE_H_TITLE, SPACE_2XS, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_XL, edges, fg_text,
+};
 use lumen_framework::AccessInfo;
 
 /// Space kept between a dialog panel and the window edge.
@@ -26,6 +28,21 @@ pub(in crate::view) const CLOSE_SIZE: f32 = 28.0;
 /// the right edge, its centre on the title's.
 pub(in crate::view) fn header_pad() -> Edges {
     edges(SPACE_3XL, SPACE_3XL, CLOSE_RIGHT, SPACE_XL)
+}
+
+/// The header of a dialog whose body runs to the panel's edges: title and close button.
+pub(in crate::view) fn header(panel_w: f32, title: &str, close: El) -> El {
+    let words = El::text(title.to_owned(), FS_TITLE, fg_text())
+        .semibold()
+        .key("frame.title")
+        .size(Size::Grow(1.0), Size::Fixed(LINE_H_TITLE));
+    row()
+        .size(Size::Fixed(panel_w), Size::Fixed(HEADER_H))
+        .padding(header_pad())
+        .align(Align::Center)
+        .gap(SPACE_MD)
+        .child(words)
+        .child(close)
 }
 
 /// Put the close button of a padded panel `panel_w` wide where every dialog has it.

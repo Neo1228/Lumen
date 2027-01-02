@@ -44,6 +44,7 @@ Core	apps/lumen/src/main.rs
 Core	apps/lumen/src/view/mod.rs
 Core	apps/lumen/src/view/prelude.rs
 Core	apps/lumen/src/view/tests/fit_*
+Core	apps/lumen/src/view/tests/frames.rs
 Core	apps/lumen/src/view/tests/a11y.rs
 Core	apps/lumen/src/view/tests/mod.rs
 Core	apps/lumen/src/view/tests/placeholders.rs

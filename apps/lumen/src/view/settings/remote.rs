@@ -519,7 +519,6 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
 
 /// Add remote host modal opened by the Add host actions, or the question `ssh` is asking.
 pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: f32) -> Option<El> {
-    use crate::view::theme::fg_text;
     use crate::view::widgets::{dialog_surface, modal_overlay, scrim};
     if let Some(dialog) = askpass_overlay(state, width, height) {
         return Some(dialog);
@@ -544,25 +543,13 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         "Add host"
     });
     let submit = tr(if editing { "Save" } else { "Add" });
-    let header = row()
-        .size(
-            Size::Fixed(panel_w),
-            Size::Fixed(crate::view::widgets::frame::HEADER_H),
-        )
-        .align(Align::Center)
-        .padding(crate::view::widgets::frame::header_pad())
-        .child(
-            El::text(title, FS_TITLE, fg_text())
-                .semibold()
-                .key("frame.title")
-                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
-        )
-        .child(crate::view::widgets::controls::dialog_close(
-            state,
-            "settings.remote.dialog.close",
-            &tr("Close"),
-            |s| s.settings_remote_dialog_close(),
-        ));
+    let close = crate::view::widgets::controls::dialog_close(
+        state,
+        "settings.remote.dialog.close",
+        &tr("Close"),
+        |s| s.settings_remote_dialog_close(),
+    );
+    let header = crate::view::widgets::frame::header(panel_w, &title, close);
     let field_col = |label: &str, field: SettingsField, placeholder: &str, desc: &str| {
         let lines = crate::view::text::wrap_help(desc, FS_CAPTION, inner_w);
         let mut col_el = col()

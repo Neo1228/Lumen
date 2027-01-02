@@ -2,9 +2,9 @@
 
 use super::*;
 use crate::view::theme::{
-    CONTROL, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY,
-    LINE_H_SMALL, LINE_H_TITLE, RADIUS_LG, RADIUS_MD, RADIUS_XS, SCRIM_ALPHA, SPACE_2XL, SPACE_LG,
-    SPACE_MD, SPACE_XL, SPACE_XS, control_border, divider, edges, fg_text, muted,
+    CONTROL, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, ICON_MD, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_XS, SCRIM_ALPHA, SPACE_2XL, SPACE_LG, SPACE_MD,
+    SPACE_XL, SPACE_XS, control_border, divider, edges, fg_text, muted,
 };
 
 pub(in crate::view) fn bots_templates_overlay(
@@ -108,21 +108,7 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
         &tr("Close"),
         |s: &mut State| s.bots_close_new(),
     );
-    let header = row()
-        .size(
-            Size::Fixed(panel_w),
-            Size::Fixed(crate::view::widgets::frame::HEADER_H),
-        )
-        .padding(crate::view::widgets::frame::header_pad())
-        .align(Align::Center)
-        .gap(SPACE_MD)
-        .child(
-            El::text(title.clone(), FS_TITLE, fg_text())
-                .semibold()
-                .key("frame.title")
-                .size(Size::Grow(1.0), Size::Fixed(LINE_H_TITLE)),
-        )
-        .child(close);
+    let header = crate::view::widgets::frame::header(panel_w, &title, close);
     let avatar_n = state.bots_new_avatar();
     let picture = crate::view::widgets::press::Pressable::new(
         "bots.new.picture",
@@ -259,21 +245,7 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
         &tr("Close"),
         |s: &mut State| s.bots_close_import(),
     );
-    let header = row()
-        .size(
-            Size::Fixed(panel_w),
-            Size::Fixed(crate::view::widgets::frame::HEADER_H),
-        )
-        .padding(crate::view::widgets::frame::header_pad())
-        .align(Align::Center)
-        .gap(SPACE_MD)
-        .child(
-            El::text(title.clone(), FS_TITLE, fg_text())
-                .semibold()
-                .key("frame.title")
-                .size(Size::Grow(1.0), Size::Fixed(LINE_H_TITLE)),
-        )
-        .child(close);
+    let header = crate::view::widgets::frame::header(panel_w, &title, close);
     let source_btn = crate::view::widgets::press::Pressable::new(
         "bots.import.source",
         format!("{} {source}", tr("settings_a.bot_import.from")),
@@ -428,18 +400,7 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
         &tr("Close"),
         |s: &mut State| s.bots_close_share(),
     );
-    let header = row()
-        .size_px(panel_w, crate::view::widgets::frame::HEADER_H)
-        .padding(crate::view::widgets::frame::header_pad())
-        .align(Align::Center)
-        .gap(SPACE_MD)
-        .child(
-            El::text(title.clone(), FS_TITLE, fg_text())
-                .semibold()
-                .key("frame.title")
-                .size(Size::Grow(1.0), Size::Fixed(LINE_H_TITLE)),
-        )
-        .child(close);
+    let header = crate::view::widgets::frame::header(panel_w, &title, close);
     let check = |key: String, label: String, on: bool, press: fn(&mut State)| {
         let text = El::text(label.clone(), FS_BODY, fg_text())
             .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY));
