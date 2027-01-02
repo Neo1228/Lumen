@@ -42,8 +42,12 @@ pub fn claim_data_folder(folder: &Path) {
 #[must_use]
 pub fn take_unreadable_in(data_dir: &Path) -> Vec<PathBuf> {
     let claimed = CLAIMED.lock().unwrap_or_else(PoisonError::into_inner);
+    // A claimed folder that holds this state's own data folder says nothing about whose it is.
     let theirs = |path: &Path| {
-        !path.starts_with(data_dir) && claimed.iter().any(|folder| path.starts_with(folder))
+        !path.starts_with(data_dir)
+            && claimed
+                .iter()
+                .any(|folder| path.starts_with(folder) && !data_dir.starts_with(folder))
     };
     let mut found = UNREADABLE.lock().unwrap_or_else(PoisonError::into_inner);
     let (kept, taken) = std::mem::take(&mut *found)

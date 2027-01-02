@@ -81,3 +81,14 @@ fn a_turn_reads_its_gates_from_the_data_folder_of_its_state() {
     }
     assert_eq!(folder(), Some(state.host.data_dir.clone()));
 }
+
+#[test]
+fn a_damaged_store_of_another_tests_folder_reaches_no_state() {
+    let (mut state, _dir) = fresh_state("shared-store-none");
+    let loose = lumen_common::testutil::TestDir::new("shared-store-loose");
+    let store = loose.join("loose-check.json");
+    assert!(fs::write(&store, "{").is_ok());
+    lumen_core::fsutil::preserve_corrupt(&store);
+    state.tick();
+    assert!(!state.status.contains("loose-check"), "{}", state.status);
+}

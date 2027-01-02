@@ -223,6 +223,8 @@ pub fn sh_wait_until(condition: &str) -> String {
 impl TestDir {
     /// Take over an existing directory.
     fn own(path: PathBuf) -> Self {
+        // A store that breaks in it is this test's, not that of another test's state.
+        crate::store_file::claim_data_folder(&path);
         let owned = Arc::new(Owned {
             path: path.clone(),
             _folders: crate::scratch::ProcessFolders::hold(),
@@ -275,6 +277,7 @@ impl TestDir {
     #[must_use]
     pub fn canonical(mut self) -> Self {
         if let Ok(path) = crate::paths::canonicalize(&self.path) {
+            crate::store_file::claim_data_folder(&path);
             self.path = path;
         }
         self

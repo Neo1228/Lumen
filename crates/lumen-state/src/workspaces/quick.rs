@@ -564,13 +564,7 @@ mod tests {
 
     #[test]
     fn oversized_files_and_extra_rows_are_bounded() {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-quick-{}-{}",
-            std::process::id(),
-            lumen_core::timeutil::now_secs()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-quick", "big");
         let path = dir.join(FILE);
         let _ = std::fs::write(&path, "x".repeat((MAX_BYTES + 10) as usize));
         assert!(QuickState::load(&dir).commands.is_empty());
@@ -585,7 +579,6 @@ mod tests {
         let _ = std::fs::write(&path, serde_json::to_string(&rows).unwrap_or_default());
         let loaded = QuickState::load(&dir);
         assert_eq!(loaded.commands.len(), MAX_QUICK_COMMANDS);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
