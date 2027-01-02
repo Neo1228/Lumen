@@ -523,7 +523,7 @@ impl PluginProcess {
     }
 
     /// A pipe that a helper of the plugin keeps open.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn hold_a_pipe_open(&self) {
         self.readers.fetch_add(1, Ordering::SeqCst);
     }

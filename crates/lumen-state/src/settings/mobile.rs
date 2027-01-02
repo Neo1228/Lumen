@@ -12,7 +12,7 @@ use std::time::Instant;
 use lumen_companion::mdns::{self, Advertiser, MdnsTool, ServiceRecord};
 use lumen_companion::pwa::{
     CompanionConfig, CompanionServer, DEFAULT_PORT, PAIRING_TTL_MINUTES, PairedDevice, TlsMode,
-    list_paired_devices, revoke_paired_device, start_for_tailnet,
+    list_paired_devices, revoke_paired_device, start_for_tailnet, start_when_free,
 };
 use lumen_companion::tailnet::{Diagnosis, diagnose};
 use lumen_companion::tailscale::{self, TailscaleStatus};

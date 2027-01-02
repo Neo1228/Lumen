@@ -1,7 +1,7 @@
 //! The stdio protocol and supervision, against the test binary acting as a fake plugin.
 
 use super::fakeplugin::spec;
-use super::process::{PluginProcess, stop_together};
+use super::process::PluginProcess;
 use super::testkit::{FakeNet, fixture};
 use serde_json::json;
 use std::sync::Arc;
@@ -9,6 +9,7 @@ use std::time::Duration;
 
 #[cfg(unix)]
 mod unix {
+    use super::super::process::stop_together;
     use super::*;
 
     #[test]
@@ -86,11 +87,8 @@ mod unix {
     #[test]
     fn plugins_are_stopped_side_by_side() {
         let limit = Duration::from_secs(2);
-        let fixtures: Vec<_> = (0..3)
+        let processes: Vec<_> = (0..3)
             .map(|_| fixture(json!([]), "1.0", json!({}), FakeNet::default()))
-            .collect();
-        let processes: Vec<_> = fixtures
-            .into_iter()
             .map(|f| {
                 let spec = spec("deaf", &f.dir, &f.dir);
                 let started = PluginProcess::start(&spec, Arc::new(f.ctx));

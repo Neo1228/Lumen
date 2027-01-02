@@ -215,6 +215,29 @@ pub fn start(config: CompanionConfig) -> Result<CompanionServer, String> {
     start_for_tailnet(config, Vec::new())
 }
 
+/// [`start_for_tailnet`], trying again for `wait` while the port is still taken. `Err(None)`: it
+/// stayed taken. It blocks: not for the interface thread.
+///
+/// # Errors
+/// Any other failure of the start, as text.
+pub fn start_when_free(
+    config: &CompanionConfig,
+    logins: &[String],
+    wait: Duration,
+) -> Result<CompanionServer, Option<String>> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match start_for_tailnet(config.clone(), logins.to_vec()) {
+            Ok(server) => return Ok(server),
+            Err(err) if TcpListener::bind(&config.bind).is_ok() => return Err(Some(err)),
+            Err(_taken) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(_taken) => return Err(None),
+        }
+    }
+}
+
 /// [`start`] for a loopback listener behind `tailscale serve`: a request that came through the
 /// proxy is answered only when its `Tailscale-User-Login` header is one of `logins`. An empty
 /// list checks nothing. The header only ever narrows access; pairing is still required.

@@ -18,23 +18,6 @@ pub(super) struct Restart {
 /// How long a restart waits for its port.
 const PORT_WAIT: Duration = Duration::from_secs(2);
 
-fn start_when_free(
-    config: &CompanionConfig,
-    logins: &[String],
-) -> Result<CompanionServer, Option<String>> {
-    let deadline = Instant::now() + PORT_WAIT;
-    loop {
-        match start_for_tailnet(config.clone(), logins.to_vec()) {
-            Ok(server) => return Ok(server),
-            Err(err) if std::net::TcpListener::bind(&config.bind).is_ok() => return Err(Some(err)),
-            Err(_taken) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(_taken) => return Err(None),
-        }
-    }
-}
-
 /// Whether the companion was on, so the next run turns it on again.
 pub(super) const SERVER_FILE: &str = "companion-server.json";
 
@@ -209,7 +192,7 @@ impl State {
                 if let Some(old) = old {
                     old.stop();
                 }
-                start_when_free(&config, &logins)
+                start_when_free(&config, &logins, PORT_WAIT)
             }),
             serving,
             network,
@@ -299,7 +282,7 @@ impl State {
         mobile.restart = None;
         if !cancelled {
             let waiting = lumen_i18n::tr("state.msg.companion_restarting");
-            let announce = self.status.to_string() == waiting;
+            let announce = self.status == waiting;
             self.mobile_started(result, network, serving, announce);
         }
         true
