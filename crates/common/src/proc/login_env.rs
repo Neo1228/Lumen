@@ -349,6 +349,15 @@ mod tests {
 
     #[test]
     fn the_window_never_waits_and_background_readers_wait_for_the_shell() {
+        // The overlay is the process's and this test changes it for good: in a process of its
+        // own, so that no other test of `cargo test` starts programs with its `PATH`.
+        if crate::testutil::rerun_with_env(
+            module_path!(),
+            "the_window_never_waits_and_background_readers_wait_for_the_shell",
+            &[],
+        ) {
+            return;
+        }
         // Nothing begun: no overlay, nothing waits.
         assert!(!pending());
         assert!(overlay_vars().is_empty());
