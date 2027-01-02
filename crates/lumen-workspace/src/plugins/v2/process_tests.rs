@@ -1,7 +1,7 @@
 //! The stdio protocol and supervision, against the test binary acting as a fake plugin.
 
 use super::fakeplugin::spec;
-use super::process::PluginProcess;
+use super::process::{PluginProcess, stop_together};
 use super::testkit::{FakeNet, fixture};
 use serde_json::json;
 use std::sync::Arc;
@@ -67,6 +67,41 @@ mod unix {
             "{:?}",
             logs.last()
         );
+    }
+
+    #[test]
+    fn a_plugin_that_is_gone_is_not_waited_for_again() {
+        let f = fixture(json!([]), "1.0", json!({}), FakeNet::default());
+        let ctx = Arc::new(f.ctx);
+        let Ok(process) = PluginProcess::start(&spec("echo", &f.dir, &f.dir), ctx) else {
+            panic!("start");
+        };
+        process.kill();
+        process.hold_a_pipe_open();
+        let started = std::time::Instant::now();
+        process.kill();
+        assert!(started.elapsed() < Duration::from_millis(250));
+    }
+
+    #[test]
+    fn plugins_are_stopped_side_by_side() {
+        let limit = Duration::from_secs(2);
+        let fixtures: Vec<_> = (0..3)
+            .map(|_| fixture(json!([]), "1.0", json!({}), FakeNet::default()))
+            .collect();
+        let processes: Vec<_> = fixtures
+            .into_iter()
+            .map(|f| {
+                let spec = spec("deaf", &f.dir, &f.dir);
+                let started = PluginProcess::start(&spec, Arc::new(f.ctx));
+                (f.dir, started.unwrap_or_else(|err| panic!("{err}")))
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        stop_together(processes.iter().map(|(_, process)| process), limit);
+        // One after another they would take the limit three times.
+        assert!(started.elapsed() < limit * 2, "{:?}", started.elapsed());
+        assert!(processes.iter().all(|(_, process)| !process.is_alive()));
     }
 
     #[test]

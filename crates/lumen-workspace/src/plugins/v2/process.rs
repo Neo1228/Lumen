@@ -157,6 +157,8 @@ pub struct PluginProcess {
     ended_here: AtomicBool,
     /// The pipe readers that still run; each writes the log file.
     readers: Arc<AtomicUsize>,
+    /// [`Self::kill`] has reaped the child and waited for the readers.
+    gone: AtomicBool,
 }
 
 fn push_log(logs: &Mutex<VecDeque<String>>, file: Option<&PathBuf>, line: &str) {
@@ -333,6 +335,7 @@ impl PluginProcess {
             alive,
             ended_here: AtomicBool::new(false),
             readers,
+            gone: AtomicBool::new(false),
         };
         let init = json!({
             "hostApi": format!("{}.{}", super::manifest::HOST_API.0, super::manifest::HOST_API.1),
@@ -500,6 +503,10 @@ impl PluginProcess {
             .child
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Dropping a stopped plugin ends it again: nothing is left to wait for.
+        if self.gone.load(Ordering::SeqCst) {
+            return;
+        }
         if matches!(child.try_wait(), Ok(None)) {
             self.ended_here.store(true, Ordering::SeqCst);
         }
@@ -512,6 +519,13 @@ impl PluginProcess {
         while self.readers.load(Ordering::SeqCst) > 0 && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }
+        self.gone.store(true, Ordering::SeqCst);
+    }
+
+    /// A pipe that a helper of the plugin keeps open.
+    #[cfg(test)]
+    pub(super) fn hold_a_pipe_open(&self) {
+        self.readers.fetch_add(1, Ordering::SeqCst);
     }
 
     /// Ask the plugin to shut down, then make sure it is gone.
@@ -527,6 +541,23 @@ impl PluginProcess {
         }
         self.kill();
     }
+}
+
+/// Stop them side by side: however many there are, quitting waits for the slowest one only.
+pub(super) fn stop_together<'a>(
+    processes: impl Iterator<Item = &'a PluginProcess>,
+    limit: Duration,
+) {
+    std::thread::scope(|scope| {
+        for process in processes {
+            let spawned = std::thread::Builder::new()
+                .name("plugin-stop".into())
+                .spawn_scoped(scope, move || process.stop_within(limit));
+            if spawned.is_err() {
+                process.stop_within(limit);
+            }
+        }
+    });
 }
 
 impl Drop for PluginProcess {

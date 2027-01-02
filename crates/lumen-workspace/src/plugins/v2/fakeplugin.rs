@@ -86,6 +86,9 @@ fn fake_plugin_main() {
                         "log",
                         &json!({"message": "initialized"}),
                     ));
+                    if mode == "deaf" {
+                        std::thread::sleep(Duration::from_secs(30));
+                    }
                     if mode == "crash-after-init" {
                         std::process::exit(4);
                     }
