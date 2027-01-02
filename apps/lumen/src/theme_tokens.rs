@@ -164,15 +164,9 @@ pub(crate) fn is_dark() -> bool {
 
 /// Geometry constants shared with `lumen_core::layout`: these re-export those the view uses.
 pub(crate) use lumen_core::layout::{APP_HEADER_H, CHAT_MAX_WIDTH, RAIL_W, STATUS_H, TAB_STRIP_H};
-pub(crate) const PILL_H: f32 = 26.0;
-/// Corner radius scale (px), from the smallest chip to the largest panel.
-pub(crate) const RADIUS_XS: f32 = 4.0;
-pub(crate) const RADIUS_SM: f32 = 6.0;
-pub(crate) const RADIUS_MD: f32 = 8.0;
-pub(crate) const RADIUS_LG: f32 = 10.0;
-pub(crate) const RADIUS_XL: f32 = 14.0;
-pub(crate) const RADIUS_2XL: f32 = 18.0;
-pub(crate) const COMPOSER_FIELD_RADIUS: f32 = RADIUS_XL;
+/// Corner radius scale (`docs/design/scale.md`).
+pub(crate) use lumen_framework::scale::{RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS};
+pub(crate) const COMPOSER_FIELD_RADIUS: f32 = RADIUS_LG;
 pub(crate) const SHELL_CARD_RADIUS: f32 = RADIUS_MD;
 
 fn mix_channel(a: u8, b: u8, percent: f32) -> u8 {

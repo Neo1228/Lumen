@@ -9,14 +9,11 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, monogram, text_width_px};
-use crate::view::theme::ICON_XS_PLUS;
-use crate::view::theme::{ALPHA_FAINT, ALPHA_SOFT, SPACE_MD, SPACE_SM};
 use crate::view::theme::{
-    ALPHA_ROW_HOVER, FS_3XS, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_SM, RADIUS_XS,
-};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, blue, composer_border, dim, divider, edges, fg_body,
-    fg_text, green, muted, over, red, yellow,
+    ALPHA_FAINT, ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER,
+    CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, blue,
+    composer_border, dim, divider, edges, fg_text, green, muted, over, red, yellow,
 };
 use crate::view::widgets::chip::{Chip, ChipTone};
 use crate::view::widgets::controls::IconButtonSpec;
@@ -30,14 +27,14 @@ use lumen_integrations::forge::{
     ProjectField, ProjectFieldValue, ProjectRow, ProjectTable as Table, picker_filter_projects,
 };
 
-const GUTTER: f32 = 24.0;
-const TOOLBAR_H: f32 = 44.0;
-const VIEWS_H: f32 = 34.0;
-const HEAD_H: f32 = 32.0;
-const ROW_H: f32 = 44.0;
-const GROUP_H: f32 = 28.0;
-const CONTROL_H: f32 = 28.0;
-const GAP: f32 = 12.0;
+const GUTTER: f32 = SPACE_3XL;
+const TOOLBAR_H: f32 = ROW_DETAIL_H;
+const VIEWS_H: f32 = CONTROL_LARGE;
+const HEAD_H: f32 = CONTROL_LARGE;
+const ROW_H: f32 = ROW_DETAIL_H;
+const GROUP_H: f32 = CONTROL;
+const CONTROL_H: f32 = CONTROL;
+const GAP: f32 = SPACE_LG;
 const ACTION_W: f32 = 36.0;
 
 macro_rules! lucide {
@@ -92,7 +89,7 @@ fn option_chip(label: &str, color: Color, width: f32) -> El {
     Chip::new(label)
         .tone(ChipTone::Tint(color))
         .width(width)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .view()
 }
 
@@ -112,16 +109,16 @@ fn avatar(login: &str) -> El {
     let color = palette[hash % palette.len()];
     let initials = monogram(login);
     row()
-        .size(Size::Fixed(20.0), Size::Fixed(20.0))
+        .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
         .fill(mix(color, t().surface, 22.0))
         .border(t().surface, 2.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .center()
         .child(
-            El::text(initials, FS_3XS, mix(t().text, color, 45.0))
+            El::text(initials, FS_CAPTION, mix(t().text, color, 45.0))
                 .semibold()
                 .fit_content()
-                .height(Size::Fixed(14.0)),
+                .height(Size::Fixed(LINE_H_SMALL)),
         )
 }
 
@@ -297,7 +294,7 @@ fn filter_field(state: &State, inner: f32, key_prefix: &str) -> El {
                 icons::svg(AppIcon::Close),
             )
             .chip(18.0)
-            .icon_size(ICON_XS_PLUS)
+            .icon_size(ICON_SM)
             .ink(if clear_hover { fg_text() } else { muted() })
             .fill(if clear_hover {
                 fg_u8(ALPHA_SOFT)
@@ -331,18 +328,18 @@ fn row_count(state: &State, key_prefix: &str) -> Option<El> {
             .role("status")
             .label(count_text.clone())
             .size(
-                Size::Fixed(label_w(&count_text, FS_TINY, true) + 16.0),
+                Size::Fixed(label_w(&count_text, FS_CAPTION, true) + 16.0),
                 Size::Fixed(20.0),
             )
             .fill(mix(muted(), t().surface, 8.0))
             .border(over(divider(), t().surface), 1.0)
-            .radius(RADIUS_LG)
+            .radius(RADIUS_MD)
             .center()
             .child(
-                El::text(count_text, FS_TINY, muted())
+                El::text(count_text, FS_CAPTION, muted())
                     .medium()
                     .fit_content()
-                    .height(Size::Fixed(15.0)),
+                    .height(Size::Fixed(LINE_H_SMALL)),
             ),
     )
 }
@@ -435,7 +432,7 @@ fn view_tabs(state: &State, main_w: f32, key_prefix: &str) -> El {
                 .build(
                     row()
                         .checked(active)
-                        .size(Size::Fixed(w), Size::Fixed(24.0))
+                        .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                         .radius(RADIUS_SM)
                         .center()
                         .child(
@@ -467,7 +464,7 @@ fn projects_body(state: &State, (main_w, body_h): (f32, f32), key_prefix: &str) 
             let key = k("projects.mutation.error");
             content = content.child(
                 row()
-                    .size(Size::Fixed(main_w), Size::Fixed(32.0))
+                    .size(Size::Fixed(main_w), Size::Fixed(CONTROL_LARGE))
                     .padding(Edges::xy(GUTTER, 0.0))
                     .child(Banner::new(&key, error, inner).build()),
             );
@@ -506,18 +503,18 @@ fn projects_body(state: &State, (main_w, body_h): (f32, f32), key_prefix: &str) 
             .label(tr("forge.projects.choose_hint"))
             .size(Size::Fixed(main_w), Size::Fixed(body_h))
             .center()
-            .gap(SPACE_SM)
+            .gap(SPACE_XS)
             .child(text_line(
                 tr("forge.projects.choose_hint"),
                 FS_BODY,
                 muted(),
-                20.0,
+                LINE_H_BODY,
             ))
             .child(text_line(
                 tr("forge.projects.choose_sub"),
                 FS_SMALL,
                 dim(),
-                18.0,
+                LINE_H_BODY,
             ))
     } else {
         col()
@@ -527,7 +524,7 @@ fn projects_body(state: &State, (main_w, body_h): (f32, f32), key_prefix: &str) 
                 tr("forge.projects.loading"),
                 FS_SMALL,
                 muted(),
-                18.0,
+                LINE_H_BODY,
             ))
     }
 }

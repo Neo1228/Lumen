@@ -37,8 +37,9 @@ pub(super) use buttons::{
 pub(super) use cards::prompt_card;
 pub(super) use forms::{SEARCH_BOX_H, input_frame, search_box, search_frame};
 pub(super) use labels::{
-    badge_pill, badge_pill_glyph, badge_pill_sized, badge_pill_width, fitted_line, fixed_label,
-    fixed_label_medium, fixed_label_semibold, keycap, paragraph, sized_label, text_line,
+    badge_pill, badge_pill_glyph, badge_pill_sized, badge_pill_width, clamped_paragraph,
+    fitted_line, fixed_label, fixed_label_medium, fixed_label_semibold, keycap, line_label,
+    line_label_medium, line_label_semibold, paragraph, sized_label, text_line,
 };
 pub(super) use marks::{dashed_outline, dot, worker_dock_dot_grid};
 pub(super) use overlay::{
@@ -84,7 +85,11 @@ impl ElExt for El {
     }
 
     fn button(self, key: impl Into<String>, label: impl Into<String>) -> Self {
-        self.key(key).role("button").label(label).focusable(true)
+        self.key(key)
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .control()
     }
 
     fn hover_wash(self, state: &State) -> Self {
@@ -119,6 +124,7 @@ pub(super) fn blank(height: f32) -> El {
 mod align_tests {
     use super::*;
     use crate::theme_tokens::set_dark;
+    use crate::view::theme::FS_CAPTION;
     use crate::view::theme::fg_text;
     use crate::view::widgets::labels::text_line_height;
 
@@ -127,7 +133,7 @@ mod align_tests {
         set_dark(true);
         let pill = badge_pill(
             "Beta",
-            10.0,
+            FS_CAPTION,
             true,
             fg_text(),
             Color::TRANSPARENT,
@@ -149,7 +155,7 @@ mod align_tests {
         let Size::Fixed(h) = pill.style.height else {
             panic!("pill height fixed");
         };
-        assert_eq!(w, badge_pill_width("Beta", 10.0, true, 5.0, false));
+        assert_eq!(w, badge_pill_width("Beta", FS_CAPTION, true, 5.0, false));
         let child = &pill.children[0];
         let Size::Fixed(child_w) = child.style.width else {
             panic!("text width fixed");
@@ -199,7 +205,7 @@ mod align_tests {
         set_dark(true);
         let pill = badge_pill_sized(
             "Beta",
-            10.0,
+            FS_CAPTION,
             true,
             fg_text(),
             Color::TRANSPARENT,

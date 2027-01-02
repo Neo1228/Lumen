@@ -4,7 +4,10 @@
 //! `index_markdown_with`); each frame then builds the blocks that overlap the viewport. The cost of
 //! a frame follows the window, not the file.
 
-use crate::view::theme::FS_3XS;
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, HAIRLINE, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD,
+    SPACE_3XL, SPACE_4XL, SPACE_LG, SPACE_MD, SPACE_XL, edges, fg_body, muted, over, t,
+};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -15,34 +18,32 @@ use crate::view::chat::select;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{SPACE_XL, edges, fg_body, muted, over, t};
 use crate::view::widgets::ElExt as _;
 
 /// Body type size of the preview.
-const BODY_SIZE: f32 = 13.0;
+const BODY_SIZE: f32 = FS_BODY;
 /// Reading column width in em.
 const MEASURE_EM: f32 = 60.0;
 /// Page padding: 32px at the sides, 24px above and below.
-const PAD_X: f32 = 32.0;
-const PAD_Y: f32 = 24.0;
-/// Front-matter card: 12px by 8px padding, 1px border, 10px label (line height 1.7), then the raw
-/// text in a box (1em margin, 14px by 18px padding, line height 1.55, a 6% white wash in dark,
-/// `#f6f8fa` in light) capped at 192px, with 16px below the card.
-const FRONT_PAD_X: f32 = 12.0;
-const FRONT_PAD_Y: f32 = 8.0;
-const FRONT_LABEL_H: f32 = 24.0;
-const FRONT_GAP: f32 = 16.0;
-const PRE_MARGIN_Y: f32 = 12.0;
-const PRE_PAD_X: f32 = 18.0;
-const PRE_PAD_Y: f32 = 14.0;
+const PAD_X: f32 = SPACE_4XL;
+const PAD_Y: f32 = SPACE_3XL;
+/// Front-matter card: a label, then the raw text in a box (a faint wash) capped at 192px,
+/// with 16px below the card.
+const FRONT_PAD_X: f32 = SPACE_LG;
+const FRONT_PAD_Y: f32 = SPACE_MD;
+const FRONT_LABEL_H: f32 = CONTROL_COMPACT;
+const FRONT_GAP: f32 = SPACE_XL;
+const PRE_MARGIN_Y: f32 = SPACE_LG;
+const PRE_PAD_X: f32 = SPACE_XL;
+const PRE_PAD_Y: f32 = SPACE_LG;
 const PRE_BORDER: f32 = 1.0;
-const PRE_RADIUS: f32 = 8.0;
-const PRE_FONT: f32 = 12.0;
-const PRE_LINE_H: f32 = 18.5;
+const PRE_RADIUS: f32 = RADIUS_MD;
+const PRE_FONT: f32 = FS_SMALL;
+const PRE_LINE_H: f32 = LINE_H_BODY;
 const PRE_MAX_H: f32 = 192.0;
 /// Height of the card around the raw text: border 2, padding 16, label 24, gap 12 and 12 below the
 /// text.
-const FRONT_CHROME_H: f32 = 2.0 + FRONT_PAD_Y * 2.0 + FRONT_LABEL_H + 12.0 + PRE_MARGIN_Y;
+const FRONT_CHROME_H: f32 = 2.0 * (HAIRLINE + FRONT_PAD_Y) + FRONT_LABEL_H + 2.0 * PRE_MARGIN_Y;
 
 /// What the cached layout was made for: the file text, the column width and the code-block wrap
 /// toggles (they change a block's height).
@@ -172,7 +173,7 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
             FRONT_PAD_X,
             FRONT_PAD_Y + PRE_MARGIN_Y,
         ))
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .radius(RADIUS_XS)
         // The border sits over the card's own wash, so the hairline is composited here rather than
         // left to the page behind it.
@@ -197,6 +198,7 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
                 row()
                     .key("md.front.toggle")
                     .role("button")
+                    .control()
                     .label(tr("editor_files.viewer.front_matter")),
             )
             .size(Size::Fixed(inner_w), Size::Fixed(FRONT_LABEL_H))
@@ -205,23 +207,18 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
             .hover_wash(state)
             .child({
                 let text = tr("editor_files.viewer.front_matter").to_uppercase();
-                let fitted = fit_text(&text, 10.0, inner_w, true);
-                let w = text_width_px(&fitted, 10.0, true).ceil().min(inner_w);
-                El::text(fitted, FS_3XS, muted())
+                let fitted = fit_text(&text, FS_CAPTION, inner_w, true);
+                let w = text_width_px(&fitted, FS_CAPTION, true).ceil().min(inner_w);
+                El::text(fitted, FS_CAPTION, muted())
                     .medium()
-                    .size(Size::Fixed(w), Size::Fixed(17.0))
+                    .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
             }),
         );
     let _ = state;
     if open {
         let mut pre = col()
             .size(Size::Fixed(inner_w), Size::Fixed(pre_h))
-            .padding(edges(
-                PRE_PAD_X,
-                PRE_PAD_Y + 2.0,
-                PRE_PAD_X,
-                PRE_PAD_Y - 2.0,
-            ))
+            .padding(edges(PRE_PAD_X, PRE_PAD_Y, PRE_PAD_X, PRE_PAD_Y))
             .radius(PRE_RADIUS)
             .fill(pre_bg)
             .border(pre_border, PRE_BORDER)

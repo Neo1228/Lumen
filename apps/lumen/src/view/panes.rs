@@ -14,6 +14,7 @@ use crate::view::settings::{
     general_sub, glyphs, integrations, mcp, mobile, orchestration, quick, remote, repo, sharing,
     shortcuts, system, tasks, usage,
 };
+use crate::view::theme::CONTROL_LARGE;
 
 const PALETTE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></svg>"#;
 const KEYBOARD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></svg>"#;
@@ -140,11 +141,11 @@ pub(in crate::view) fn page_view(kind: PageKind) -> PageView {
         orchestration as graphs, plugin_page, skills, stats,
     };
     match kind {
-        PageKind::Stats => PageView::hosted(6.0, stats::stats_body),
+        PageKind::Stats => PageView::hosted(4.0, stats::stats_body),
         PageKind::History => PageView::hosted(2.0, history::history_body),
         PageKind::Artifacts => PageView {
             rail: Some((Some(2), "rail.artifacts")),
-            ..PageView::hosted(5.0, artifacts::artifacts_body)
+            ..PageView::hosted(4.0, artifacts::artifacts_body)
         },
         PageKind::Skills => PageView {
             rail: Some((Some(3), "rail.skills")),
@@ -172,7 +173,7 @@ pub(in crate::view) fn page_view(kind: PageKind) -> PageView {
             heading: |state| state.plugin_surface_view().map(|view| view.title),
             ..PageView::hosted(0.0, plugin_page::plugin_body)
         },
-        PageKind::Evidence => PageView::hosted(6.0, evidence::evidence_body),
+        PageKind::Evidence => PageView::hosted(4.0, evidence::evidence_body),
         PageKind::Inbox => PageView::own_layout(Some((None, "rail.inbox"))),
         PageKind::Tasks => PageView::own_layout(Some((Some(0), "rail.tasks"))),
         // The rail picks the button for Settings from the open pane.
@@ -195,7 +196,7 @@ pub(in crate::view) struct InspectorView {
 }
 
 /// Height of the header and its hairline.
-const INSPECTOR_HEADER_H: f32 = 36.0;
+const INSPECTOR_HEADER_H: f32 = CONTROL_LARGE;
 
 impl InspectorView {
     fn new(

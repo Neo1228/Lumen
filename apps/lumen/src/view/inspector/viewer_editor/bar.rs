@@ -1,8 +1,10 @@
 //! The find, replace, go to line and rename bar above the editor text.
 
 use super::*;
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{SPACE_LG, SPACE_SM, SPACE_XS, TARGET_MIN};
+use crate::view::theme::{
+    ALPHA_FADED, ALPHA_MUTED, ALPHA_SOFT, ALPHA_TRACK, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_XS,
+    SPACE_MD, SPACE_SM, SPACE_XS, TARGET_MIN, fg_text,
+};
 
 pub(super) fn toggle(
     state: &State,
@@ -69,7 +71,7 @@ pub(super) fn input_box(
         )
         .padding(Edges::xy(SPACE_SM, 0.0))
         .align(Align::Center)
-        .child(El::mono(shown, 12.0, color).size(Size::Grow(1.0), Size::Fixed(16.0)))
+        .child(El::mono(shown, FS_SMALL, color).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)))
         .on_press(move |s: &mut State| s.bar_action(action))
 }
 
@@ -91,7 +93,7 @@ pub(in crate::view::inspector) fn editor_bar(state: &State, view: &BarView, widt
             first = first
                 .child(
                     El::text(tr("inspector.editor.go_to_line"), FS_SMALL, muted())
-                        .size(Size::Fixed(64.0), Size::Fixed(16.0)),
+                        .size(Size::Fixed(64.0), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(input_box(
                     &bar.goto,
@@ -106,7 +108,7 @@ pub(in crate::view::inspector) fn editor_bar(state: &State, view: &BarView, widt
             first = first
                 .child(
                     El::text(tr("inspector.editor.rename_to"), FS_SMALL, muted())
-                        .size(Size::Fixed(64.0), Size::Fixed(16.0)),
+                        .size(Size::Fixed(64.0), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(input_box(
                     &bar.query,
@@ -174,14 +176,14 @@ pub(in crate::view::inspector) fn editor_bar(state: &State, view: &BarView, widt
                 .child(
                     El::text(
                         count,
-                        FS_CAPTION,
+                        FS_SMALL,
                         if bar.error.is_some() || (view.total == 0 && !bar.query.is_empty()) {
                             t().danger
                         } else {
                             muted()
                         },
                     )
-                    .size(Size::Fixed(count_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(count_w), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(
                     bar_icon(
@@ -231,7 +233,7 @@ pub(in crate::view::inspector) fn editor_bar(state: &State, view: &BarView, widt
             BarKind::Rename => tr("inspector.editor.rename_symbol"),
         })
         .size(Size::Grow(1.0), Size::Fixed(bar.height()))
-        .padding(Edges::xy(SPACE_LG, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .fill(fg_u8(ALPHA_SOFT))
         .child(first);
     if bar.kind == BarKind::Replace {
@@ -278,11 +280,11 @@ pub(in crate::view::inspector) fn editor_bar(state: &State, view: &BarView, widt
                 .size(Size::Grow(1.0), Size::Fixed(EDITOR_BAR_ERROR_H))
                 .child(
                     El::text(
-                        fit_text(&message, FS_CAPTION, inner, false),
-                        FS_CAPTION,
+                        fit_text(&message, FS_SMALL, inner, false),
+                        FS_SMALL,
                         t().danger,
                     )
-                    .size(Size::Grow(1.0), Size::Fixed(14.0)),
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }

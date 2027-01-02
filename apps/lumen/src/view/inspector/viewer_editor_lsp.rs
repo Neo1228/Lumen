@@ -4,25 +4,25 @@
 use crate::state::{
     LspMenuView, MdLine, MdLineKind, MdSpan, MdStyle, SignaturePopup, layout_markdown,
 };
-use crate::theme_tokens::SPACE_2XS_PLUS;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::{
-    ALPHA_DIM, ALPHA_PRESSED, ALPHA_TINT, ALPHA_TRACK, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS,
+    ALPHA_DIM, ALPHA_PRESSED, ALPHA_TINT, ALPHA_TRACK, CONTROL_INNER, FS_CAPTION, FS_SMALL,
+    HAIRLINE, LINE_H_SMALL, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS, divider, fg_text,
+    muted,
 };
-use crate::view::theme::{FS_CAPTION, FS_SMALL, RADIUS_XS, divider, fg_text, muted};
 use crate::view::widgets::hairline;
 
 /// Height of one row of popup text.
-const ROW_H: f32 = 17.0;
+const ROW_H: f32 = LINE_H_SMALL;
 /// Height of one row of a list.
-const MENU_ROW_H: f32 = 20.0;
+const MENU_ROW_H: f32 = CONTROL_INNER;
 /// Space between blocks of a document.
-const GAP_H: f32 = 6.0;
+const GAP_H: f32 = SPACE_XS;
 /// Height of a rule between blocks.
-const RULE_H: f32 = 9.0;
+const RULE_H: f32 = 2.0 * SPACE_XS + HAIRLINE;
 
 pub(super) fn popup_shell(width: f32, height: f32) -> El {
     col()
@@ -37,7 +37,7 @@ pub(super) fn popup_shell(width: f32, height: f32) -> El {
 /// Width of a run of Markdown text in its style.
 fn measure(text: &str, style: MdStyle) -> f32 {
     match style {
-        MdStyle::Code => mono_width(text, 12.0),
+        MdStyle::Code => mono_width(text, FS_SMALL),
         MdStyle::Bold => text_width_px(text, FS_SMALL, true),
         MdStyle::Plain | MdStyle::Italic | MdStyle::Link => text_width_px(text, FS_SMALL, false),
     }
@@ -80,8 +80,8 @@ fn span_el(span: &MdSpan) -> El {
     let width = measure(&span.text, span.style);
     let size = Size::Fixed(width.ceil() + 1.0);
     match span.style {
-        MdStyle::Code => El::mono(span.text.clone(), 12.0, fg_text())
-            .size(size, Size::Fixed(ROW_H - 1.0))
+        MdStyle::Code => El::mono(span.text.clone(), FS_SMALL, fg_text())
+            .size(size, Size::Fixed(ROW_H - HAIRLINE))
             .fill(fg_u8(ALPHA_TINT))
             .radius(RADIUS_XS),
         MdStyle::Bold => El::text(span.text.clone(), FS_SMALL, fg_text())
@@ -106,7 +106,7 @@ pub(super) fn markdown_row(line: &MdLine) -> El {
             .child(hairline(divider(), 1.0)),
         MdLineKind::Code => {
             let text = line.spans.first().map_or(String::new(), |s| s.text.clone());
-            El::mono(text, 12.0, fg_text()).size(Size::Grow(1.0), Size::Fixed(ROW_H))
+            El::mono(text, FS_SMALL, fg_text()).size(Size::Grow(1.0), Size::Fixed(ROW_H))
         }
         MdLineKind::Heading => {
             let text: String = line.spans.iter().map(|s| s.text.as_str()).collect();
@@ -143,7 +143,10 @@ pub(super) fn markdown_row(line: &MdLine) -> El {
 pub(super) fn signature_popup(sig: &SignaturePopup, width: f32, x: f32, y: f32) -> El {
     let max_w = (width - 40.0).clamp(160.0, 560.0);
     let docs = layout(&sig.documentation, max_w - 16.0, 8);
-    let label_w = mono_width(&format!("{}{}{}", sig.before, sig.active, sig.after), 12.0);
+    let label_w = mono_width(
+        &format!("{}{}{}", sig.before, sig.active, sig.after),
+        FS_SMALL,
+    );
     let count_w = if sig.count > 1 { 40.0 } else { 0.0 };
     let w =
         (label_w.max(rows_width(&docs)) + count_w + 18.0).clamp(140.0, (width - 16.0).max(140.0));
@@ -156,30 +159,30 @@ pub(super) fn signature_popup(sig: &SignaturePopup, width: f32, x: f32, y: f32) 
     let mut label = row()
         .size(Size::Grow(1.0), Size::Fixed(ROW_H))
         .align(Align::Center)
-        .child(El::mono(sig.before.clone(), 12.0, muted()).size(
-            Size::Fixed(mono_width(&sig.before, 12.0).ceil() + 1.0),
+        .child(El::mono(sig.before.clone(), FS_SMALL, muted()).size(
+            Size::Fixed(mono_width(&sig.before, FS_SMALL).ceil() + 1.0),
             Size::Fixed(ROW_H),
         ));
     if !sig.active.is_empty() {
         label = label.child(
-            El::mono(sig.active.clone(), 12.0, fg_text())
+            El::mono(sig.active.clone(), FS_SMALL, fg_text())
                 .fill(fg_u8(ALPHA_PRESSED))
                 .radius(RADIUS_XS)
                 .size(
-                    Size::Fixed(mono_width(&sig.active, 12.0).ceil() + 1.0),
+                    Size::Fixed(mono_width(&sig.active, FS_SMALL).ceil() + 1.0),
                     Size::Fixed(ROW_H),
                 ),
         );
     }
-    label = label.child(El::mono(sig.after.clone(), 12.0, muted()).size(
-        Size::Fixed(mono_width(&sig.after, 12.0).ceil() + 1.0),
+    label = label.child(El::mono(sig.after.clone(), FS_SMALL, muted()).size(
+        Size::Fixed(mono_width(&sig.after, FS_SMALL).ceil() + 1.0),
         Size::Fixed(ROW_H),
     ));
     if sig.count > 1 {
         label = label.child(
             El::text(
                 format!("  {}/{}", sig.index + 1, sig.count),
-                FS_CAPTION,
+                FS_SMALL,
                 muted(),
             )
             .size(Size::Fixed(count_w), Size::Fixed(ROW_H)),
@@ -207,7 +210,8 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
     let w = (width - 24.0).clamp(220.0, 520.0);
     let has_input = view.query.is_some();
     let rows = view.rows.len().max(usize::from(view.rows.is_empty()));
-    let h = 22.0 + if has_input { MENU_ROW_H + 2.0 } else { 0.0 } + rows as f32 * MENU_ROW_H + 10.0;
+    let listed = rows + usize::from(has_input);
+    let h = 2.0 * SPACE_XS + CONTROL_INNER + listed as f32 * MENU_ROW_H;
     let mut shell = popup_shell(w, h)
         .key("editor.lsp.menu")
         .role("listbox")
@@ -215,8 +219,8 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
         .absolute(x.min((width - w - 8.0).max(0.0)), y)
         .padding(Edges::xy(SPACE_XS, SPACE_XS));
     shell = shell.child(
-        El::text(view.title.clone(), FS_CAPTION, muted())
-            .size(Size::Grow(1.0), Size::Fixed(18.0))
+        El::text(view.title.clone(), FS_SMALL, muted())
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
             .padding(Edges::xy(SPACE_XS, SPACE_2XS)),
     );
     if let Some(query) = &view.query {
@@ -234,11 +238,11 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
                 .border(fg_u8(ALPHA_TRACK), 1.0)
                 .child(
                     El::mono(
-                        fit_text(&shown, 12.0, w - 32.0, true),
-                        12.0,
+                        fit_text(&shown, FS_SMALL, w - 32.0, true),
+                        FS_SMALL,
                         if query.is_empty() { muted() } else { fg_text() },
                     )
-                    .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }
@@ -248,9 +252,9 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
             .clone()
             .unwrap_or_else(|| tr("inspector.lsp.nothing"));
         return shell.child(
-            El::text(note, FS_CAPTION, muted())
+            El::text(note, FS_SMALL, muted())
                 .size(Size::Grow(1.0), Size::Fixed(MENU_ROW_H))
-                .padding(Edges::xy(SPACE_SM, SPACE_2XS_PLUS)),
+                .padding(Edges::xy(SPACE_SM, SPACE_XS)),
         );
     }
     for item in &view.rows {
@@ -271,23 +275,31 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
             .align(Align::Center);
         if tag_w > 0.0 {
             line = line.child(
-                El::mono(fit_text(&item.tag, 11.0, tag_w, true), 11.0, muted())
-                    .size(Size::Fixed(tag_w - 6.0), Size::Fixed(14.0)),
+                El::mono(
+                    fit_text(&item.tag, FS_CAPTION, tag_w, true),
+                    FS_CAPTION,
+                    muted(),
+                )
+                .size(Size::Fixed(tag_w - 6.0), Size::Fixed(LINE_H_SMALL)),
             );
         }
         line = line
             .child(row().size(Size::Fixed(indent), Size::Fixed(1.0)))
             .child(
-                El::mono(fit_text(&item.label, 12.0, label_w, true), 12.0, fg_text())
-                    .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                El::mono(
+                    fit_text(&item.label, FS_SMALL, label_w, true),
+                    FS_SMALL,
+                    fg_text(),
+                )
+                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
             )
             .child(
                 El::text(
-                    fit_text(&item.detail, FS_CAPTION, detail_w, false),
-                    FS_CAPTION,
+                    fit_text(&item.detail, FS_SMALL, detail_w, false),
+                    FS_SMALL,
                     muted(),
                 )
-                .size(Size::Fixed(detail_w), Size::Fixed(14.0)),
+                .size(Size::Fixed(detail_w), Size::Fixed(LINE_H_SMALL)),
             );
         shell = shell.child(line);
     }

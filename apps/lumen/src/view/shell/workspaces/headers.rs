@@ -3,7 +3,11 @@
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::text::monogram;
-use crate::view::theme::ICON_SM;
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, fg_text, muted, reading_height, reading_line,
+};
+use crate::view::widgets::line_label;
 
 pub(super) fn empty_text(section: &WorkspaceSection) -> String {
     if section.view.scanning {
@@ -31,7 +35,7 @@ pub(super) fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -
     } else {
         tr("shell.workspaces.new")
     };
-    let action_w = text_width_px(&action_label, FS_TINY, false) + 14.0;
+    let action_w = text_width_px(&action_label, FS_CAPTION, false) + 14.0;
     let said = if none_added {
         tr("sidebar_home.workspaces.no_projects")
     } else {
@@ -39,17 +43,24 @@ pub(super) fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -
     };
     // Two lines beside the action, which is the room the row already has.
     let text_w = (inner - 16.0 - action_w - 8.0).max(40.0);
-    let mut lines = crate::view::text::wrap_to_width(&said, FS_CAPTION, text_w, false);
+    let mut lines = crate::view::text::wrap_to_width(&said, FS_SMALL, text_w, false);
     if lines.len() > 2 {
         let rest = lines.split_off(1).join(" ");
-        lines.push(fit_text(&rest, FS_CAPTION, text_w, false));
+        lines.push(fit_text(&rest, FS_SMALL, text_w, false));
     }
     let words = lines.iter().fold(
         col().size(
             Size::Fixed(text_w),
-            Size::Fixed(16.0 * lines.len().max(1) as f32),
+            Size::Fixed(reading_height(FS_SMALL, lines.len())),
         ),
-        |words, line| words.child(fixed_label(line, FS_CAPTION, muted(), 16.0)),
+        |words, line| {
+            words.child(fixed_label(
+                line,
+                FS_SMALL,
+                muted(),
+                reading_line(FS_SMALL, lines.len()),
+            ))
+        },
     );
     let action = if searching {
         clear_search_button(state, "workspaces.clear_search")
@@ -82,6 +93,11 @@ pub(super) fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -
         .child(action)
 }
 
+/// Width of a [`sidebar_text_button`] with `label`.
+fn sidebar_text_button_w(label: &str) -> f32 {
+    (text_width_px(label, FS_CAPTION, true) + 1.0).ceil() + 12.0
+}
+
 /// A compact text action at the trailing edge of an empty-state row.
 pub(super) fn sidebar_text_button(
     state: &State,
@@ -92,9 +108,9 @@ pub(super) fn sidebar_text_button(
     use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let spec = ButtonSpec::new(key, label)
         .variant(ButtonVariant::Ghost)
-        .height(24.0)
-        .width((text_width_px(label, FS_TINY, false) + 1.0).ceil() + 12.0)
-        .font(FS_TINY)
+        .height(CONTROL_COMPACT)
+        .width(sidebar_text_button_w(label))
+        .font(FS_CAPTION)
         .radius(RADIUS_SM);
     Button::new(spec)
         .on_press(move |s: &mut State| action(s))
@@ -110,6 +126,15 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
     } else {
         tr("sidebar_home.workspaces.no_projects")
     };
+    let add_label = tr("sidebar_home.landing.add_project");
+    // The note gives way to the button: both row paddings, and the gaps around the spacer.
+    let note_w = (width
+        - 2.0 * SIDEBAR_INSET
+        - SPACE_MD
+        - SPACE_2XS
+        - 2.0 * SPACE_SM
+        - sidebar_text_button_w(&add_label))
+    .max(40.0);
     vec![
         col()
             .key("sidebar.projects")
@@ -140,18 +165,17 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
                     .children(
                         scanning.then(|| El::icon(icons::svg(AppIcon::Refresh), ICON_SM, muted())),
                     )
-                    .child(fixed_label(
-                        &fit_text(&note, FS_CAPTION, (width - 120.0).max(40.0), false),
-                        FS_CAPTION,
+                    .child(line_label(
+                        &fit_text(&note, FS_SMALL, note_w, false),
+                        FS_SMALL,
                         muted(),
-                        16.0,
                     ))
                     .children((!scanning).then(spacer))
                     .children((!scanning).then(|| {
                         sidebar_text_button(
                             state,
                             "workspaces.empty.add_project",
-                            &tr("sidebar_home.landing.add_project"),
+                            &add_label,
                             State::open_add_repo,
                         )
                     })),
@@ -175,7 +199,7 @@ pub(super) fn section_header(
         tr("shell.workspaces.title")
     };
     // Title padding (8), the title, the fold chevron box (4 + 20) and 4 of air.
-    let title_w = text_width_px(&title, crate::view::theme::FS_SMALL, true) + 1.0;
+    let title_w = text_width_px(&title, FS_SMALL, true) + 1.0;
     let action_budget = (width - 8.0 - title_w - 24.0 - 4.0).max(0.0);
     let max_actions = if width < 380.0 {
         1
@@ -204,7 +228,7 @@ pub(super) fn section_header(
             },
             "workspaces.group",
             group_label,
-            14.0,
+            ICON_MD,
             grouped,
             |s| s.toggle_workspace_group_by(),
         ));
@@ -215,7 +239,7 @@ pub(super) fn section_header(
             nav_icons::ARROW_UP_DOWN,
             "workspaces.sort",
             sort_label.to_owned(),
-            14.0,
+            ICON_MD,
             false,
             |s| s.cycle_workspace_sort(),
         ));
@@ -226,7 +250,7 @@ pub(super) fn section_header(
             nav_icons::BOARD,
             "workspaces.board",
             tr("shell.workspaces.board"),
-            14.0,
+            ICON_MD,
             false,
             |s| s.open_board(),
         ));
@@ -237,7 +261,7 @@ pub(super) fn section_header(
             nav_icons::BRUSH_CLEANING,
             "workspaces.cleanup",
             tr("shell.workspaces.cleanup"),
-            14.0,
+            ICON_MD,
             false,
             |s| s.open_cleanup(),
         ));
@@ -248,7 +272,7 @@ pub(super) fn section_header(
             icons::svg(AppIcon::Plus),
             "workspaces.new",
             tr("shell.workspaces.add_menu"),
-            14.0,
+            ICON_MD,
             false,
             State::open_projects_add_menu,
         ));
@@ -293,17 +317,18 @@ pub(super) fn group_header(
     let root = group.root.clone();
     let new_root = group.root.clone();
     let letters = monogram(&group.name);
-    let letters_w = crate::view::text::text_width_px_weight(&letters, 10.0, FontWeight::SemiBold);
+    let letters_w =
+        crate::view::text::text_width_px_weight(&letters, FS_CAPTION, FontWeight::SemiBold);
     let badge = row()
         .key(format!("workspaces.repo.badge.{index}"))
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
         .radius(RADIUS_XS)
         .fill(monogram_fill())
         .center()
         .child(
-            El::text(letters, FS_3XS, monogram_ink())
+            El::text(letters, FS_CAPTION, monogram_ink())
                 .semibold()
-                .size(Size::Fixed(letters_w), Size::Fixed(14.0)),
+                .size(Size::Fixed(letters_w), Size::Fixed(LINE_H_SMALL)),
         );
     let show_chevron = hovered || group.collapsed;
     let toggle = crate::view::widgets::press::Pressable::new(key, {
@@ -334,7 +359,7 @@ pub(super) fn group_header(
                 name,
                 FS_BODY,
                 fg_text(),
-                18.0,
+                LINE_H_BODY,
                 FontWeight::SemiBold,
             ))
             .child(spacer())
@@ -389,7 +414,7 @@ pub(super) fn group_header(
                     .chip(20.0)
                     .icon_size(ICON_SM)
                     .ink(if new_hovered { fg_text() } else { muted() })
-                    .radius(crate::view::theme::RADIUS_MD),
+                    .radius(RADIUS_MD),
                     move |s: &mut State| s.new_workspace_in_project(&new_root),
                 )
                 .then_if(new_hovered, |el| el.fill(fg_u8(ALPHA_HOVER))),
@@ -410,15 +435,15 @@ pub(super) fn note_row(
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .radius(RADIUS_SM)
-        .child(fixed_label(
-            &fit_text(text, FS_CAPTION, (width - 16.0).max(24.0), false),
-            FS_CAPTION,
+        .child(line_label(
+            &fit_text(text, FS_SMALL, (width - 16.0).max(24.0), false),
+            FS_SMALL,
             muted(),
-            16.0,
         ));
     if let Some(action) = action {
         note = note
             .role("button")
+            .control()
             .label(text.to_owned())
             .focusable(true)
             .on_press(move |s: &mut State| action(s))

@@ -12,23 +12,25 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
-use crate::view::theme::ICON_SM_PLUS;
-use crate::view::theme::ICON_XS;
-use crate::view::theme::RADIUS_CHIP;
 use crate::view::theme::{
-    FS_SMALL, FS_TINY, RADIUS_MD, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, dim, edges,
-    fg_text, inspector_surface, muted, over,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges, fg_text,
+    inspector_surface, muted, over,
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{icon_button, is_hovered, spacer};
 use lumen_i18n::Arg;
 
-const FIELD_H: f32 = 28.0;
+const FIELD_H: f32 = CONTROL;
 
 fn label(text: String, inner: f32) -> El {
-    El::text(fit_text(&text, FS_TINY, inner, true), FS_TINY, muted())
-        .semibold()
-        .size(Size::Fixed(inner), Size::Fixed(16.0))
+    El::text(
+        fit_text(&text, FS_CAPTION, inner, true),
+        FS_CAPTION,
+        muted(),
+    )
+    .semibold()
+    .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL))
 }
 
 /// A field that is not the one holding keyboard text now: a press moves the text field to it.
@@ -73,7 +75,7 @@ fn inactive_field(
                     )
                     .size(
                         Size::Fixed(text_width(&text, FS_SMALL, false) + 1.0),
-                        Size::Fixed(16.0),
+                        Size::Fixed(LINE_H_SMALL),
                     ),
                 ),
             move |s: &mut State| s.scm_pr_focus(field),
@@ -91,8 +93,8 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     panel = panel
         .child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(36.0))
-                .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
+                .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_XS)
                 .child(
@@ -102,7 +104,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                         fg_text(),
                     )
                     .semibold()
-                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(
                     icon_button(
@@ -110,7 +112,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                         AppIcon::Close,
                         "scm.pr.close",
                         &tr("git.pr.close"),
-                        ICON_SM_PLUS,
+                        ICON_MD,
                         muted(),
                     )
                     .on_press(|s: &mut State| s.scm_pr_cancel()),
@@ -120,7 +122,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     let mut y = 37.0_f32;
     let mut body = col()
         .size(Size::Fixed(width), Size::Auto)
-        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .gap(SPACE_XS);
     y += 8.0;
     body = base_picker(state, body, inner, &mut y);
@@ -148,19 +150,19 @@ fn base_picker(state: &State, mut body: El, inner: f32, y: &mut f32) -> El {
         .unwrap_or_default();
     // Branch line: pressing it lists the base branches.
     let route = format!("{branch} → {}", dialog.base);
-    let shown = fit_mono_head(&route, FS_TINY, inner - 16.0);
+    let shown = fit_mono_head(&route, FS_CAPTION, inner - 16.0);
     body = body.child(
         crate::view::widgets::press::Pressable::new("scm.pr.base", tr("nav_flows.pr.base_choose"))
             .build(
                 row()
-                    .size(Size::Fixed(inner), Size::Fixed(24.0))
+                    .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
                     .align(Align::Center)
                     .gap(SPACE_XS)
-                    .child(El::mono(shown.clone(), FS_TINY, muted()).size(
-                        Size::Fixed(mono_width(&shown, FS_TINY).ceil() + 1.0),
-                        Size::Fixed(16.0),
+                    .child(El::mono(shown.clone(), FS_CAPTION, muted()).size(
+                        Size::Fixed(mono_width(&shown, FS_CAPTION).ceil() + 1.0),
+                        Size::Fixed(LINE_H_SMALL),
                     ))
-                    .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_XS, muted())),
+                    .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_SM, muted())),
                 |s: &mut State| s.scm_pr_toggle_base(),
             )
             .hover_wash(state),
@@ -170,7 +172,7 @@ fn base_picker(state: &State, mut body: El, inner: f32, y: &mut f32) -> El {
         for (index, name) in state.scm_pr_base_choices().into_iter().take(30).enumerate() {
             let key = format!("scm.pr.base.{index}");
             let hovered = is_hovered(state, &key);
-            let shown = fit_mono_head(&name, FS_TINY, inner - 8.0);
+            let shown = fit_mono_head(&name, FS_CAPTION, inner - 8.0);
             body = body.child(
                 crate::view::widgets::press::Pressable::new(key, name.clone())
                     .rest(if hovered {
@@ -181,13 +183,13 @@ fn base_picker(state: &State, mut body: El, inner: f32, y: &mut f32) -> El {
                     .build(
                         row()
                             .checked(name == dialog.base)
-                            .size(Size::Fixed(inner), Size::Fixed(24.0))
+                            .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
                             .radius(RADIUS_MD)
                             .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                             .align(Align::Center)
-                            .child(El::mono(shown.clone(), FS_TINY, fg_text()).size(
-                                Size::Fixed(mono_width(&shown, FS_TINY).ceil() + 1.0),
-                                Size::Fixed(16.0),
+                            .child(El::mono(shown.clone(), FS_CAPTION, fg_text()).size(
+                                Size::Fixed(mono_width(&shown, FS_CAPTION).ceil() + 1.0),
+                                Size::Fixed(LINE_H_SMALL),
                             )),
                         move |s: &mut State| s.scm_pr_pick_base(&name),
                     ),
@@ -296,13 +298,13 @@ fn draft_toggle(state: &State, inner: f32) -> Option<El> {
     let draft_label = tr("git.pr.draft");
     let mut check = row()
         .size(Size::Fixed(14.0), Size::Fixed(14.0))
-        .radius(RADIUS_CHIP)
+        .radius(RADIUS_XS)
         .center();
     check = if dialog.draft {
         check
             .fill(t().accent)
             .border(t().accent, 1.0)
-            .child(El::icon(icons::svg(AppIcon::Check), ICON_XS, t().on_accent))
+            .child(El::icon(icons::svg(AppIcon::Check), ICON_SM, t().on_accent))
     } else {
         check.border(over(t().border_strong, inspector_surface()), 1.0)
     };
@@ -316,7 +318,7 @@ fn draft_toggle(state: &State, inner: f32) -> Option<El> {
             .build(
                 row()
                     .checked(dialog.draft)
-                    .size(Size::Fixed(inner), Size::Fixed(26.0))
+                    .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_MD)
                     .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                     .gap(SPACE_MD)
@@ -324,7 +326,7 @@ fn draft_toggle(state: &State, inner: f32) -> Option<El> {
                     .child(check)
                     .child(
                         El::text(draft_label, FS_SMALL, fg_text())
-                            .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                     ),
                 |s: &mut State| s.scm_pr_toggle_draft(),
             ),
@@ -333,7 +335,7 @@ fn draft_toggle(state: &State, inner: f32) -> Option<El> {
 
 fn error_card(error: &str, inner: f32) -> El {
     let tone = t().danger;
-    let lines: Vec<String> = wrap_to_width(error, FS_TINY, inner - 20.0, false)
+    let lines: Vec<String> = wrap_to_width(error, FS_CAPTION, inner - 20.0, false)
         .into_iter()
         .take(6)
         .collect();
@@ -341,15 +343,16 @@ fn error_card(error: &str, inner: f32) -> El {
         .key("scm.pr.error")
         .size(
             Size::Fixed(inner),
-            Size::Fixed(lines.len() as f32 * 15.0 + 16.0),
+            Size::Fixed(lines.len() as f32 * LINE_H_SMALL + 16.0),
         )
         .fill(mix_alpha(tone, 8.0, 255))
         .border(mix_alpha(tone, 40.0, 255), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD));
+        .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD));
     for line in lines {
         card = card.child(
-            El::text(line, FS_TINY, tone).size(Size::Fixed(inner - 20.0), Size::Fixed(15.0)),
+            El::text(line, FS_CAPTION, tone)
+                .size(Size::Fixed(inner - 20.0), Size::Fixed(LINE_H_SMALL)),
         );
     }
     card
@@ -361,21 +364,27 @@ fn created_card(state: &State, url: &str, inner: f32) -> El {
     let open_label = tr("nav_flows.pr.open");
     // The actions sit below the address, so it gets the whole card width.
     let url_w = inner - 20.0;
-    let shown = fit_mono_head(url, FS_TINY, url_w);
+    let shown = fit_mono_head(url, FS_CAPTION, url_w);
 
     col()
         .key("scm.pr.done")
-        .size(Size::Fixed(inner), Size::Fixed(PILL_H + 46.0))
+        .size(
+            Size::Fixed(inner),
+            Size::Fixed(2.0 * SPACE_MD + 2.0 * LINE_H_SMALL + PILL_H),
+        )
         .fill(mix_alpha(t().accent, 10.0, 255))
         .border(mix_alpha(t().accent, 40.0, 255), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
+        .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
         .child(
-            El::text(tr("git.pr.done"), FS_TINY, fg_text())
+            El::text(tr("git.pr.done"), FS_CAPTION, fg_text())
                 .semibold()
-                .size(Size::Fixed(url_w), Size::Fixed(15.0)),
+                .size(Size::Fixed(url_w), Size::Fixed(LINE_H_SMALL)),
         )
-        .child(El::mono(shown, FS_TINY, muted()).size(Size::Fixed(url_w), Size::Fixed(15.0)))
+        .child(
+            El::mono(shown, FS_CAPTION, muted())
+                .size(Size::Fixed(url_w), Size::Fixed(LINE_H_SMALL)),
+        )
         .child(
             row()
                 .size(Size::Fixed(url_w), Size::Fixed(PILL_H))
@@ -466,12 +475,13 @@ fn facts_and_warning(state: &State, mut body: El, inner: f32) -> El {
         facts_text.push_str(" · ");
         facts_text.push_str(&tr("git.pr.publish_hint"));
     }
-    for line in wrap_to_width(&facts_text, FS_TINY, inner, false)
+    for line in wrap_to_width(&facts_text, FS_CAPTION, inner, false)
         .into_iter()
         .take(2)
     {
-        body = body
-            .child(El::text(line, FS_TINY, muted()).size(Size::Fixed(inner), Size::Fixed(15.0)));
+        body = body.child(
+            El::text(line, FS_CAPTION, muted()).size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)),
+        );
     }
     let left_out = state.scm_pr_uncommitted();
     let reason = state
@@ -482,12 +492,13 @@ fn facts_and_warning(state: &State, mut body: El, inner: f32) -> El {
             .then(|| tr_args("git.pr.uncommitted", &[("n", Arg::Usize(left_out))]))
     });
     if let Some(warning) = warning {
-        for line in wrap_to_width(&warning, FS_TINY, inner, false)
+        for line in wrap_to_width(&warning, FS_CAPTION, inner, false)
             .into_iter()
             .take(3)
         {
             body = body.child(
-                El::text(line, FS_TINY, t().danger).size(Size::Fixed(inner), Size::Fixed(15.0)),
+                El::text(line, FS_CAPTION, t().danger)
+                    .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)),
             );
         }
         if left_out > 0 {

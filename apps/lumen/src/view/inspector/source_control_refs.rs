@@ -13,25 +13,24 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width};
-use crate::view::theme::ICON_MD;
 use crate::view::theme::{
-    FS_MICRO, FS_SMALL, SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_XL, SPACE_XS, edges, fg_text, muted,
+    CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL, ROW_DETAIL_H, SPACE_2XS,
+    SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, edges, fg_text, muted,
 };
-use crate::view::theme::{ICON_SM, ICON_SM_PLUS};
 use crate::view::widgets::surfaces::Banner;
 use crate::view::widgets::{inline_empty, loading_pane, spacer};
 use lumen_i18n::Arg;
 
 const STASH_ROW_H: f32 = 56.0;
-const BRANCH_ROW_H: f32 = 40.0;
-const TOOLBAR_H: f32 = 44.0;
+const BRANCH_ROW_H: f32 = ROW_DETAIL_H;
+const TOOLBAR_H: f32 = ROW_DETAIL_H;
 
 fn failed_note(width: f32, title: &str, said: &str) -> El {
     let message = format!("{title}: {said}");
-    let (banner, _) = Banner::unkeyed(&message, width - 2.0 * SPACE_2XL).plain();
+    let (banner, _) = Banner::unkeyed(&message, width - 2.0 * SPACE_XL).plain();
     col()
         .size(Size::Fixed(width), Size::Auto)
-        .padding(Edges::all(SPACE_2XL))
+        .padding(Edges::all(SPACE_XL))
         .child(banner)
 }
 
@@ -50,7 +49,7 @@ pub(super) fn stashes_body(state: &State, width: f32, height: f32) -> El {
     state.report_scm_field_rect(ScmField::Filter, 12.0, BRANCH_H + 8.0, field_w, 28.0);
     let toolbar = row()
         .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
-        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, 0.0))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(scm_filter_field_labeled(
@@ -129,8 +128,12 @@ fn stash_row(state: &State, width: f32, stash: &StashEntry) -> El {
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(
-            El::text(fit_text(&meta, FS_MICRO, meta_w, false), FS_MICRO, muted())
-                .size(Size::Fixed(meta_w), Size::Fixed(14.0)),
+            El::text(
+                fit_text(&meta, FS_CAPTION, meta_w, false),
+                FS_CAPTION,
+                muted(),
+            )
+            .size(Size::Fixed(meta_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(spacer())
         .child(pill(
@@ -160,15 +163,15 @@ fn stash_row(state: &State, width: f32, stash: &StashEntry) -> El {
     let mut el = col()
         .size(Size::Fixed(width), Size::Fixed(STASH_ROW_H))
         .key(key)
-        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_XS))
-        .gap(SPACE_2XS)
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_XS))
+        .gap(SPACE_XS)
         .child(
             El::text(
                 fit_text(&message, FS_SMALL, inner, false),
                 FS_SMALL,
                 fg_text(),
             )
-            .size(Size::Fixed(inner), Size::Fixed(18.0)),
+            .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)),
         )
         .child(line2);
     if hovered {
@@ -206,7 +209,7 @@ pub(super) fn branches_body(state: &State, width: f32, height: f32) -> El {
     state.report_scm_field_rect(ScmField::Filter, 12.0, BRANCH_H + 8.0, field_w, 28.0);
     let mut toolbar = row()
         .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
-        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, 0.0))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(scm_filter_field_labeled(
@@ -338,7 +341,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
                 &format!("{key}|copy"),
                 icons::svg(AppIcon::Copy),
                 &tr("git.branch.copy"),
-                ICON_SM_PLUS,
+                ICON_MD,
                 muted(),
             )
             .on_press(move |s: &mut State| s.scm_branch_copy(&n)),
@@ -369,7 +372,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
                     &format!("{key}|rename"),
                     glyphs::PENCIL,
                     &tr("git.branch.rename"),
-                    ICON_SM_PLUS,
+                    ICON_MD,
                     muted(),
                 )
                 .on_press(move |s: &mut State| s.scm_branch_begin_rename(&n)),
@@ -383,7 +386,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
                         &format!("{key}|delete"),
                         glyphs::TRASH,
                         &tr("git.branch.delete"),
-                        ICON_SM_PLUS,
+                        ICON_MD,
                         muted(),
                     )
                     .on_press(move |s: &mut State| s.scm_branch_request_delete(&n)),
@@ -403,9 +406,10 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
             text.push_str(&format!("↓{}", branch.behind));
         }
         if !text.is_empty() {
-            let w = text_width(&text, FS_MICRO, false).ceil() + 1.0;
-            right = right
-                .child(El::text(text, FS_MICRO, muted()).size(Size::Fixed(w), Size::Fixed(14.0)));
+            let w = text_width(&text, FS_CAPTION, false).ceil() + 1.0;
+            right = right.child(
+                El::text(text, FS_CAPTION, muted()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+            );
             right_w += w;
         }
     }
@@ -417,20 +421,24 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
         format!("{} · {}", branch.subject, age(state, branch.time))
     };
     let mut text_col = col()
-        .size(Size::Fixed(name_w), Size::Fixed(32.0))
+        .size(Size::Fixed(name_w), Size::Fixed(2.0 * LINE_H_SMALL))
         .gap(0.0)
         .justify(Justify::Center)
         .child({
             let e = El::mono(shown.clone(), FS_SMALL, color).size(
                 Size::Fixed(mono_width(&shown, FS_SMALL).ceil() + 1.0),
-                Size::Fixed(17.0),
+                Size::Fixed(LINE_H_SMALL),
             );
             if branch.current { e.medium() } else { e }
         });
     if !sub.is_empty() {
         text_col = text_col.child(
-            El::text(fit_text(&sub, FS_MICRO, name_w, false), FS_MICRO, muted())
-                .size(Size::Fixed(name_w), Size::Fixed(14.0)),
+            El::text(
+                fit_text(&sub, FS_CAPTION, name_w, false),
+                FS_CAPTION,
+                muted(),
+            )
+            .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
         );
     }
     let press_name = branch.name.clone();
@@ -439,7 +447,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
         row()
             .checked(current)
             .size(Size::Fixed(width), Size::Fixed(BRANCH_ROW_H))
-            .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+            .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
             .gap(SPACE_MD)
             .align(Align::Center)
             .child(El::icon(icon, ICON_MD, color))
@@ -454,7 +462,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
         el = el.fill(mix_alpha(t().selected, 40.0, 255));
     }
     el.child(spacer())
-        .child(right.size(Size::Fixed(right_w.max(1.0)), Size::Fixed(26.0)))
+        .child(right.size(Size::Fixed(right_w.max(1.0)), Size::Fixed(CONTROL_COMPACT)))
 }
 
 /// Tooltips of the stash and branch controls.

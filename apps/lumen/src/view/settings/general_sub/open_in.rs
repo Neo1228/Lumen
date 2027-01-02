@@ -15,10 +15,16 @@ use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX, TITLE_FS_PX, TI
 use crate::view::settings::rows::{SettingsCols, anchored, settings_group_marker};
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    ICON_LG, ICON_MD, RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+    CONTROL_INNER, FS_BODY, FS_CAPTION, ICON_LG, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD,
+    RADIUS_SM, SPACE_4XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, control_border, edges, fg_text,
+    muted, reading_height, wash,
 };
-use crate::view::theme::{control_border, edges, fg_text, muted, wash};
-use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
+use crate::view::widgets::{
+    fixed_label, fixed_label_medium, is_hovered, line_label, line_label_medium, spacer,
+};
+
+/// An app name over its command.
+const OPEN_TEXT_H: f32 = LINE_H_BODY + SPACE_XS + LINE_H_SMALL;
 
 /// A one-line glyph tile for an app: 28px, rounded, with a faint border.
 fn app_tile(app: &OpenInApp) -> El {
@@ -48,14 +54,14 @@ fn app_tile(app: &OpenInApp) -> El {
 fn pill(text: &str, color: Color) -> El {
     crate::view::widgets::badge_pill(
         text,
-        11.0,
+        FS_CAPTION,
         true,
         color,
         Color::TRANSPARENT,
         Some((color, 1.0)),
         6.0,
-        18.0,
-        6.0,
+        LINE_H_BODY,
+        RADIUS_SM,
         None,
     )
 }
@@ -80,7 +86,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         })
         .build(
             row()
-                .size(Size::Fixed(add_w), Size::Fixed(BUTTON_H))
+                .size_px(add_w, BUTTON_H)
                 .border(
                     if add_hover {
                         t().ring
@@ -90,10 +96,10 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                     1.0,
                 )
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(SPACE_LG, 0.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_SM)
-                .child(fixed_label_medium(&add_label, TITLE_FS_PX, fg_text(), 20.0))
+                .child(line_label_medium(&add_label, TITLE_FS_PX, fg_text()))
                 .child(El::icon(
                     icons::svg(AppIcon::ChevronDown),
                     ICON_MD,
@@ -108,14 +114,14 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     let desc = tr("Choose the programs a workspace can be opened in.");
     let head_text_w = (width - add_w - 12.0).max(120.0);
     let desc_lines = hint_lines(&desc, head_text_w);
-    let head_h = TITLE_LINE_H_PX + desc_lines.len() as f32 * DESC_LINE_H_PX;
+    let head_h = TITLE_LINE_H_PX + reading_height(DESC_FS_PX, desc_lines.len());
     let head = row()
         .size(
             Size::Grow(1.0),
             Size::Fixed(head_h.max(BUTTON_H) + PAD_Y * 2.0),
         )
         .padding(Edges::xy(0.0, PAD_Y))
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(head_h))
@@ -174,11 +180,10 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                                     )
                                 })
                         })
-                        .child(fixed_label(
+                        .child(line_label(
                             preset.label,
                             TITLE_FS_PX,
                             if added { muted() } else { fg_text() },
-                            20.0,
                         ))
                         .child(spacer()),
                     move |s: &mut State| s.add_open_in_preset(id),
@@ -206,7 +211,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                         .align(Align::Center)
                         .gap(SPACE_MD)
                         .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, fg_text()))
-                        .child(fixed_label(&tr("Custom app"), TITLE_FS_PX, fg_text(), 20.0)),
+                        .child(line_label(&tr("Custom app"), TITLE_FS_PX, fg_text())),
                     |s: &mut State| s.add_open_in_custom(),
                 ),
         );
@@ -239,7 +244,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     }
     if let Some(error) = state.settings_ui().pages_error() {
         let lines = hint_lines_for_error(error, width);
-        let h = lines.len() as f32 * DESC_LINE_H_PX + PAD_Y * 2.0;
+        let h = reading_height(DESC_FS_PX, lines.len()) + PAD_Y * 2.0;
         out.push(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(h))
@@ -281,10 +286,10 @@ fn app_row(
         app.command.clone()
     };
     let mut title_row = row()
-        .size(Size::Grow(1.0), Size::Fixed(20.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
         .align(Align::Center)
         .gap(SPACE_MD);
-    title_row = title_row.child(fixed_label_medium(&title, TITLE_FS_PX, fg_text(), 20.0));
+    title_row = title_row.child(line_label_medium(&title, TITLE_FS_PX, fg_text()));
     if is_default && total > 1 {
         title_row = title_row.child(pill(&tr("Default"), muted()));
     }
@@ -313,36 +318,33 @@ fn app_row(
         true,
         move |s: &mut State| s.remove_open_in(&remove_id),
     );
-    let top_h = 12.0 + ICON_BUTTON.max(20.0 + 4.0 + 15.0);
+    let top_h = 12.0 + ICON_BUTTON.max(OPEN_TEXT_H);
     let mut block = col()
         .size(Size::Grow(1.0), Size::Fixed(0.0))
-        .padding(edges(0.0, SPACE_XL, 0.0, SPACE_XL));
-    let mut height = 24.0 + ICON_BUTTON.max(39.0);
+        .padding(edges(0.0, SPACE_LG, 0.0, SPACE_LG));
+    let mut height = 24.0 + ICON_BUTTON.max(OPEN_TEXT_H);
     let line = row()
-        .size(Size::Grow(1.0), Size::Fixed(ICON_BUTTON.max(39.0)))
+        .size(Size::Grow(1.0), Size::Fixed(ICON_BUTTON.max(OPEN_TEXT_H)))
         .align(Align::Start)
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .child(app_tile(app))
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(39.0))
+                .size(Size::Grow(1.0), Size::Fixed(OPEN_TEXT_H))
                 .gap(SPACE_XS)
                 .child(title_row)
                 .child(
                     El::mono(
-                        fit_text(&command, 11.0, (width - 140.0).max(60.0), false),
-                        11.0,
+                        fit_text(&command, FS_CAPTION, (width - 140.0).max(60.0), false),
+                        FS_CAPTION,
                         muted(),
                     )
-                    .size(Size::Fixed((width - 140.0).max(60.0)), Size::Fixed(15.0)),
+                    .size_px((width - 140.0).max(60.0), LINE_H_SMALL),
                 ),
         )
         .child(
             row()
-                .size(
-                    Size::Fixed(ICON_BUTTON * 2.0 + 4.0),
-                    Size::Fixed(ICON_BUTTON),
-                )
+                .size_px(ICON_BUTTON * 2.0 + 4.0, ICON_BUTTON)
                 .gap(SPACE_XS)
                 .child(edit)
                 .child(remove),
@@ -351,17 +353,15 @@ fn app_row(
     block = block.child(line);
     if editing {
         let preset = open_in::preset_of(app).is_some();
-        let indent = 40.0;
+        let indent = SPACE_4XL;
         let inner_w = width - indent;
         let two = !preset && inner_w >= 420.0;
         let col_w = if two { (inner_w - 8.0) / 2.0 } else { inner_w };
         let label_field =
             |f: SettingsField, name: &str, hint: &str, placeholder: &str| -> (El, f32) {
-                let mut c = col()
-                    .size(Size::Fixed(col_w), Size::Fixed(0.0))
-                    .gap(SPACE_XS);
-                let mut h = 15.0 + 4.0 + INPUT_H;
-                c = c.child(fixed_label(&tr(name), 11.0, muted(), 15.0));
+                let mut c = col().size_px(col_w, 0.0).gap(SPACE_XS);
+                let mut h = LINE_H_SMALL + 4.0 + INPUT_H;
+                c = c.child(line_label(&tr(name), FS_CAPTION, muted()));
                 c = c.child(text_field_sized(
                     state,
                     kp,
@@ -369,13 +369,13 @@ fn app_row(
                     placeholder,
                     col_w,
                     INPUT_H,
-                    14.0,
+                    FS_BODY,
                 ));
                 if !hint.is_empty() {
-                    c = c.child(fixed_label(&tr(hint), 11.0, muted(), 15.0));
-                    h += 4.0 + 15.0;
+                    c = c.child(line_label(&tr(hint), FS_CAPTION, muted()));
+                    h += SPACE_XS + LINE_H_SMALL;
                 }
-                (c.size(Size::Fixed(col_w), Size::Fixed(h)), h)
+                (c.size_px(col_w, h), h)
             };
         let (label_col, label_h) =
             label_field(SettingsField::OpenInLabel, "Menu label", "", "App name");
@@ -385,9 +385,7 @@ fn app_row(
             "What you would type in a shell to start this app.",
             "cursor",
         );
-        let mut fields = col()
-            .size(Size::Fixed(inner_w), Size::Fixed(0.0))
-            .gap(SPACE_MD);
+        let mut fields = col().size_px(inner_w, 0.0).gap(SPACE_MD);
         let fields_h;
         if preset {
             fields = fields.child(cmd_col);
@@ -395,7 +393,7 @@ fn app_row(
         } else if two {
             fields = fields.child(
                 row()
-                    .size(Size::Fixed(inner_w), Size::Fixed(label_h.max(cmd_h)))
+                    .size_px(inner_w, label_h.max(cmd_h))
                     .gap(SPACE_MD)
                     .align(Align::Start)
                     .child(label_col)
@@ -406,11 +404,9 @@ fn app_row(
             fields = fields.child(label_col).child(cmd_col);
             fields_h = label_h + 8.0 + cmd_h;
         }
-        let fields = fields.size(Size::Fixed(inner_w), Size::Fixed(fields_h));
+        let fields = fields.size_px(inner_w, fields_h);
         // Default and order controls.
-        let mut buttons = row()
-            .size(Size::Fixed(inner_w), Size::Fixed(ICON_BUTTON))
-            .gap(SPACE_SM);
+        let mut buttons = row().size_px(inner_w, ICON_BUTTON).gap(SPACE_SM);
         let default_id = id.clone();
         let mut widths = 0.0;
         let make_label = if is_default {
@@ -453,10 +449,7 @@ fn app_row(
         }
         let _ = widths;
         let panel = col()
-            .size(
-                Size::Fixed(inner_w),
-                Size::Fixed(fields_h + 8.0 + ICON_BUTTON),
-            )
+            .size_px(inner_w, fields_h + 8.0 + ICON_BUTTON)
             .gap(SPACE_MD)
             .child(fields)
             .child(buttons);
@@ -467,7 +460,7 @@ fn app_row(
                     Size::Grow(1.0),
                     Size::Fixed(fields_h + 8.0 + ICON_BUTTON + 12.0),
                 )
-                .padding(edges(indent, SPACE_XL, 0.0, 0.0))
+                .padding(edges(indent, SPACE_LG, 0.0, 0.0))
                 .child(panel),
         );
     }

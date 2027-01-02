@@ -1,6 +1,7 @@
 //! The bot list and picking an avatar.
 
 use super::*;
+use crate::view::theme::{ALPHA_SOFT, CONTROL_COMPACT, RADIUS_MD};
 
 pub(super) fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.bots_prefs();
@@ -217,7 +218,7 @@ pub(super) fn avatar_picker_rows(
     ));
     // Bundled blob characters: 50 pictures in an 8-column grid, deterministic per bot id.
     let current_blob = crate::view::widgets::blob::blob_for_avatar(&bot.id, &bot.avatar);
-    let cell = 26.0_f32;
+    let cell = CONTROL_COMPACT;
     let gap = 4.0_f32;
     let per_row = 8usize;
     let grid_w = per_row as f32 * cell + (per_row - 1) as f32 * gap;
@@ -247,6 +248,7 @@ pub(super) fn avatar_picker_rows(
             .build(
                 row()
                     .role("radio")
+                    .control()
                     .checked(selected)
                     .size(Size::Fixed(cell), Size::Fixed(cell))
                     .radius(RADIUS_MD)

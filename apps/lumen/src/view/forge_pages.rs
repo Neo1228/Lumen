@@ -12,17 +12,12 @@ use crate::view::inspector::fit_path::text_width;
 use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::RADIUS_CARD;
-use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, SPACE_MD, accent, canvas, divider,
-    edges, fg_text, green, muted, over, readable_ink, red, t, yellow,
-};
-use crate::view::theme::{FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
+use crate::view::theme::{CONTROL, FS_SMALL, LINE_H_BODY, SPACE_MD, fg_text};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 pub(super) use crate::view::widgets::text_line as line;
 use crate::view::widgets::{
-    blank, fixed_label_semibold, hairline, icon_button, is_hovered, loading_row, spacer,
+    blank, hairline, icon_button, is_hovered, line_label_semibold, loading_row, spacer,
 };
 use lumen_i18n::Arg;
 use lumen_integrations::forge::MergeMethod;
@@ -38,17 +33,17 @@ pub(super) use conversation::short_stamp;
 use details::pr_detail_sections;
 pub(super) use pr_page::{header_button, pr_page};
 
-pub(super) const LINE_H: f32 = 18.0;
+pub(super) const LINE_H: f32 = LINE_H_BODY;
 
 pub(super) fn heading_row(key: &str, title: &str, width: f32) -> El {
     row()
         .key(key.to_owned())
         .heading(2)
         .label(title.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(fixed_label_semibold(title, FS_LABEL, fg_text(), 18.0))
+        .child(line_label_semibold(title, FS_SMALL, fg_text()))
 }
 
 pub(super) use crate::view::widgets::feedback::error_box;

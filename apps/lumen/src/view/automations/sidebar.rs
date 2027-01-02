@@ -1,8 +1,11 @@
 //! The settings column of the editor dialog.
 
 use super::*;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{SPACE_2XL, SPACE_MD, SPACE_XS};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_BODY, RADIUS_MD,
+    SPACE_MD, SPACE_XL, SPACE_XS, dim, edges, muted,
+};
+use crate::view::widgets::{line_label_medium, line_label_semibold};
 
 pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
     let Some(draft) = state.automation_editor() else {
@@ -22,12 +25,12 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
     // Live schedule preview.
     let schedule_text = schedule_summary(&draft.schedule_text());
     rows.push(hairline(divider(), 1.0));
-    rows.push(wrapped_text(&schedule_text, FS_TINY, dim(), inner, 16.0).0);
+    rows.push(wrapped_text(&schedule_text, FS_CAPTION, dim(), inner, 16.0).0);
 
     col()
         .key("automations.editor.sidebar")
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(SPACE_2XL, SPACE_2XL, SPACE_2XL, SPACE_2XL))
+        .padding(edges(SPACE_XL, SPACE_XL, SPACE_XL, SPACE_XL))
         .gap(SPACE_MD)
         .children(rows)
 }
@@ -37,18 +40,17 @@ fn workspace_mode_rows(state: &State, fresh: bool, inner: f32) -> Vec<El> {
     let mut rows: Vec<El> = Vec::new();
     // Workspace mode (Existing workspace vs New run / fresh worktree per run).
     let existing_w = (inner - 8.0) / 2.0;
-    rows.push(fixed_label_semibold(
+    rows.push(line_label_semibold(
         &tr("automations.editor.workspace_mode"),
         FS_SMALL,
         fg_text(),
-        17.0,
     ));
     rows.push(
         row()
             .key("automations.editor.workspace_mode")
             .role("group")
             .label(tr("automations.editor.workspace_mode"))
-            .size(Size::Fixed(inner), Size::Fixed(32.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
             .gap(SPACE_XS)
             .child(
                 checkable_button(
@@ -59,6 +61,7 @@ fn workspace_mode_rows(state: &State, fresh: bool, inner: f32) -> Vec<El> {
                     existing_w,
                 )
                 .role("radio")
+                .control()
                 .on_press(|s: &mut State| s.automation_editor_set_fresh_worktree(false)),
             )
             .child(
@@ -70,13 +73,14 @@ fn workspace_mode_rows(state: &State, fresh: bool, inner: f32) -> Vec<El> {
                     existing_w,
                 )
                 .role("radio")
+                .control()
                 .on_press(|s: &mut State| s.automation_editor_set_fresh_worktree(true)),
             ),
     );
     rows.push(
         wrapped_text(
             &tr("automations.editor.fresh_worktree_hint"),
-            FS_TINY,
+            FS_CAPTION,
             muted(),
             inner,
             16.0,
@@ -91,11 +95,10 @@ fn workspace_mode_rows(state: &State, fresh: bool, inner: f32) -> Vec<El> {
 fn preset_rows(state: &State, chosen: AutomationPreset, inner: f32) -> Vec<El> {
     let mut rows: Vec<El> = Vec::new();
     // Schedule preset.
-    rows.push(fixed_label_semibold(
+    rows.push(line_label_semibold(
         &tr("automations.editor.schedule"),
         FS_SMALL,
         fg_text(),
-        17.0,
     ));
     // Chips take their label's width and wrap, then each line shares what is left over, so
     // the group keeps both edges and no label is cut.
@@ -121,7 +124,7 @@ fn preset_rows(state: &State, chosen: AutomationPreset, inner: f32) -> Vec<El> {
             }
         }
     }
-    let preset_h = lines.len() as f32 * 30.0 - 4.0;
+    let preset_h = lines.len() as f32 * (CONTROL_COMPACT + SPACE_XS) - SPACE_XS;
     let mut preset_col = col()
         .size(Size::Fixed(inner), Size::Fixed(preset_h))
         .gap(SPACE_XS);
@@ -132,13 +135,14 @@ fn preset_rows(state: &State, chosen: AutomationPreset, inner: f32) -> Vec<El> {
             .max(0.0)
             .floor();
         let mut line_row = row()
-            .size(Size::Fixed(inner), Size::Fixed(26.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
             .gap(SPACE_XS);
         for (preset, label, chip_w) in line {
             let key = format!("automations.editor.preset.{}", preset.key());
             line_row = line_row.child(
                 checkable_button(state, &label, &key, chosen == preset, chip_w + extra)
                     .role("radio")
+                    .control()
                     .on_press(move |s: &mut State| s.automation_editor_set_preset(preset)),
             );
         }
@@ -159,11 +163,10 @@ fn time_rows(
     let mut rows: Vec<El> = Vec::new();
     // Time field with stepper.
     if preset == AutomationPreset::Custom {
-        rows.push(fixed_label_semibold(
+        rows.push(line_label_semibold(
             &tr("automations.editor.cron"),
             FS_SMALL,
             fg_text(),
-            17.0,
         ));
         rows.push(field_row(
             state,
@@ -173,7 +176,7 @@ fn time_rows(
             inner,
         ));
     } else {
-        rows.push(fixed_label_semibold(
+        rows.push(line_label_semibold(
             &tr(if preset == AutomationPreset::Hourly {
                 "automations.editor.minute"
             } else {
@@ -181,7 +184,6 @@ fn time_rows(
             }),
             FS_SMALL,
             fg_text(),
-            17.0,
         ));
         let hourly = preset == AutomationPreset::Hourly;
         let step_minutes = if hourly { 5 } else { 60 };
@@ -196,7 +198,7 @@ fn time_rows(
         rows.push(
             row()
                 .key("automations.editor.time_row")
-                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                 .gap(SPACE_XS)
                 .align(Align::Center)
                 .child(
@@ -236,17 +238,16 @@ fn time_rows(
 fn weekday_rows(state: &State, day: u8, inner: f32) -> Vec<El> {
     let mut rows: Vec<El> = Vec::new();
 
-    rows.push(fixed_label_semibold(
+    rows.push(line_label_semibold(
         &tr("automations.editor.weekday"),
         FS_SMALL,
         fg_text(),
-        17.0,
     ));
     let label = weekday_label(day);
     rows.push(
         row()
             .key("automations.editor.weekday")
-            .size(Size::Fixed(inner), Size::Fixed(30.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL))
             .gap(SPACE_XS)
             .align(Align::Center)
             .child(
@@ -267,12 +268,12 @@ fn weekday_rows(state: &State, day: u8, inner: f32) -> Vec<El> {
             )
             .child(
                 row()
-                    .size(Size::Fixed(inner - 56.0), Size::Fixed(28.0))
+                    .size(Size::Fixed(inner - 56.0), Size::Fixed(CONTROL))
                     .fill(t().surface)
                     .border(t().border_raised, 1.0)
                     .radius(RADIUS_MD)
                     .center()
-                    .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0)),
+                    .child(line_label_medium(&label, FS_SMALL, fg_text())),
             )
             .child(
                 icon_button(
@@ -297,17 +298,16 @@ fn weekday_rows(state: &State, day: u8, inner: f32) -> Vec<El> {
 fn timezone_rows(state: &State, zone: &str, inner: f32) -> Vec<El> {
     let mut rows: Vec<El> = Vec::new();
     // Time zone (IANA).
-    rows.push(fixed_label_semibold(
+    rows.push(line_label_semibold(
         &tr("automations.editor.timezone"),
         FS_SMALL,
         fg_text(),
-        17.0,
     ));
     let zone = zone.to_owned();
     rows.push(
         row()
             .key("automations.editor.timezone")
-            .size(Size::Fixed(inner), Size::Fixed(30.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL))
             .align(Align::Center)
             .child(crate::view::settings::select::menu_button(
                 state,
@@ -327,11 +327,10 @@ fn timezone_rows(state: &State, zone: &str, inner: f32) -> Vec<El> {
 fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec<El> {
     let mut rows: Vec<El> = Vec::new();
     // Catch-up policy.
-    rows.push(fixed_label_semibold(
+    rows.push(line_label_semibold(
         &tr("automations.editor.catchup"),
         FS_SMALL,
         fg_text(),
-        17.0,
     ));
     let policy_w = (inner - 8.0) / 3.0;
     rows.push(
@@ -339,7 +338,7 @@ fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec
             .key("automations.editor.catchup")
             .role("group")
             .label(tr("automations.editor.catchup"))
-            .size(Size::Fixed(inner), Size::Fixed(30.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL))
             .gap(SPACE_XS)
             .child(
                 checkable_button(
@@ -350,6 +349,7 @@ fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec
                     policy_w,
                 )
                 .role("radio")
+                .control()
                 .on_press(|s: &mut State| {
                     s.automation_editor_set_catchup(crate::state::CatchUp::Skip)
                 }),
@@ -363,6 +363,7 @@ fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec
                     policy_w,
                 )
                 .role("radio")
+                .control()
                 .on_press(|s: &mut State| {
                     s.automation_editor_set_catchup(crate::state::CatchUp::Once)
                 }),
@@ -376,6 +377,7 @@ fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec
                     policy_w,
                 )
                 .role("radio")
+                .control()
                 .on_press(|s: &mut State| {
                     s.automation_editor_set_catchup(crate::state::CatchUp::All)
                 }),
@@ -386,7 +388,7 @@ fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec
         crate::state::CatchUp::Once => tr("automations.editor.catchup.once_hint"),
         crate::state::CatchUp::All => tr("automations.editor.catchup.all_hint"),
     };
-    rows.push(wrapped_text(&catchup_hint, FS_TINY, muted(), inner, 16.0).0);
+    rows.push(wrapped_text(&catchup_hint, FS_CAPTION, muted(), inner, 16.0).0);
 
     rows
 }
@@ -399,7 +401,7 @@ pub(super) fn field_row(
     width: f32,
 ) -> El {
     let Some(value) = state.field_by_key(field_key) else {
-        return row().size(Size::Fixed(width), Size::Fixed(30.0));
+        return row().size(Size::Fixed(width), Size::Fixed(CONTROL));
     };
     let body = single_line_body(
         state,
@@ -412,7 +414,7 @@ pub(super) fn field_row(
             font: FS_SMALL,
             color: if value.is_empty() { dim() } else { fg_text() },
             placeholder_color: dim(),
-            height: 16.0,
+            height: LINE_H_BODY,
         },
         None,
     );
@@ -421,7 +423,7 @@ pub(super) fn field_row(
         .build(
             row()
                 .role("text")
-                .size(Size::Fixed(width), Size::Fixed(30.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL))
                 .border(if focused { t().ring } else { t().border_strong }, 1.0)
                 .radius(RADIUS_MD)
                 .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))

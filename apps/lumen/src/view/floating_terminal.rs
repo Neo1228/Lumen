@@ -3,26 +3,24 @@
 //! per-workspace floating session, so minimizing keeps it running.
 
 use crate::icons::AppIcon;
-use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::terminal::terminal_body_with;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    ALPHA_ROW_HOVER, ALPHA_SOFT, FS_SMALL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, edges,
-    muted, over, red, wash,
+    ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, Elevation,
+    FS_EMPHASIS, FS_SMALL, ICON_MD, LINE_H_BODY, RADIUS_MD, RADIUS_SM, RADIUS_XS, SPACE_LG,
+    SPACE_MD, SPACE_SM, SPACE_XS, edges, muted, over, red, wash,
 };
-use crate::view::theme::{Elevation, RADIUS_CHIP};
-use crate::view::theme::{FS_MD, ICON_MD, RADIUS_MD, RADIUS_SM, RADIUS_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::keys::{KeyStyle, key_cap};
 use crate::view::widgets::{elevate, icon_button, is_hovered, overlay_root, spacer};
 
-const HEADER_H: f32 = 36.0;
+const HEADER_H: f32 = CONTROL_LARGE;
 const BODY_PAD: f32 = 0.0;
 /// Panel corner.
-const PANEL_RADIUS: f32 = 10.0;
+const PANEL_RADIUS: f32 = RADIUS_MD;
 const EDGE_REACH: f32 = 8.0;
 const CORNER_REACH: f32 = 12.0;
 
@@ -207,8 +205,11 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
         ),
     ];
     let mut column = col()
-        .size(Size::Fixed(column_w), Size::Fixed(5.0 * 32.0 + 4.0 * 6.0))
-        .gap(SPACE_SM)
+        .size(
+            Size::Fixed(column_w),
+            Size::Fixed(5.0 * CONTROL_LARGE + 4.0 * SPACE_XS),
+        )
+        .gap(SPACE_XS)
         .align(Align::Center);
     for (index, (key, icon, label_id, shortcut_id)) in entries.into_iter().enumerate() {
         let label = tr(label_id);
@@ -216,7 +217,7 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
         let keys_w: f32 = keys.iter().map(|key| shortcut_cap_width(key)).sum::<f32>()
             + 4.0 * keys.len().saturating_sub(1) as f32;
         let label_w = (column_w - 24.0 - 20.0 - 16.0 - keys_w).max(60.0);
-        let shown = fit_text(&label, 14.0, label_w, false);
+        let shown = fit_text(&label, FS_EMPHASIS, label_w, false);
         let hovered = is_hovered(state, key);
         let fill = if hovered {
             over(wash(t().fill, 102), t().surface)
@@ -226,16 +227,16 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
         let mut chips = row()
             .gap(SPACE_XS)
             .align(Align::Center)
-            .size(Size::Fixed(keys_w), Size::Fixed(22.0));
+            .size(Size::Fixed(keys_w), Size::Fixed(CONTROL_COMPACT));
         for part in &keys {
             chips = chips.child(shortcut_keycap(part));
         }
         let mut action = crate::view::widgets::press::Pressable::new(key.to_owned(), label)
             .frame(row())
-            .size(Size::Fixed(column_w), Size::Fixed(32.0))
+            .size(Size::Fixed(column_w), Size::Fixed(CONTROL_LARGE))
             .radius(RADIUS_SM)
-            .padding(Edges::xy(SPACE_XL, 0.0))
-            .gap(SPACE_LG)
+            .padding(Edges::xy(SPACE_LG, 0.0))
+            .gap(SPACE_MD)
             .align(Align::Center)
             .fill(fill);
         action = match index {
@@ -264,7 +265,10 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
                     ICON_MD,
                     over(wash(t().text, 230), t().surface),
                 ))
-                .child(El::text(shown, FS_MD, t().text).size(Size::Grow(1.0), Size::Fixed(20.0)))
+                .child(
+                    El::text(shown, FS_EMPHASIS, t().text)
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
+                )
                 .child(chips),
         );
     }
@@ -288,7 +292,7 @@ fn shortcut_keys(label: &str) -> Vec<String> {
 }
 
 fn shortcut_cap_width(text: &str) -> f32 {
-    let width = text_width_px(text, 12.0, false).max(text_width_px(text, 12.0, true));
+    let width = text_width_px(text, FS_SMALL, false).max(text_width_px(text, FS_SMALL, true));
     (width + 14.0).max(24.0)
 }
 
@@ -300,10 +304,10 @@ fn shortcut_keycap(text: &str) -> El {
     key_cap(
         text,
         KeyStyle {
-            height: 22.0,
+            height: CONTROL_INNER,
             font: FS_SMALL,
             radius: RADIUS_XS,
-            pad_x: 6.5,
+            pad_x: SPACE_SM,
             min_width: shortcut_cap_width(text),
             fill,
             border: over(wash(t().border, alpha), fill),
@@ -349,7 +353,7 @@ fn floating_header(state: &State, width: f32) -> El {
         .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
         .fill(t().surface_raised)
-        .padding(edges(SPACE_MD, 0.0, SPACE_XL + HAIRLINE, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_LG, 0.0))
         .gap(gap)
         .align(Align::Center)
         .on_press(|_: &mut State| {});
@@ -368,7 +372,7 @@ fn floating_header(state: &State, width: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(w), Size::Fixed(28.0))
+                    .size(Size::Fixed(w), Size::Fixed(CONTROL))
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .gap(SPACE_SM)
                     .radius(RADIUS_SM)
@@ -382,7 +386,7 @@ fn floating_header(state: &State, width: f32) -> El {
             cell = cell.child(
                 row()
                     .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                    .radius(RADIUS_CHIP)
+                    .radius(RADIUS_XS)
                     .fill(red()),
             );
         }

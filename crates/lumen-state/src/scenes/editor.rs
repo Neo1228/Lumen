@@ -292,6 +292,11 @@ impl State {
         }
     }
 
+    /// The element the running scene shows held down, for `AppSpec::scene_pressed`.
+    pub fn scene_pressed(&self) -> Option<String> {
+        self.host.scene_pressed.map(str::to_owned)
+    }
+
     /// Why the last scene could not be built, for `AppSpec::scene_failure`.
     pub fn scene_failure(&self) -> Option<String> {
         self.host.scene_failure.clone()

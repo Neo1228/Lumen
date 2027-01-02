@@ -1,8 +1,12 @@
 //! The status bar popovers.
 
 use super::*;
-use crate::theme_tokens::SPACE_XS_PLUS;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_TINT, CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM,
+    LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, TEXT_PAIR_H, dim, fg_text,
+    header_surface, muted, over,
+};
 
 // ---- terminal header button --------------------------------------------------------------------
 
@@ -30,7 +34,7 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
     let mut run =
         crate::view::widgets::press::Pressable::new(run_key, tr("shell.popovers.quick_run_aria"))
             .frame(row())
-            .size(Size::Fixed(uncounted_run_w()), Size::Fixed(24.0))
+            .size(Size::Fixed(uncounted_run_w()), Size::Fixed(CONTROL_COMPACT))
             .radius_corners([RADIUS_SM, 0.0, 0.0, RADIUS_SM])
             .fill(if run_hovered {
                 ghost_hover_fill()
@@ -38,7 +42,7 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
                 Color::TRANSPARENT
             })
             .gap(SPACE_XS)
-            .padding(Edges::xy(SPACE_XS_PLUS, 0.0))
+            .padding(Edges::xy(SPACE_XS, 0.0))
             .align(Align::Center)
             .child(El::icon(
                 icons::svg(AppIcon::Play),
@@ -51,7 +55,7 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
                     FS_SMALL,
                     if run_hovered { t().text } else { muted() },
                 )
-                .size(Size::Fixed(88.0), Size::Fixed(16.0)),
+                .size(Size::Fixed(88.0), Size::Fixed(LINE_H_SMALL)),
             );
     run = match recent {
         Some((index, _)) => run.on_press(move |s: &mut State| s.run_quick_command(index)),
@@ -77,7 +81,10 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
     )
     .radius_corners([0.0, RADIUS_SM, RADIUS_SM, 0.0]);
     row()
-        .size(Size::Fixed(uncounted_run_w() + 27.0), Size::Fixed(24.0))
+        .size(
+            Size::Fixed(uncounted_run_w() + 27.0),
+            Size::Fixed(CONTROL_COMPACT),
+        )
         .radius(RADIUS_MD)
         .border(over(t().border, header_surface(state)), 1.0)
         .clip()
@@ -114,20 +121,20 @@ pub(super) fn status_popover(
     height: f32,
     children: Vec<El>,
 ) -> El {
-    let pad = PAD + 1.0;
-    let panel_h = 2.0 * pad + 30.0 + body_h;
+    let pad = PAD;
+    let panel_h = 2.0 * pad + CONTROL + body_h;
     let mut menu = menu_surface(key)
         .role("dialog")
         .label(title.to_owned())
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(30.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_MD)
                 .align(Align::Center)
-                .child(fixed_label_semibold(title, FS_SMALL, muted(), 16.0))
+                .child(fixed_label_semibold(title, FS_SMALL, muted(), LINE_H_SMALL))
                 .child(spacer())
-                .child(fixed_label(detail, FS_TINY, dim(), 16.0)),
+                .child(fixed_label(detail, FS_CAPTION, dim(), LINE_H_SMALL)),
         );
     for child in children {
         menu = menu.child(child);
@@ -176,9 +183,9 @@ pub(super) fn status_text_row(
         } else {
             Color::TRANSPARENT
         });
-    el = el.child(fixed_label(label, FS_BODY, fg_text(), 18.0));
+    el = el.child(fixed_label(label, FS_BODY, fg_text(), LINE_H_BODY));
     if !detail.is_empty() {
-        el = el.child(fixed_label(detail, FS_TINY, muted(), 16.0));
+        el = el.child(fixed_label(detail, FS_CAPTION, muted(), LINE_H_SMALL));
     }
     el
 }
@@ -201,7 +208,7 @@ pub(super) fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
             tr("shell.status.keepawake_off")
         }
     );
-    let inner = PANEL_W - 2.0 * (PAD + 1.0);
+    let inner = PANEL_W - 2.0 * PAD;
     let modes: [(KeepAwakeMode, &str, &str); 3] = [
         (
             KeepAwakeMode::Always,
@@ -226,19 +233,20 @@ pub(super) fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
             KeepAwakeMode::Busy => tr("shell.status.keepawake_busy"),
             KeepAwakeMode::Off => tr("shell.status.keepawake_off"),
         };
-        let desc = fit_text(&tr(desc_key), FS_TINY, inner - 16.0 - 14.0 - 8.0, false);
+        let desc = fit_text(&tr(desc_key), FS_CAPTION, inner - 16.0 - 14.0 - 8.0, false);
         let selected = mode == value;
         children.push(
             row()
                 .key(key)
                 .role("menuitemradio")
+                .control()
                 .label(tr_args(
                     "shell.popovers.label_desc",
                     &[("label", Arg::Str(&label)), ("desc", Arg::Str(&desc))],
                 ))
                 .checked(selected)
                 .focusable(true)
-                .size(Size::Fixed(inner), Size::Fixed(46.0))
+                .size(Size::Fixed(inner), Size::Fixed(ROW_DETAIL_H))
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_MD)
@@ -256,11 +264,11 @@ pub(super) fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
                 })
                 .child(
                     col()
-                        .size(Size::Grow(1.0), Size::Fixed(34.0))
+                        .size(Size::Grow(1.0), Size::Fixed(TEXT_PAIR_H))
                         .gap(0.0)
                         .justify(Justify::Center)
-                        .child(fixed_label_medium(&label, FS_BODY, fg_text(), 18.0))
-                        .child(fixed_label(&desc, FS_TINY, muted(), 16.0)),
+                        .child(fixed_label_medium(&label, FS_BODY, fg_text(), LINE_H_BODY))
+                        .child(fixed_label(&desc, FS_CAPTION, muted(), LINE_H_SMALL)),
                 ),
         );
     }
@@ -271,7 +279,7 @@ pub(super) fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
         &tr("shell.status.caffeinate_title"),
         &status,
         PANEL_W,
-        3.0 * 46.0,
+        3.0 * ROW_DETAIL_H,
         width,
         height,
         children,

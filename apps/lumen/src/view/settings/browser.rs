@@ -11,8 +11,12 @@ use crate::view::settings::rows::{
     settings_info_row, settings_select_row, settings_switch_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_LABEL, FS_SMALL, FS_XL, ICON_MD, SPACE_3XL, SPACE_LG, SPACE_MD};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL, FS_TITLE, ICON_MD,
+    LINE_H_SMALL, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, reading_height, reading_line,
+};
 use crate::view::widgets::controls::ConfirmButton;
+use crate::view::widgets::line_label_medium;
 use lumen_i18n::Arg;
 
 mod links;
@@ -56,11 +60,11 @@ const PROMPTS: [&str; 3] = [
 fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     use crate::icons::{self, AppIcon};
     use crate::view::theme::{fg_text, muted, over};
-    use crate::view::widgets::{fixed_label, fixed_label_medium, ghost_svg_button, prompt_card};
-    const PAD: f32 = 16.0;
-    const BOX_PAD_X: f32 = 12.0;
-    const BOX_PAD_Y: f32 = 8.0;
-    const LINE_H: f32 = 16.0;
+    use crate::view::widgets::{fixed_label, ghost_svg_button, prompt_card};
+    const PAD: f32 = SPACE_XL;
+    const BOX_PAD_X: f32 = SPACE_LG;
+    const BOX_PAD_Y: f32 = SPACE_MD;
+    const LINE_H: f32 = LINE_H_SMALL;
     let card = t().surface_raised;
     let faded = |color: Color, percent: u32, base: Color| {
         over(
@@ -75,20 +79,20 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     let mut list_h = 0.0;
     for (i, prompt) in PROMPTS.iter().enumerate() {
         let quoted = format!("\u{201c}{prompt}\u{201d}");
-        let lines = crate::view::text::wrap_to_width(&quoted, 11.0, text_w, false);
+        let lines = crate::view::text::wrap_to_width(&quoted, FS_CAPTION, text_w, false);
         let text_owned = (*prompt).to_owned();
         let copy = ghost_svg_button(
             state,
             icons::svg(AppIcon::Copy),
             format!("{kp}settings.browser.prompt.{i}"),
             tr("Copy prompt starter"),
-            14.0,
+            ICON_MD,
             false,
             move |s: &mut State| s.copy_text(&text_owned, "prompt"),
         );
         let card_el = prompt_card(
             &lines,
-            11.0,
+            FS_CAPTION,
             LINE_H,
             BOX_PAD_X,
             BOX_PAD_Y,
@@ -103,11 +107,12 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
         list_h += card_h + if i > 0 { 8.0 } else { 0.0 };
         list = list.child(card_el);
     }
-    let hint_lines = crate::view::text::wrap_to_width(&hint, 12.0, inner_w, false);
-    let hint_h = 16.0 * hint_lines.len().max(1) as f32;
+    let hint_lines = crate::view::text::wrap_help(&hint, FS_SMALL, inner_w);
+    let hint_h = reading_height(FS_SMALL, hint_lines.len());
     let mut hint_col = col().size(Size::Grow(1.0), Size::Fixed(hint_h));
+    let line_h = reading_line(FS_SMALL, hint_lines.len());
     for line in &hint_lines {
-        hint_col = hint_col.child(fixed_label(line, 12.0, muted(), 16.0));
+        hint_col = hint_col.child(fixed_label(line, FS_SMALL, muted(), line_h));
     }
     let height = PAD + 20.0 + 4.0 + hint_h + 12.0 + list_h + PAD;
     col()
@@ -115,15 +120,14 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
         .padding(Edges::xy(0.0, PAD))
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(El::icon(icons::svg(AppIcon::Sparkles), ICON_MD, muted()))
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &tr("Try it — suggested prompts"),
-                    14.0,
+                    FS_EMPHASIS,
                     fg_text(),
-                    20.0,
                 )),
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(4.0)))
@@ -547,7 +551,7 @@ fn browser_modal_button(
         } else {
             crate::view::widgets::TextButtonTone::Outline
         },
-        13.0,
+        FS_BODY,
         32.0,
         64.0,
         on_press,
@@ -566,7 +570,7 @@ pub(in crate::view) fn browser_dialog_overlay(
         return None;
     }
     let dialog_error = state.pane_prefs().browser_dialog_error.clone();
-    let error_h = if dialog_error.is_empty() { 0.0 } else { 26.0 };
+    let error_h = f32::from(!dialog_error.is_empty()) * (LINE_H_SMALL + SPACE_MD);
     let (panel_w, panel_h, title): (f32, f32, &str) =
         (520.0, 228.0 + error_h, "Import browser cookies");
     let panel_w = panel_w.min(width - 32.0).max(280.0);
@@ -575,13 +579,13 @@ pub(in crate::view) fn browser_dialog_overlay(
     let y = ((height - panel_h) / 2.0).max(0.0);
     let inner_w = panel_w - 40.0;
     let header = row()
-        .size(Size::Fixed(panel_w), Size::Fixed(52.0))
+        .size_px(panel_w, 52.0)
         .align(Align::Center)
-        .padding(Edges::xy(SPACE_3XL, 0.0))
+        .padding(Edges::xy(SPACE_2XL, 0.0))
         .child(
-            El::text(tr(title), FS_XL, crate::view::theme::fg_text())
+            El::text(tr(title), FS_TITLE, crate::view::theme::fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(crate::view::widgets::controls::dialog_close(
             state,
@@ -591,10 +595,10 @@ pub(in crate::view) fn browser_dialog_overlay(
         ));
     let footer = |buttons: Vec<El>| {
         row()
-            .size(Size::Fixed(panel_w), Size::Fixed(64.0))
+            .size_px(panel_w, 64.0)
             .align(Align::Center)
             .justify(Justify::End)
-            .padding(Edges::xy(SPACE_3XL, 0.0))
+            .padding(Edges::xy(SPACE_2XL, 0.0))
             .gap(SPACE_MD)
             .children(buttons)
     };
@@ -622,37 +626,37 @@ pub(in crate::view) fn browser_dialog_overlay(
             "settings.browser_cookies_path",
             inner_w,
         );
-        let lines = crate::view::text::wrap_to_width(&description, 12.0, inner_w, false);
-        let desc_h = lines.len().max(1) as f32 * 16.0;
-        let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
+        let lines = crate::view::text::wrap_help(&description, FS_SMALL, inner_w);
+        let desc_h = reading_height(FS_SMALL, lines.len());
+        let mut desc_col = col().size_px(inner_w, desc_h);
+        let line_h = reading_line(FS_SMALL, lines.len());
         for line in lines {
             desc_col = desc_col.child(
-                El::text(line, FS_SMALL, crate::view::theme::muted())
-                    .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                El::text(line, FS_SMALL, crate::view::theme::muted()).size_px(inner_w, line_h),
             );
         }
         let mut body = col()
             .size(Size::Fixed(panel_w), Size::Grow(1.0))
-            .padding(Edges::xy(SPACE_3XL, 0.0))
-            .gap(SPACE_LG)
+            .padding(Edges::xy(SPACE_2XL, 0.0))
+            .gap(SPACE_MD)
             .child(desc_col)
             .child(
                 El::text(
                     tr("settings_a.browser.cookie_file_label"),
-                    FS_LABEL,
+                    FS_SMALL,
                     crate::view::theme::muted(),
                 )
-                .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
+                .size_px(inner_w, LINE_H_SMALL),
             )
             .child(field);
         if !dialog_error.is_empty() {
             body = body.child(
                 El::text(
-                    fit_text(&dialog_error, 12.0, inner_w, false),
+                    fit_text(&dialog_error, FS_SMALL, inner_w, false),
                     FS_SMALL,
                     t().danger,
                 )
-                .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                .size_px(inner_w, LINE_H_SMALL),
             );
         }
         if stored > 0 {
@@ -662,7 +666,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                     FS_SMALL,
                     crate::view::theme::muted(),
                 )
-                .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                .size_px(inner_w, LINE_H_SMALL),
             );
         }
         body
@@ -696,7 +700,7 @@ pub(in crate::view) fn browser_dialog_overlay(
         buttons
     };
     let panel = dialog_surface("settings.browser.dialog")
-        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .size_px(panel_w, panel_h)
         .absolute(x, y)
         .gap(0.0)
         .child(header)

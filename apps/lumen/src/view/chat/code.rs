@@ -4,10 +4,7 @@ use crate::state::Carry;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::mono_width;
-use crate::view::theme::{
-    accent, code_cmt, code_constant, code_control, code_fn, code_kw, code_num, code_str, code_text,
-    code_type, code_variable, green, red, yellow,
-};
+use crate::view::theme::{code_constant, code_text, code_type, code_variable};
 
 mod colours;
 mod highlight;
@@ -138,6 +135,7 @@ pub(in crate::view) fn code_segment_boundaries(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::view::theme::{code_cmt, code_kw, code_num, code_str};
 
     fn joined(segments: &[(String, Color)]) -> String {
         segments.iter().map(|(text, _)| text.as_str()).collect()

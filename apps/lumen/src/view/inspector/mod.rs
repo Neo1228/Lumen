@@ -19,6 +19,7 @@ pub(super) mod source_control_history;
 pub(super) mod source_control_icons;
 pub(super) mod source_control_list;
 pub(super) mod source_control_menus;
+mod source_control_note;
 pub(super) mod source_control_pr;
 pub(super) mod source_control_refs;
 pub(super) mod source_control_scope;
@@ -43,8 +44,10 @@ use crate::view::inspector::viewer::inspector_viewer_body;
 use crate::view::inspector::viewer_header::inspector_viewer_header;
 use crate::view::panes::inspector_view;
 use crate::view::prelude::*;
-use crate::view::theme::{FS_TINY, SPACE_MD, SPACE_XS, edges, muted};
-use crate::view::theme::{divider_strong, inspector_surface, over};
+use crate::view::theme::{
+    CONTROL_LARGE, FS_CAPTION, LINE_H_SMALL, SPACE_MD, SPACE_XS, divider_strong, edges,
+    inspector_surface, muted, over,
+};
 use crate::view::widgets::fixed_label;
 use crate::view::widgets::hairline;
 
@@ -57,7 +60,7 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
         "terminal_browser.remote.local_here",
         &[("host", lumen_i18n::Arg::Str(&chat.label))],
     );
-    let lines = crate::view::text::wrap_to_width(&text, FS_TINY, width - 16.0, false);
+    let lines = crate::view::text::wrap_to_width(&text, FS_CAPTION, width - 16.0, false);
     let banner_h = lines.len() as f32 * 16.0 + 8.0;
     let mut banner = col()
         .key("inspector.remote_banner")
@@ -65,7 +68,7 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
         .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
         .fill(inspector_surface());
     for line in lines {
-        banner = banner.child(fixed_label(&line, FS_TINY, muted(), 16.0));
+        banner = banner.child(fixed_label(&line, FS_CAPTION, muted(), LINE_H_SMALL));
     }
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
@@ -89,7 +92,7 @@ fn inspector_tabs(state: &State, width: f32, height: f32) -> El {
             .child(crate::view::forge_checks::inspector_checks_body(
                 state,
                 width,
-                (height - 72.0).max(80.0),
+                (height - crate::theme_tokens::APP_HEADER_H - CONTROL_LARGE - 1.0).max(80.0),
             ));
     } else if state.viewer_in_inspector() {
         panel = panel
@@ -98,7 +101,7 @@ fn inspector_tabs(state: &State, width: f32, height: f32) -> El {
             .child(inspector_viewer_body(
                 state,
                 width,
-                (height - 75.0).max(80.0),
+                (height - viewer_header::VIEWER_HEADER_H - 1.0).max(80.0),
             ));
     } else {
         let mut tab = state.inspector_tab();

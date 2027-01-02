@@ -1,7 +1,12 @@
 //! The notification setup card.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_XL};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL};
+use crate::view::theme::{
+    FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_XS, SPACE_XS,
+    fg_body, yellow,
+};
+use crate::view::widgets::{line_label, line_label_medium};
 
 // ---- notification setup ------------------------------------------------------------
 
@@ -47,14 +52,13 @@ pub(super) fn notifications_overlay(
         wrapped_lines(&detail, FS_SMALL, muted(), inner_w - 40.0, LINE_H_SMALL);
     let result_h = if card.result.is_some() { 20.0 } else { 0.0 };
     let result_el = card.result.as_ref().map_or_else(
-        || row().size(Size::Fixed(0.0), Size::Fixed(0.0)),
+        || row().size_px(0.0, 0.0),
         |result| {
-            let shown = fit_text(result, FS_TINY, inner_w, false);
-            fixed_label(&shown, FS_TINY, fg_body(), 18.0)
+            let shown = fit_text(result, FS_CAPTION, inner_w, false);
+            line_label(&shown, FS_CAPTION, fg_body())
         },
     );
     let panel_h = 2.0 * PANEL_PAD
-        + 2.0
         + 24.0
         + 12.0
         + 24.0
@@ -66,28 +70,28 @@ pub(super) fn notifications_overlay(
         + 2.0 * BUTTON_H
         + 8.0;
     let card_block = row()
-        .size(
-            Size::Fixed(inner_w),
-            Size::Fixed(20.0 + 2.0 + detail_h + 16.0),
-        )
+        .size_px(inner_w, LINE_H_BODY + SPACE_XS + detail_h + 2.0 * SPACE_MD)
         .radius(RADIUS_MD)
         .border(over(t().border_raised, t().surface_raised), 1.0)
-        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .align(Align::Start)
         .gap(SPACE_MD)
         .child(
             row()
-                .size(Size::Fixed(8.0), Size::Fixed(8.0))
+                .size_px(8.0, 8.0)
                 .radius(RADIUS_XS)
                 .fill(tone)
                 .absolute(0.0, 6.0),
         )
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(22.0 + detail_h))
-                .padding(edges(SPACE_2XL, 0.0, 0.0, 0.0))
-                .gap(SPACE_2XS)
-                .child(fixed_label_medium(&head, FS_BODY, fg_text(), 20.0))
+                .size(
+                    Size::Grow(1.0),
+                    Size::Fixed(LINE_H_BODY + SPACE_XS + detail_h),
+                )
+                .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
+                .gap(SPACE_XS)
+                .child(line_label_medium(&head, FS_BODY, fg_text()))
                 .child(detail_el),
         );
     let toggle_label = if enabled {
@@ -157,7 +161,7 @@ pub(super) fn notifications_overlay(
         )
     } else {
         col()
-            .size(Size::Fixed(inner_w), Size::Fixed(2.0 * BUTTON_H + 8.0))
+            .size_px(inner_w, 2.0 * BUTTON_H + 8.0)
             .gap(SPACE_MD)
             .child(footer_row(inner_w, vec![other, open_settings]))
             .child(footer_row(inner_w, vec![spacer(), close_button, primary]))

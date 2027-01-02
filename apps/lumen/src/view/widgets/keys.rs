@@ -4,7 +4,8 @@ use crate::theme_tokens::mix;
 use crate::view::prelude::*;
 use crate::view::text::text_width_px_weight;
 use crate::view::theme::{
-    ALPHA_STRONG, FS_3XS, FS_CAPTION, FS_SMALL, RADIUS_PILL, RADIUS_XS, fg_text, muted, over, wash,
+    ALPHA_STRONG, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, LINE_H_BODY, RADIUS_PILL, RADIUS_XS,
+    SPACE_MD, SPACE_SM, fg_text, muted, over, wash,
 };
 
 /// Look of one key cap.
@@ -25,10 +26,10 @@ impl KeyStyle {
     /// The rounded footer pill.
     pub(in crate::view) fn pill() -> Self {
         Self {
-            height: 18.0,
-            font: FS_3XS,
+            height: LINE_H_BODY,
+            font: FS_CAPTION,
             radius: RADIUS_PILL,
-            pad_x: 7.5,
+            pad_x: SPACE_MD,
             min_width: 0.0,
             fill: wash(t().text_muted, 24),
             border: over(t().border, t().surface_raised),
@@ -39,10 +40,10 @@ impl KeyStyle {
     /// The cap of the landing page's shortcut hints: at least 24px wide with 6px sides.
     pub(in crate::view) fn landing() -> Self {
         Self {
-            height: 22.0,
-            font: FS_CAPTION,
+            height: CONTROL_COMPACT,
+            font: FS_SMALL,
             radius: RADIUS_XS,
-            pad_x: 6.5,
+            pad_x: SPACE_SM,
             min_width: 24.0,
             fill: wash(t().fill, 178),
             border: wash(t().border, ALPHA_STRONG),
@@ -57,7 +58,7 @@ impl KeyStyle {
             height,
             font: FS_SMALL,
             radius: RADIUS_XS,
-            pad_x: 7.0,
+            pad_x: SPACE_SM,
             min_width: 24.0,
             fill: mix(t().fill, card, 70.0),
             border: over(t().border, card),
@@ -77,7 +78,7 @@ impl KeyStyle {
 /// One key cap.
 pub(in crate::view) fn key_cap(key: &str, style: KeyStyle) -> El {
     let width = style.width(key);
-    let line = (style.font * 1.4).ceil();
+    let line = lumen_framework::scale::line_height(style.font);
     row()
         .size(Size::Fixed(width), Size::Fixed(style.height))
         .fill(style.fill)

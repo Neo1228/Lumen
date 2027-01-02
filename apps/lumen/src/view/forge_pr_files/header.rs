@@ -1,7 +1,11 @@
 //! The Files tab toolbar and per-file headers.
 
 use super::*;
-use crate::view::theme::{SPACE_4XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_INNER, FS_SMALL, HAIRLINE, ICON_LG, ICON_MD, ICON_SM,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, SPACE_3XL, SPACE_LG, SPACE_MD,
+    SPACE_SM, SPACE_XS, canvas, edges, fg_text, green, over, red,
+};
 
 pub(super) fn status_kind(status: &str) -> ScmKind {
     match status {
@@ -105,22 +109,24 @@ pub(super) fn file_header(
     let viewed_hover = is_hovered(state, &format!("{key}.viewed"));
     let path_row = path_row(name, &dir_prefix, dir_w, toggle_w);
     let mut right = row()
-        .size(Size::Auto, Size::Fixed(24.0))
+        .size(Size::Auto, Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .gap(SPACE_XS);
     if counts_w > 0.0 {
         let mut counts = row()
-            .size(Size::Fixed(counts_w), Size::Fixed(16.0))
+            .size(Size::Fixed(counts_w), Size::Fixed(LINE_H_SMALL))
             .align(Align::Center)
             .gap(SPACE_XS);
         if file.additions > 0 {
             counts = counts.child(
-                El::text(plus, FS_SMALL, green()).size(Size::Fixed(plus_w), Size::Fixed(16.0)),
+                El::text(plus, FS_SMALL, green())
+                    .size(Size::Fixed(plus_w), Size::Fixed(LINE_H_SMALL)),
             );
         }
         if file.deletions > 0 {
             counts = counts.child(
-                El::text(minus, FS_SMALL, red_text()).size(Size::Fixed(minus_w), Size::Fixed(16.0)),
+                El::text(minus, FS_SMALL, red_text())
+                    .size(Size::Fixed(minus_w), Size::Fixed(LINE_H_SMALL)),
             );
         }
         right = right.child(counts);
@@ -135,6 +141,7 @@ pub(super) fn file_header(
             .build(
                 row()
                     .role("checkbox")
+                    .control()
                     .checked(viewed)
                     .size(
                         Size::Fixed(14.0 + if wide { 6.0 + viewed_w } else { 0.0 }),
@@ -152,16 +159,16 @@ pub(super) fn file_header(
                             } else {
                                 Color::TRANSPARENT
                             })
-                            .radius(RADIUS_CHIP)
+                            .radius(RADIUS_XS)
                             .center()
                             .child(if viewed {
-                                El::icon(icons::svg(AppIcon::Check), ICON_XS, t().on_accent)
+                                El::icon(icons::svg(AppIcon::Check), ICON_SM, t().on_accent)
                             } else {
-                                row().size(Size::Fixed(10.0), Size::Fixed(10.0))
+                                row().size(Size::Fixed(ICON_SM), Size::Fixed(ICON_SM))
                             }),
                     )
                     .then_if(wide, |el| {
-                        el.child(fixed_label(&viewed_label, FS_SMALL, muted(), 16.0))
+                        el.child(fixed_label(&viewed_label, FS_SMALL, muted(), LINE_H_SMALL))
                     }),
                 move |s: &mut State| s.pr_toggle_viewed(index),
             ),
@@ -173,7 +180,7 @@ pub(super) fn file_header(
         .child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(FILE_HEAD_H))
-                .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+                .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(
                     crate::view::widgets::press::Pressable::new(
@@ -186,7 +193,7 @@ pub(super) fn file_header(
                             .align(Align::Center)
                             .child(
                                 row()
-                                    .size(Size::Fixed(toggle_w), Size::Fixed(16.0))
+                                    .size(Size::Fixed(toggle_w), Size::Fixed(LINE_H_SMALL))
                                     .clip()
                                     .align(Align::Center)
                                     .child(path_row),
@@ -194,7 +201,7 @@ pub(super) fn file_header(
                         move |s: &mut State| s.pr_toggle_file(index),
                     ),
                 )
-                .child(right.size(Size::Fixed(right_w), Size::Fixed(24.0))),
+                .child(right.size(Size::Fixed(right_w), Size::Fixed(CONTROL_COMPACT))),
         )
         .child(hairline(divider(), 1.0))
 }
@@ -236,11 +243,11 @@ fn path_row(name: &str, dir_prefix: &str, dir_w: f32, toggle_w: f32) -> El {
     let name_shown_w = text_width(&shown_name, FS_SMALL, false).ceil() + 1.0;
     if shown_dir.is_empty() {
         row()
-            .size(Size::Fixed(name_shown_w), Size::Fixed(16.0))
+            .size(Size::Fixed(name_shown_w), Size::Fixed(LINE_H_SMALL))
             .align(Align::Center)
             .child(
                 El::text(shown_name, FS_SMALL, fg_text())
-                    .size(Size::Fixed(name_shown_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(name_shown_w), Size::Fixed(LINE_H_SMALL)),
             )
     } else {
         row()
@@ -251,11 +258,11 @@ fn path_row(name: &str, dir_prefix: &str, dir_w: f32, toggle_w: f32) -> El {
             .align(Align::Center)
             .child(
                 El::text(shown_dir, FS_SMALL, muted())
-                    .size(Size::Fixed(dir_shown_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(dir_shown_w), Size::Fixed(LINE_H_SMALL)),
             )
             .child(
                 El::text(shown_name, FS_SMALL, fg_text())
-                    .size(Size::Fixed(name_shown_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(name_shown_w), Size::Fixed(LINE_H_SMALL)),
             )
     }
 }
@@ -279,7 +286,7 @@ fn file_buttons(
         )
         .build(row(), move |s: &mut State| s.copy_text(&copy_path, "path")),
         row()
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
             .fill(if copy_hover {
                 t().selected
             } else {
@@ -296,7 +303,7 @@ fn file_buttons(
         )
         .build(row(), move |s: &mut State| s.pr_toggle_file(index)),
         row()
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
             .fill(if link_hover {
                 t().selected
             } else {
@@ -312,7 +319,7 @@ fn file_buttons(
                 s.pr_toggle_file(index)
             }),
         row()
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
             .fill(if toggle_hover {
                 t().selected
             } else {
@@ -337,7 +344,7 @@ pub(super) fn red_text() -> Color {
     red()
 }
 
-pub(super) const TOOLBAR_H: f32 = 40.0;
+pub(super) const TOOLBAR_H: f32 = ROW_DETAIL_H;
 
 pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
     let files = &state.forge_pr().files;
@@ -356,8 +363,8 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         0.0
     };
     let mut bar = row()
-        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H - 1.0))
-        .padding(edges(SPACE_4XL, 0.0, SPACE_4XL, 0.0))
+        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H - HAIRLINE))
+        .padding(edges(SPACE_3XL, 0.0, SPACE_3XL, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center);
     if files.tree_collapsed || width < 620.0 {
@@ -387,13 +394,13 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
             row()
                 .size(Size::Fixed(bar_w), Size::Fixed(4.0))
                 .fill(over(t().wash, canvas()))
-                .radius(RADIUS_XXS)
+                .radius(RADIUS_XS)
                 .clip_rounded()
                 .child(
                     row()
                         .size(Size::Fixed(fill_w), Size::Fixed(4.0))
                         .fill(green())
-                        .radius(RADIUS_XXS),
+                        .radius(RADIUS_XS),
                 ),
         );
     }
@@ -406,7 +413,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         .max(40.0);
     let label_shown = fit_text(&label, FS_SMALL, label_budget, false);
     bar = bar
-        .child(fixed_label(&label_shown, FS_SMALL, muted(), 16.0))
+        .child(fixed_label(&label_shown, FS_SMALL, muted(), LINE_H_SMALL))
         .child(spacer());
     // Unified / Split toggle group.
     let layout = files.layout;
@@ -414,16 +421,13 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         ("unified", tr("forge.pr.files.unified"), DiffLayout::Inline),
         ("split", tr("forge.pr.files.split"), DiffLayout::Split),
     ];
-    let mut seg_w = 0.0_f32;
     let widths: Vec<f32> = defs
         .iter()
         .map(|(_, text, _)| text_width(text, FS_SMALL, true).ceil() + 1.0 + 14.0)
         .collect();
-    for w in &widths {
-        seg_w += *w;
-    }
+    let seg_w: f32 = widths.iter().sum();
     let mut group = row()
-        .size(Size::Fixed(seg_w), Size::Fixed(28.0))
+        .size(Size::Fixed(seg_w), Size::Fixed(CONTROL))
         .fill(canvas())
         .border(divider(), 1.0)
         .radius(RADIUS_MD)
@@ -443,7 +447,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         if i > 0 {
             group = group.child(
                 row()
-                    .size(Size::Fixed(1.0), Size::Fixed(26.0))
+                    .size(Size::Fixed(1.0), Size::Fixed(CONTROL_COMPACT))
                     .fill(divider()),
             );
         }
@@ -454,9 +458,10 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
                     row()
                         .checked(active)
                         .role("radio")
+                        .control()
                         .size(
                             Size::Fixed((seg_w_one - if i > 0 { 1.0 } else { 0.0 }).max(20.0)),
-                            Size::Fixed(26.0),
+                            Size::Fixed(CONTROL_COMPACT),
                         )
                         .center()
                         .child(
@@ -468,7 +473,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
                             .medium()
                             .size(
                                 Size::Fixed(text_width(text, FS_SMALL, true) + 1.0),
-                                Size::Fixed(16.0),
+                                Size::Fixed(LINE_H_SMALL),
                             ),
                         ),
                     move |s: &mut State| s.pr_set_file_layout(value),

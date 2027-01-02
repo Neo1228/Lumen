@@ -1,8 +1,10 @@
 //! Full-size image viewer over the window: dim scrim, the picture scaled to fit, a caption with
 //! name, dimensions and position, previous/next buttons for a set and a close button.
 
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL};
-use crate::view::theme::ICON_MD;
+use crate::theme_tokens::{SPACE_LG, SPACE_MD};
+use crate::view::theme::{
+    CONTROL, CONTROL_LARGE, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_MD, edges,
+};
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -14,7 +16,6 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::text::text_width_px;
-use crate::view::theme::{FS_SMALL, RADIUS_MD, edges};
 use crate::view::widgets::{icon_button, is_hovered, modal_overlay, scrim, spacer};
 use lumen_i18n::Arg;
 
@@ -28,7 +29,7 @@ pub(in crate::view) const ON_SCRIM: Color = Color::rgb(255, 255, 255); // token-
 /// The secondary line (dimensions, position, zoom) on the scrim.
 pub(in crate::view) const ON_SCRIM_MUTED: Color = Color::rgb(200, 200, 200); // token-ignore: the scrim is dark in both themes
 /// Caption bar height.
-const BAR_H: f32 = 36.0;
+const BAR_H: f32 = CONTROL_LARGE;
 
 type Cached = (Arc<[u8]>, Arc<Image>);
 
@@ -124,7 +125,7 @@ pub(in crate::view) fn image_lightbox_overlay(
             ),
         None => El::text(tr("chat.lightbox.unreadable"), FS_SMALL, ON_SCRIM_MUTED)
             .key("lightbox.error")
-            .size(Size::Fixed(avail_w.min(360.0)), Size::Fixed(18.0)),
+            .size(Size::Fixed(avail_w.min(360.0)), Size::Fixed(LINE_H_SMALL)),
     };
     stage = stage.child(
         row()
@@ -158,11 +159,11 @@ fn unreadable_stage(state: &State, stage: El, avail_w: f32) -> El {
     let retry_w = (text_width_px(&retry_label, FS_SMALL, true) + 1.0).ceil() + 16.0;
     stage
         .justify(Justify::Center)
-        .gap(SPACE_LG)
+        .gap(SPACE_MD)
         .child(
             El::text(message, FS_SMALL, ON_SCRIM)
                 .key("lightbox.error")
-                .size(Size::Fixed(avail_w.min(360.0)), Size::Fixed(18.0)),
+                .size(Size::Fixed(avail_w.min(360.0)), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
             crate::view::widgets::press::Pressable::new("lightbox.retry", retry_label.clone())
@@ -173,7 +174,7 @@ fn unreadable_stage(state: &State, stage: El, avail_w: f32) -> El {
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(retry_w), Size::Fixed(28.0))
+                        .size(Size::Fixed(retry_w), Size::Fixed(CONTROL))
                         .radius(RADIUS_MD)
                         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                         .align(Align::Center)
@@ -187,7 +188,7 @@ fn unreadable_stage(state: &State, stage: El, avail_w: f32) -> El {
                             .medium()
                             .size(
                                 Size::Fixed(text_width_px(&tr("chat.retry"), FS_SMALL, true) + 1.0),
-                                Size::Fixed(16.0),
+                                Size::Fixed(LINE_H_SMALL),
                             ),
                         ),
                     |s: &mut State| s.retry_image_lightbox(),
@@ -222,7 +223,7 @@ fn lightbox_bar(
     let mut bar = row()
         .key("lightbox.bar")
         .size(Size::Fixed(avail_w), Size::Fixed(BAR_H))
-        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(
@@ -232,7 +233,7 @@ fn lightbox_bar(
                 ON_SCRIM,
             )
             .medium()
-            .size(Size::Fixed(name_w), Size::Fixed(16.0)),
+            .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(spacer())
         .child(
@@ -241,7 +242,7 @@ fn lightbox_bar(
                 FS_SMALL,
                 ON_SCRIM_MUTED,
             )
-            .size(Size::Fixed(meta_w), Size::Fixed(16.0)),
+            .size(Size::Fixed(meta_w), Size::Fixed(LINE_H_SMALL)),
         );
     // Zoom, rotate and fit controls: a percent readout between the out and in buttons.
     let percent = format!("{}%", (zoom * 100.0).round() as u32);
@@ -260,7 +261,7 @@ fn lightbox_bar(
         )
         .child(
             El::text(percent, FS_SMALL, ON_SCRIM_MUTED)
-                .size(Size::Fixed(percent_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(percent_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
             icon_button(

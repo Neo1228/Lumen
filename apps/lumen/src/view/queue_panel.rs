@@ -3,15 +3,17 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::State;
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::chat::metrics::format_usd;
 use crate::view::chat::tools::tool_row_target;
 use crate::view::composer::{composer_offers_stop, composer_row_height};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, humanize_tool, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, dim, edges, fg_text, muted};
-use crate::view::theme::{ICON_LG, ICON_SM, RADIUS_SM};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, LINE_H_TITLE, RADIUS_SM, dim, edges, fg_text, muted,
+};
 use crate::view::todo_panel::{TODO_CLOSED_H, TODO_ROW_H, todo_expanded};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::enter::{self, Side};
@@ -20,19 +22,19 @@ use lumen_i18n::Arg;
 
 /// Height of one queue row: a 13px text on a 20px line, 4px above and below, plus the 8px row
 /// padding.
-const ROW_H: f32 = 36.0;
+const ROW_H: f32 = CONTROL_LARGE;
 /// Header line height.
-const HEADER_H: f32 = 32.0;
+const HEADER_H: f32 = CONTROL_LARGE;
 /// Full row cap: up to six rows before "+N more".
 const MAX_ROWS: usize = 6;
 /// Height of the "+N more" button row.
-const MORE_H: f32 = 28.0;
+const MORE_H: f32 = CONTROL;
 /// Gap under the tray.
 const GAP_BELOW: f32 = SPACE_XS;
 /// The transcript keeps this much while the pane allows it: the trays give up rows for it.
 const TRANSCRIPT_MIN_H: f32 = 120.0;
 /// One transcript line, which the trays leave wherever the pane allows it.
-const TRANSCRIPT_LINE_H: f32 = 24.0;
+const TRANSCRIPT_LINE_H: f32 = LINE_H_TITLE;
 /// The room a waiting card is left before the trays.
 const CARD_MIN_H: f32 = 200.0;
 /// Detail key that folds the list (the header chevron).
@@ -159,7 +161,7 @@ pub(in crate::view) fn trays(state: &State, lane_w: f32, pane_h: f32) -> Trays {
 }
 
 /// Height of the running-turn line.
-const TURN_LINE_H: f32 = 24.0;
+const TURN_LINE_H: f32 = LINE_H_TITLE;
 
 /// Page keys of the queue: each press of "more" past the window's room adds one.
 const PAGE_KEY: &str = "chat.queue.page.";
@@ -429,12 +431,12 @@ fn queue_header(state: &State, trays: &Trays, total: usize, tray_w: f32) -> El {
         .align(Align::Center);
     header = if cramped {
         // Where the button's label would sit.
-        header.padding(edges(SPACE_XL, 0.0, SPACE_SM, 0.0)).child(
+        header.padding(edges(SPACE_LG, 0.0, SPACE_SM, 0.0)).child(
             El::text(header_label.clone(), FS_SMALL, fg_text())
                 .medium()
                 .size(
                     Size::Fixed(text_width_px(&header_label, FS_SMALL, true).ceil() + 1.0),
-                    Size::Fixed(16.0),
+                    Size::Fixed(LINE_H_SMALL),
                 ),
         )
     } else {
@@ -470,7 +472,7 @@ fn queue_header(state: &State, trays: &Trays, total: usize, tray_w: f32) -> El {
                                 Size::Fixed(
                                     text_width_px(&header_label, FS_SMALL, true).ceil() + 1.0,
                                 ),
-                                Size::Fixed(16.0),
+                                Size::Fixed(LINE_H_SMALL),
                             ),
                         )
                         .child(
@@ -552,7 +554,7 @@ fn queue_row(
         .key(format!("queue.row.{index}"))
         .enter(enter::list_insert(&row_identity(cards, index)))
         .size(Size::Fixed(tray_w), Size::Fixed(ROW_H))
-        .padding(edges(SPACE_XL, 0.0, SPACE_SM, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_SM, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .role("listitem")
@@ -565,11 +567,14 @@ fn queue_row(
             ],
         ))
         .child(El::icon(icons::svg(AppIcon::ListEnd), ICON_LG, muted()))
-        .child(El::text(shown, FS_BODY, t().text).size(Size::Fixed(preview_w), Size::Fixed(20.0)))
+        .child(
+            El::text(shown, FS_BODY, t().text)
+                .size(Size::Fixed(preview_w), Size::Fixed(LINE_H_BODY)),
+        )
         .then_if(waiting.is_some(), |line| {
             line.child(
                 El::text(waiting.clone().unwrap_or_default(), FS_SMALL, muted())
-                    .size(Size::Fixed(waiting_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(waiting_w), Size::Fixed(LINE_H_SMALL)),
             )
         })
         .child(spacer());
@@ -619,7 +624,7 @@ fn row_actions(state: &State, index: usize, total: usize, (tools_w, tool_alpha):
         )
     };
     let mut actions = row()
-        .size(Size::Fixed(tools_w), Size::Fixed(24.0))
+        .size(Size::Fixed(tools_w), Size::Fixed(CONTROL_COMPACT))
         .gap(0.0)
         .align(Align::Center)
         .child(

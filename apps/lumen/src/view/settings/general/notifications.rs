@@ -1,7 +1,9 @@
 //! The Notifications pane.
 
 use super::*;
-use crate::view::theme::{SPACE_3XL, SPACE_MD, SPACE_SM};
+use crate::view::theme::{
+    FS_BODY, FS_EMPHASIS, LINE_H_BODY, ROW_DETAIL_H, SPACE_2XL, SPACE_MD, SPACE_SM, fg_text,
+};
 
 /// One edge of the quiet-hours window: earlier, time value, later (30 minute steps).
 pub(super) fn quiet_time_row(state: &State, cols: SettingsCols, kp: &str, start: bool) -> El {
@@ -17,7 +19,7 @@ pub(super) fn quiet_time_row(state: &State, cols: SettingsCols, kp: &str, start:
         fg_text(),
     )
     .medium()
-    .size(Size::Fixed(48.0), Size::Fixed(18.0))
+    .size(Size::Fixed(48.0), Size::Fixed(LINE_H_BODY))
     .center();
     let step = |id: &str, name: &str, icon: AppIcon, press: fn(&mut State)| {
         zoom_button(
@@ -436,7 +438,7 @@ fn sound_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             "settings_a.notify.custom_file_current",
             crate::view::inspector::fit_path::fit_middle(
                 &custom_path,
-                crate::view::theme::FS_LABEL,
+                crate::view::theme::FS_SMALL,
                 (cols.content_w - 32.0).max(80.0),
                 false,
             ),
@@ -490,7 +492,7 @@ fn system_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         row()
             .size(Size::Grow(1.0), Size::Fixed(48.0))
             .align(Align::Center)
-            .padding(Edges::xy(SPACE_3XL, SPACE_MD))
+            .padding(Edges::xy(SPACE_2XL, SPACE_MD))
             .child(if enabled {
                 action_button(
                     state,
@@ -508,7 +510,7 @@ fn system_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                     &format!("{kp}settings.notify.test"),
                     (crate::view::text::text_width_px(
                         &tr("settings_a.notify.send_test"),
-                        14.0,
+                        FS_EMPHASIS,
                         true,
                     ) + 32.0)
                         .ceil(),
@@ -560,10 +562,10 @@ fn system_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         let target = path.clone();
         rows.push(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(44.0))
+                .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
                 .align(Align::Center)
                 .gap(SPACE_SM)
-                .padding(Edges::xy(SPACE_3XL, 0.0))
+                .padding(Edges::xy(SPACE_2XL, 0.0))
                 .child(
                     El::text(
                         crate::view::inspector::fit_path::fit_middle(

@@ -1,26 +1,24 @@
 //! JSON / CSV / TSV table view and the metadata card shown when image pixels are not decoded
 //! (a JPEG, GIF or WebP whose data failed to decode).
 
-use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_bytes, shorten};
 use crate::view::theme::{
-    ALPHA_EDGE, ALPHA_SOFT, ALPHA_TINT, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
-};
-use crate::view::theme::{
-    FS_CAPTION, FS_LABEL, FS_SMALL, RADIUS_XS, accent, divider, fg_text, muted, sidebar_surface,
+    ALPHA_EDGE, ALPHA_SOFT, ALPHA_TINT, CONTROL, CONTROL_COMPACT, FS_SMALL, LINE_H_SMALL,
+    RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, accent, divider, fg_text, muted,
+    sidebar_surface,
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::hairline;
 use lumen_i18n::Arg;
 
-const TABLE_ROW_H: f32 = 24.0;
+const TABLE_ROW_H: f32 = CONTROL_COMPACT;
 /// Height of the toolbar above an editable grid.
-const TABLE_TOOL_H: f32 = 28.0;
-/// Text box of a cell: 11.5px type on a 16px line, centred in the row.
-const TABLE_CELL_H: f32 = 16.0;
+const TABLE_TOOL_H: f32 = CONTROL;
+/// Text box of a cell: 12px type on a 16px line, centred in the row.
+const TABLE_CELL_H: f32 = LINE_H_SMALL;
 
 /// One toolbar button of the editable table.
 fn table_tool(state: &State, label: String, key: &str, enabled: bool) -> El {
@@ -29,14 +27,14 @@ fn table_tool(state: &State, label: String, key: &str, enabled: bool) -> El {
     let width = (text_w + 16.0).max(26.0);
     crate::view::widgets::press::Pressable::new(key, label.as_str())
         .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_XS)
         .center()
         .hover_wash(state)
         .child(
             El::text(label, FS_SMALL, if enabled { fg_text() } else { muted() })
                 .medium()
-                .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
         )
 }
 
@@ -126,7 +124,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
         Some(Err(err)) => {
             return col()
                 .size(Size::Grow(1.0), Size::Fixed(body_h))
-                .padding(Edges::xy(SPACE_XL_PLUS, SPACE_LG))
+                .padding(Edges::xy(SPACE_LG, SPACE_MD))
                 .child(El::text(
                     tr_args(
                         "inspector.table.failed",
@@ -144,8 +142,8 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
     let tool_h = if editable { TABLE_TOOL_H + 1.0 } else { 0.0 };
     let selection = state.table_selection().filter(|_| editable);
     let editing = state.table_cell_edit();
-    // Body height less the 6px padding above and below and the 26px summary row.
-    let view_h = (body_h - 38.0 - tool_h).max(40.0);
+    // Body height less its padding and the summary row.
+    let view_h = (body_h - 2.0 * SPACE_XS - CONTROL_COMPACT - tool_h).max(40.0);
     let total_rows = 1 + data.rows.len();
     let total_h = total_rows as f32 * TABLE_ROW_H + 20.0;
     state.report_viewer_extent(&viewer.path, total_h, view_h);
@@ -162,8 +160,8 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
         .min(col_count - visible_cols);
     let cell = |text: &str, w: f32, bold: bool, color: Color| -> El {
         let el = El::text(
-            crate::view::text::fit_text(&shorten(text, 48), FS_CAPTION, w, bold),
-            FS_CAPTION,
+            crate::view::text::fit_text(&shorten(text, 48), FS_SMALL, w, bold),
+            FS_SMALL,
             color,
         )
         .size(Size::Fixed(w), Size::Fixed(TABLE_CELL_H));
@@ -174,11 +172,11 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
         let before: String = view.text.chars().take(view.caret).collect();
         let after: String = view.text.chars().skip(view.caret).collect();
         let budget = (w - 12.0).max(24.0);
-        let shown_before = crate::view::text::fit_text(&before, FS_CAPTION, budget, true);
+        let shown_before = crate::view::text::fit_text(&before, FS_SMALL, budget, true);
         let shown_after = crate::view::text::fit_text(
             &after,
-            FS_CAPTION,
-            (budget - crate::view::text::text_width_px(&shown_before, FS_CAPTION, false)).max(8.0),
+            FS_SMALL,
+            (budget - crate::view::text::text_width_px(&shown_before, FS_SMALL, false)).max(8.0),
             false,
         );
         row()
@@ -192,10 +190,8 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
             .fill(sidebar_surface())
             .padding(Edges::xy(SPACE_XS, 0.0))
             .align(Align::Center)
-            .child(El::text(shown_before.clone(), FS_CAPTION, fg_text()).size(
-                Size::Fixed(
-                    crate::view::text::text_width_px(&shown_before, FS_CAPTION, false) + 1.0,
-                ),
+            .child(El::text(shown_before.clone(), FS_SMALL, fg_text()).size(
+                Size::Fixed(crate::view::text::text_width_px(&shown_before, FS_SMALL, false) + 1.0),
                 Size::Fixed(TABLE_CELL_H),
             ))
             .child(
@@ -203,10 +199,8 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
                     .size(Size::Fixed(1.0), Size::Fixed(14.0))
                     .fill(accent()),
             )
-            .child(El::text(shown_after.clone(), FS_CAPTION, fg_text()).size(
-                Size::Fixed(
-                    crate::view::text::text_width_px(&shown_after, FS_CAPTION, false) + 1.0,
-                ),
+            .child(El::text(shown_after.clone(), FS_SMALL, fg_text()).size(
+                Size::Fixed(crate::view::text::text_width_px(&shown_after, FS_SMALL, false) + 1.0),
                 Size::Fixed(TABLE_CELL_H),
             ))
     };
@@ -282,11 +276,11 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
                     El::text(
                         crate::view::text::fit_text(
                             &shorten(text, 48),
-                            FS_CAPTION,
+                            FS_SMALL,
                             col_w - 8.0,
                             false,
                         ),
-                        FS_CAPTION,
+                        FS_SMALL,
                         color,
                     )
                     .key(key)
@@ -313,10 +307,10 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
                     "a11y_i18n.plural.inspector.table.truncated_hint",
                     &[("n", Arg::Usize(data.rows.len()))],
                 ),
-                FS_CAPTION,
+                FS_SMALL,
                 muted(),
             )
-            .size(Size::Grow(1.0), Size::Fixed(20.0))
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
             .padding(Edges::xy(SPACE_SM, 0.0)),
         );
     }
@@ -333,7 +327,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
     };
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
-        .padding(Edges::xy(0.0, SPACE_SM));
+        .padding(Edges::xy(0.0, SPACE_XS));
     if editable {
         body = body
             .child(table_toolbar(state, width))
@@ -342,8 +336,8 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
     body.child(
         row()
             .key("table.summary")
-            .size(Size::Grow(1.0), Size::Fixed(26.0))
-            .padding(Edges::xy(SPACE_XL_PLUS, 0.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
+            .padding(Edges::xy(SPACE_LG, 0.0))
             .gap(SPACE_SM)
             .align(Align::Center)
             .child(
@@ -364,10 +358,10 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
                             ),
                         ],
                     ),
-                    FS_CAPTION,
+                    FS_SMALL,
                     muted(),
                 )
-                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
             ),
     )
     .child(grid)
@@ -396,8 +390,8 @@ pub(in crate::view) fn viewer_image_metadata(
         .fill(sidebar_surface())
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
-        .padding(Edges::xy(SPACE_XL_PLUS, SPACE_XL))
-        .gap(SPACE_SM);
+        .padding(Edges::xy(SPACE_LG, SPACE_LG))
+        .gap(SPACE_XS);
     card = card
         .child(
             El::text(
@@ -405,11 +399,11 @@ pub(in crate::view) fn viewer_image_metadata(
                     "inspector.table.image_title",
                     &[("format", Arg::Str(format))],
                 ),
-                FS_LABEL,
+                FS_SMALL,
                 fg_text(),
             )
             .medium()
-            .size(Size::Grow(1.0), Size::Fixed(22.0)),
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(
             El::text(
@@ -424,10 +418,10 @@ pub(in crate::view) fn viewer_image_metadata(
                 accent(),
             )
             .key("viewer.image.dims")
-            .size(Size::Grow(1.0), Size::Fixed(18.0)),
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
-            El::text(tr("inspector.table.no_decoder"), FS_CAPTION, muted())
+            El::text(tr("inspector.table.no_decoder"), FS_SMALL, muted())
                 .size(Size::Grow(1.0), Size::Fixed(56.0)),
         );
     let card_w = (width - 32.0).clamp(120.0, 360.0);
@@ -436,6 +430,6 @@ pub(in crate::view) fn viewer_image_metadata(
         .key("viewer.image.card")
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .center()
-        .padding(Edges::xy(SPACE_2XL, SPACE_MD))
+        .padding(Edges::xy(SPACE_XL, SPACE_MD))
         .child(card.size(Size::Fixed(card_w), Size::Fixed(card_h)))
 }

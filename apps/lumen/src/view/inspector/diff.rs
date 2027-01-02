@@ -8,8 +8,7 @@
 mod conflict_view;
 pub(super) use conflict_view::inspector_conflict;
 
-use crate::view::theme::{ALPHA_ROW_HOVER, RADIUS_CHIP, SPACE_XL, SPACE_XS};
-use crate::view::theme::{ICON_SM, ICON_XS};
+use crate::view::theme::{FS_CAPTION, FS_SMALL, SPACE_LG, SPACE_XS, divider_strong, edges, muted};
 use crate::view::widgets::controls::IconButtonSpec;
 use std::fmt::Write as _;
 
@@ -35,10 +34,6 @@ use crate::view::inspector::metrics::{
 };
 use crate::view::prelude::*;
 use crate::view::text::{file_lang, fit_text, mono_width, wrap_to_width};
-use crate::view::theme::{
-    FS_MICRO, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim,
-    divider_strong, edges, fg_text, green, inspector_surface, muted, over,
-};
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
 };
@@ -56,7 +51,7 @@ pub(in crate::view) use rows::embedded_rows;
 use rows::{Ctx, body};
 
 const HEADER_H: f32 = 64.0;
-const CODE_SIZE: f32 = 12.0;
+const CODE_SIZE: f32 = FS_SMALL;
 
 fn author_width(diff: &DiffView) -> f32 {
     if diff.authors.is_empty() {
@@ -93,12 +88,12 @@ pub(super) fn inspector_diff(state: &State, width: f32, height: f32) -> El {
         }
         panel = panel.child(
             El::text(
-                fit_text(&text, FS_TINY, width - 24.0, false),
-                FS_TINY,
+                fit_text(&text, FS_CAPTION, width - 24.0, false),
+                FS_CAPTION,
                 muted(),
             )
             .size(Size::Fixed(width), Size::Fixed(summary_h))
-            .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, 0.0)),
+            .padding(edges(SPACE_LG, SPACE_XS, SPACE_LG, 0.0)),
         );
     }
     panel.child(body(state, diff, width, body_h))

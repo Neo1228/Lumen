@@ -1,9 +1,13 @@
 //! What a skill asks for, before it runs.
 
 use super::*;
+use crate::view::theme::{
+    CONTROL, FS_CAPTION, FS_SMALL, RADIUS_MD, SPACE_LG, SPACE_SM, cyan, edges, fg_text, green,
+    muted, reading_line, red, yellow,
+};
 
 /// Inner side padding of the kind badge.
-pub(super) const KIND_PAD: f32 = 6.0;
+pub(super) const KIND_PAD: f32 = SPACE_SM;
 
 /// Width of the kind column: the longest kind name of the current language, so every row's badge
 /// and title start at the same place.
@@ -14,7 +18,7 @@ pub(super) fn kind_column_width() -> f32 {
         SkillKind::Instructions,
     ]
     .into_iter()
-    .map(|kind| text_width_px(&kind_label(kind), FS_TINY, false) + 2.0 * KIND_PAD)
+    .map(|kind| text_width_px(&kind_label(kind), FS_CAPTION, false) + 2.0 * KIND_PAD)
     .fold(56.0, f32::max)
     .ceil()
 }
@@ -96,15 +100,17 @@ pub(super) fn review_block(
     entry: &SkillEntry,
     review: &SkillReview,
 ) -> (El, f32) {
-    const PAD: f32 = 12.0;
+    const PAD: f32 = SPACE_LG;
     const LINE: f32 = 16.0;
     let inner = width - 2.0 * PAD - 2.0;
     let mut rows: Vec<El> = Vec::new();
     let mut height = 0.0_f32;
     let mut prose = |rows: &mut Vec<El>, text: &str, color: Color| {
-        for part in wrap_to_width(text, FS_SMALL, inner, false) {
-            rows.push(fixed_label(&part, FS_SMALL, color, LINE));
-            height += LINE;
+        let parts = wrap_to_width(text, FS_SMALL, inner, false);
+        let line_h = reading_line(FS_SMALL, parts.len());
+        for part in parts {
+            rows.push(fixed_label(&part, FS_SMALL, color, line_h));
+            height += line_h;
         }
     };
     if review.changed {
@@ -139,7 +145,7 @@ pub(super) fn review_block(
     for finding in &review.findings {
         prose(&mut rows, &finding_label(finding), yellow());
     }
-    let columns = ((inner / mono_width("0", FS_TINY).max(1.0)).floor() as usize).max(8);
+    let columns = ((inner / mono_width("0", FS_CAPTION).max(1.0)).floor() as usize).max(8);
     for line in &review.lines {
         let (color, text) = match line.kind {
             ReviewLineKind::File => (fg_text(), line.text.clone()),
@@ -156,8 +162,8 @@ pub(super) fn review_block(
             ),
         };
         for part in code_lines(&text, columns) {
-            rows.push(El::mono(part.clone(), FS_TINY, color).size(
-                Size::Fixed((mono_width(&part, FS_TINY) + 1.0).min(inner)),
+            rows.push(El::mono(part.clone(), FS_CAPTION, color).size(
+                Size::Fixed((mono_width(&part, FS_CAPTION) + 1.0).min(inner)),
                 Size::Fixed(LINE),
             ));
             height += LINE;
@@ -168,9 +174,11 @@ pub(super) fn review_block(
             "sidebar_home.pins.omitted",
             &[("n", Arg::Usize(review.omitted))],
         );
-        for part in wrap_to_width(&note, FS_SMALL, inner, false) {
-            rows.push(fixed_label(&part, FS_SMALL, yellow(), LINE));
-            height += LINE;
+        let parts = wrap_to_width(&note, FS_SMALL, inner, false);
+        let line_h = reading_line(FS_SMALL, parts.len());
+        for part in parts {
+            rows.push(fixed_label(&part, FS_SMALL, yellow(), line_h));
+            height += line_h;
         }
     }
     // The skill's row closes the review; only approval needs a button here.
@@ -179,7 +187,7 @@ pub(super) fn review_block(
         let approve = tr("sidebar_home.pins.approve");
         rows.push(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(30.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL))
                 .align(Align::Center)
                 .justify(Justify::End)
                 .child(
@@ -195,7 +203,7 @@ pub(super) fn review_block(
                     }),
                 ),
         );
-        height += 30.0;
+        height += CONTROL;
     }
     let block = col()
         .key("skills.review")

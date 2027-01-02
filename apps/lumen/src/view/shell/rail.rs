@@ -10,21 +10,23 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_EDGE, ALPHA_TINT, RADIUS_CHIP, RADIUS_PILL};
-use crate::view::theme::{ALPHA_SOFT, ICON_LG, ICON_SM, ICON_XS, SPACE_XL_PLUS};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, edges, fg_body,
-    fg_text, frame_divider, muted, sidebar_surface, wash,
+    ALPHA_EDGE, ALPHA_SOFT, ALPHA_TINT, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY,
+    FS_CAPTION, FS_SMALL, ICON_LG, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_PILL,
+    RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, SPACE_LG, edges, fg_body, fg_text, frame_divider, muted,
+    sidebar_surface, wash,
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
+    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, keycap, line_label_medium,
+    sized_label, spacer,
 };
+use lumen_core::layout::RAIL_PITCH;
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 
 /// Titlebar over the sidebar column: the traffic-light gutter, the app name, then the sidebar
-/// toggle right after it. The name chip is a 12px semibold name with 8px before it and 10px after
+/// toggle right after it. The name chip is a 12px semibold name with 8px on either side
 /// it (margins folded into padding: there is no margin in the layout model).
 pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
     let sidebar_visible = state.panels().sidebar_width > 0.0
@@ -76,7 +78,7 @@ pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
                         "Lumen", // i18n-ignore
                         FS_SMALL,
                         t().text,
-                        16.0,
+                        LINE_H_SMALL,
                     )
                 }),
             )
@@ -98,7 +100,7 @@ pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
 
 /// Width and height of a back or forward button: 22x20, a 12px arrow with `4px 5px` padding.
 const HISTORY_BUTTON_W: f32 = 24.0;
-const HISTORY_BUTTON_H: f32 = 24.0;
+const HISTORY_BUTTON_H: f32 = CONTROL_COMPACT;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::view) enum HistoryDir {
@@ -158,7 +160,7 @@ pub(in crate::view) fn sidebar_toggle_button(state: &State) -> El {
         tr("shell.rail.toggle_sidebar"),
     )
     .frame(row())
-    .size(Size::Fixed(32.0), Size::Fixed(24.0))
+    .size(Size::Fixed(32.0), Size::Fixed(CONTROL_COMPACT))
     // 8px by 4px of padding around a 16px glyph, muted at rest, foreground on the accent fill on
     // hover.
     .radius(RADIUS_XS)
@@ -191,7 +193,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             right: 0.0,
             bottom: 4.0,
         })
-        .gap(SPACE_XL_PLUS)
+        .gap(SPACE_LG)
         .align(Align::Center);
     // A 1px divider on the rail's right edge (x=39), inset 10px from the top and bottom, in the
     // sidebar border colour.
@@ -324,7 +326,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                     + usize::from(shown[5] && prefs.show_mobile_button);
                 let body_top =
                     s.panels().viewport.1 - lumen_core::layout::STATUS_H - s.sidebar_height();
-                let y = (body_top + 8.0 + above as f32 * 42.0).max(8.0);
+                let y = (body_top + 8.0 + above as f32 * RAIL_PITCH).max(8.0);
                 s.handle_context(
                     crate::theme_tokens::RAIL_W + 4.0,
                     y,
@@ -373,13 +375,13 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             )
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(40.0))
+                    .size(Size::Fixed(24.0), Size::Fixed(ROW_DETAIL_H))
                     .center()
                     .absolute(crate::theme_tokens::RAIL_W - 20.0, handle_y)
                     .child(
                         row()
-                            .size(Size::Fixed(18.0), Size::Fixed(24.0))
-                            .radius(RADIUS_LG)
+                            .size(Size::Fixed(18.0), Size::Fixed(CONTROL_COMPACT))
+                            .radius(RADIUS_MD)
                             .fill(if is_hovered(state, "rail.auto_hide") {
                                 fg_u8(ALPHA_EDGE)
                             } else if rail_hovered {
@@ -395,7 +397,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                                     } else {
                                         AppIcon::ChevronLeft
                                     }),
-                                    ICON_XS,
+                                    ICON_SM,
                                     muted(),
                                 )
                             })),
@@ -422,18 +424,18 @@ fn account_avatar(state: &State) -> El {
         .rest(Color::TRANSPARENT)
         .build(
             row()
-                .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                .size(Size::Fixed(CONTROL), Size::Fixed(CONTROL))
                 .center()
                 .child(
                     row()
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                         .radius(RADIUS_PILL)
                         .fill(fg_u8(if hovered { ALPHA_EDGE } else { ALPHA_SOFT }))
                         .center()
                         .child(
                             El::text(letter, FS_SMALL, fg_text())
                                 .semibold()
-                                .size(Size::Fixed(letter_w), Size::Fixed(16.0)),
+                                .size(Size::Fixed(letter_w), Size::Fixed(LINE_H_SMALL)),
                         ),
                 ),
             |s: &mut State| s.toggle_accounts_panel(),
@@ -458,9 +460,9 @@ fn auto_hide_handle_y(state: &State, shown: [bool; 7], height: f32) -> f32 {
         .filter(|visible| *visible)
         .count();
     let bottom = 2 + usize::from(shown[6]);
-    let below_top = top as f32 * 42.0 - 10.0;
+    let below_top = top as f32 * RAIL_PITCH - 8.0;
     // 12px of rail padding, the bottom stack, 4px of air and the 40px handle.
-    let above_bottom = height - 12.0 - (bottom as f32 * 42.0 - 14.0) - 44.0;
+    let above_bottom = height - 12.0 - (bottom as f32 * RAIL_PITCH - 12.0) - 44.0;
     (height / 2.0 - 20.0)
         .max(below_top)
         .min(above_bottom)
@@ -528,23 +530,23 @@ pub(in crate::view) fn rail_button(
         .access(access)
         .build(
             row()
-                .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                .size(Size::Fixed(CONTROL), Size::Fixed(CONTROL))
                 .radius(RADIUS_MD)
                 .center()
                 .child(El::icon(icons::stroke_width(icon, 1.75), ICON_LG, color))
                 .then_if(unread, |button| {
-                    // A 7px blue dot 5px from the button's top and right edges, ringed 2px in the
+                    // An 8px blue dot 5px from the button's top and right edges, ringed 2px in the
                     // sidebar colour so it reads over the glyph.
                     button.child(
                         row()
-                            .size(Size::Fixed(11.0), Size::Fixed(11.0))
+                            .size(Size::Fixed(SPACE_LG), Size::Fixed(SPACE_LG))
                             .absolute(14.0, 3.0)
                             .fill(sidebar_surface())
                             .radius(RADIUS_SM)
                             .center()
                             .child(
                                 row()
-                                    .size(Size::Fixed(7.0), Size::Fixed(7.0))
+                                    .size(Size::Fixed(SPACE_MD), Size::Fixed(SPACE_MD))
                                     .fill(unread_blue())
                                     .radius(RADIUS_XS),
                             ),
@@ -558,7 +560,10 @@ pub(in crate::view) fn rail_button(
         button = button.fill(fg_u8(ALPHA_SOFT));
     }
     row()
-        .size(Size::Fixed(crate::theme_tokens::RAIL_W), Size::Fixed(28.0))
+        .size(
+            Size::Fixed(crate::theme_tokens::RAIL_W),
+            Size::Fixed(CONTROL),
+        )
         .center()
         .child(button)
 }
@@ -573,9 +578,9 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
     let shortcut = (!searching && state.input().search.is_empty() && hovered)
         .then(|| state.shortcut_label("sidebar.search.toggle"))
         .filter(|label| !label.is_empty());
-    let shortcut_w = shortcut
-        .as_deref()
-        .map_or(0.0, |label| text_width_px(label, 10.0, false) + 16.0 + 8.0);
+    let shortcut_w = shortcut.as_deref().map_or(0.0, |label| {
+        text_width_px(label, FS_CAPTION, false) + 16.0 + 8.0
+    });
     let has_clear = !state.input().search.is_empty();
     let clear_w = if has_clear { 24.0 } else { 0.0 };
     let children: f32 =
@@ -609,14 +614,14 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
         })
         .build(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, icon_tone))
                 .then_if(!searching && !text_label.is_empty(), |row_el| {
-                    row_el.child(fixed_label_medium(&text_label, FS_BODY, tone, 18.0))
+                    row_el.child(fixed_label_medium(&text_label, FS_BODY, tone, LINE_H_BODY))
                 })
                 .then_if(shortcut.is_some(), |row_el| {
                     row_el
@@ -681,7 +686,7 @@ pub(in crate::view) fn clear_search_button(state: &State, key: &str) -> El {
             |s: &mut State| s.clear_search(),
         );
     }
-    let label_w = (text_width_px(&label, FS_TINY, false) + 1.0).ceil();
+    let label_w = (text_width_px(&label, FS_CAPTION, false) + 1.0).ceil();
     crate::view::widgets::press::Pressable::new(key, label.clone())
         .rest(if hovered {
             fg_u8(ALPHA_TINT)
@@ -690,14 +695,13 @@ pub(in crate::view) fn clear_search_button(state: &State, key: &str) -> El {
         })
         .build(
             row()
-                .size(Size::Fixed(label_w + 12.0), Size::Fixed(24.0))
+                .size(Size::Fixed(label_w + 12.0), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_SM)
                 .center()
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &label,
-                    FS_TINY,
+                    FS_CAPTION,
                     if hovered { fg_text() } else { muted() },
-                    15.0,
                 )),
             |s: &mut State| s.clear_search(),
         )
@@ -716,7 +720,7 @@ pub(in crate::view) fn session_row(
     let age = crate::view::shell::workspaces::elapsed_label(
         (session.updated > 0).then_some(session.updated),
     );
-    let age_w = text_width_px(&age, FS_TINY, false) + 4.0;
+    let age_w = text_width_px(&age, FS_CAPTION, false) + 4.0;
     let marks = [unread, dot.is_some()].iter().filter(|on| **on).count();
     let title_budget = (width - 40.0 - age_w - 14.0 * marks as f32).max(60.0);
     let shown = State::display_session_title(&session.title);
@@ -727,8 +731,11 @@ pub(in crate::view) fn session_row(
         row()
             .role("listitem")
             .checked(selected)
-            .size(Size::Grow(1.0), Size::Fixed(38.0))
-            .radius(RADIUS_LG)
+            .size(
+                Size::Grow(1.0),
+                Size::Fixed(lumen_core::layout::SIDEBAR_SESSION_ROW_H),
+            )
+            .radius(RADIUS_MD)
             .padding(Edges::xy(SPACE_MD, 0.0))
             .gap(SPACE_MD)
             .align(Align::Center),
@@ -750,7 +757,7 @@ pub(in crate::view) fn session_row(
                 .label(crate::view::shell::workspaces::mark_state_label(status))
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .fill(color)
-                .radius(RADIUS_CHIP),
+                .radius(RADIUS_XS),
         );
     }
     row_el = row_el.child(sized_label(
@@ -761,7 +768,7 @@ pub(in crate::view) fn session_row(
         } else {
             fg_body()
         },
-        19.0,
+        LINE_H_BODY,
         if selected || unread {
             FontWeight::Medium
         } else {
@@ -774,10 +781,11 @@ pub(in crate::view) fn session_row(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .fill(t().info)
-                .radius(RADIUS_CHIP),
+                .radius(RADIUS_XS),
         );
     }
     row_el.child(
-        fixed_label(&age, FS_TINY, muted(), 16.0).size(Size::Fixed(age_w), Size::Fixed(16.0)),
+        fixed_label(&age, FS_CAPTION, muted(), LINE_H_SMALL)
+            .size(Size::Fixed(age_w), Size::Fixed(LINE_H_SMALL)),
     )
 }

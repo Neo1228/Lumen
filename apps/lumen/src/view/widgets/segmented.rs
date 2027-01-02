@@ -2,7 +2,10 @@
 
 use crate::icons::{self, AppIcon};
 use crate::view::prelude::*;
-use crate::view::theme::{ICON_MD, RADIUS_MD, RADIUS_XS, fg_text, muted, over, wash};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, ICON_MD, LINE_H_SMALL, RADIUS_MD, RADIUS_PILL, RADIUS_XS,
+    SPACE_2XS, SPACE_XS, fg_text, muted, over, wash,
+};
 use crate::view::widgets::is_hovered;
 
 /// Segmented control (regular size): an inline bordered group with 2px padding around 14px options;
@@ -132,7 +135,7 @@ pub(in crate::view) fn segment_group_locked<T: Copy + 'static>(
             .fill(segment_group_fill())
             .border(t().border, 1.0)
             .radius(RADIUS_MD)
-            .padding(Edges::all(2.0))
+            .padding(Edges::all(SPACE_2XS))
             .gap(0.0)
             .align(Align::Center);
         for &index in &lines[0] {
@@ -148,8 +151,8 @@ pub(in crate::view) fn segment_group_locked<T: Copy + 'static>(
         .fill(segment_group_fill())
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::all(2.0))
-        .gap(2.0)
+        .padding(Edges::all(SPACE_2XS))
+        .gap(SPACE_XS)
         .align(Align::Start);
     for line in lines {
         let mut line_row = row()
@@ -168,10 +171,10 @@ pub(in crate::view) fn segment_group_locked<T: Copy + 'static>(
 /// track when off. The thumb is inset 3px: 2px of padding and the pixel of a border, which takes no
 /// layout space in Lumen.
 pub(in crate::view) const SWITCH_W: f32 = 36.0;
-const SWITCH_H: f32 = 20.0;
+const SWITCH_H: f32 = CONTROL_INNER;
 /// The pointer target around the 20px track (WCAG 2.5.8).
-const SWITCH_TARGET_H: f32 = 24.0;
-const SWITCH_INSET: f32 = 3.0;
+const SWITCH_TARGET_H: f32 = CONTROL_COMPACT;
+const SWITCH_INSET: f32 = 3.0; // token-ignore: the track, 20, less the 14 px thumb, halved
 const SWITCH_THUMB: f32 = 14.0;
 
 fn switch_track_fill(on: bool, hovered: bool) -> Color {
@@ -214,7 +217,7 @@ pub(in crate::view) fn switch_control_disabled(
             if on { travel } else { 0.0 },
             (SWITCH_H - 2.0 * SWITCH_INSET - SWITCH_THUMB) / 2.0,
         )
-        .radius(SWITCH_THUMB / 2.0)
+        .radius(RADIUS_PILL)
         .fill(wash(background, 200));
     let track = switch_track(key, dim_fg, thumb);
     switch_target(key, label, on, track).access(
@@ -229,7 +232,7 @@ fn switch_track(key: &str, fill: Color, thumb: El) -> El {
     row()
         .key(format!("{key}.track"))
         .size(Size::Fixed(SWITCH_W), Size::Fixed(SWITCH_H))
-        .radius(SWITCH_H / 2.0)
+        .radius(RADIUS_PILL)
         .fill(fill)
         .padding(Edges::xy(SWITCH_INSET, SWITCH_INSET))
         .child(thumb)
@@ -240,6 +243,7 @@ fn switch_target(key: &str, label: &str, on: bool, track: El) -> El {
     row()
         .key(key)
         .role("switch")
+        .control()
         .label(label.to_owned())
         .checked(on)
         .size(Size::Fixed(SWITCH_W), Size::Fixed(SWITCH_TARGET_H))
@@ -268,7 +272,7 @@ pub(in crate::view) fn switch_control_with(
             (SWITCH_H - 2.0 * SWITCH_INSET - SWITCH_THUMB) / 2.0,
         )
         .motion(lumen_framework::motion::SWITCH)
-        .radius(SWITCH_THUMB / 2.0)
+        .radius(RADIUS_PILL)
         .shadow(lumen_framework::Shadow::sm())
         .fill(t().surface);
     let track = switch_track(key, switch_track_fill(on, hovered), thumb).fade_fill();
@@ -321,6 +325,7 @@ pub(in crate::view) fn segment_button(
     let mut button = row()
         .key(key)
         .role("radio")
+        .control()
         .label(label.to_owned())
         .checked(selected)
         .focusable(true)
@@ -355,6 +360,7 @@ fn locked_segment(label: &str, key: &str, selected: bool, small: bool) -> El {
     let button = row()
         .key(key)
         .role("radio")
+        .control()
         .label(label.to_owned())
         .checked(selected)
         .access(lumen_framework::AccessInfo::default().with_disabled(true))
@@ -382,7 +388,7 @@ pub(in crate::view) fn checkbox(checked: bool, disabled: bool) -> El {
         }
     };
     let mut boxed = row()
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
         .radius(RADIUS_XS)
         .shadow(lumen_framework::Shadow::xs())
         .center();

@@ -1,9 +1,12 @@
 //! One workspace card with its status marks.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XS, SPACE_SM, SPACE_XS};
-use crate::theme_tokens::{SPACE_LG_PLUS, SPACE_MD_PLUS};
-use crate::view::theme::ICON_SM;
+use crate::theme_tokens::{SPACE_2XS, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD};
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL_COMPACT, FS_BODY, FS_CAPTION, ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_MD,
+    RADIUS_SM, RADIUS_XS, SPACE_SM, fg_text, muted, red, sidebar_surface, wash, yellow,
+};
 
 /// Tone of the attention state: the "Needs you" pill and its orange status dot.
 pub(super) fn attention_ink() -> Color {
@@ -169,7 +172,7 @@ pub(super) fn agent_mark(mark: &AgentMark, index: usize, row_index: usize) -> El
     if let Some(color) = mark_dot(mark.state) {
         let dot = row()
             .size(Size::Fixed(6.0), Size::Fixed(6.0))
-            .radius(RADIUS_CHIP)
+            .radius(RADIUS_XS)
             .fill(color)
             .absolute(10.0, 10.0);
         // A working agent's dot breathes between full and half opacity, six steps a second.
@@ -185,8 +188,8 @@ pub(super) fn agent_mark(mark: &AgentMark, index: usize, row_index: usize) -> El
 /// The elapsed time, right-aligned in its 25px box.
 pub(super) fn time_label(text: &str, color: Color, medium: bool) -> El {
     // The text box is a pixel narrower than the text so the last glyph ends at the box edge.
-    let label = El::text(text.to_owned(), FS_3XS, color).size(
-        Size::Fixed(text_width_px(text, FS_3XS, false) - 1.0),
+    let label = El::text(text.to_owned(), FS_CAPTION, color).size(
+        Size::Fixed(text_width_px(text, FS_CAPTION, false) - 1.0),
         Size::Fixed(TIME_H),
     );
     row()
@@ -196,9 +199,9 @@ pub(super) fn time_label(text: &str, color: Color, medium: bool) -> El {
         .child(if medium { label.medium() } else { label })
 }
 
-/// Width of the "Needs you" pill: its text at 10px semibold and 6px either side.
+/// Width of the "Needs you" pill: its text at 11px semibold and 6px either side.
 pub(super) fn pill_width() -> f32 {
-    text_width_px(&tr("shell.workspaces.needs_you"), FS_3XS, true) + 18.0
+    text_width_px(&tr("shell.workspaces.needs_you"), FS_CAPTION, true) + 18.0
 }
 
 /// The "Needs you" pill: orange at 15% with the orange-300 / orange-700 text.
@@ -206,14 +209,14 @@ pub(super) fn needs_you_pill() -> El {
     let pill = tr("shell.workspaces.needs_you");
     let text_w = pill_width() - 17.0;
     row()
-        .size(Size::Fixed(pill_width()), Size::Fixed(16.0))
+        .size(Size::Fixed(pill_width()), Size::Fixed(LINE_H_SMALL))
         .radius(RADIUS_SM)
         .fill(attention_fill())
         .center()
         .child(
-            El::text(pill, FS_3XS, attention_ink())
+            El::text(pill, FS_CAPTION, attention_ink())
                 .semibold()
-                .size(Size::Fixed(text_w), Size::Fixed(14.0)),
+                .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
         )
 }
 
@@ -282,20 +285,20 @@ pub(super) fn workspace_card(
         .children(cluster);
     let row2_h = if row_view.pr.is_some() { 24.0 } else { 16.0 };
     let body_h = if two_line {
-        TITLE_ROW_H + 6.0 + row2_h
+        TITLE_ROW_H + SPACE_XS + row2_h
     } else {
         TITLE_ROW_H
     };
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
         .child(row1);
     if two_line {
         body = body.child(status_row(row_view, index, row2_h));
     }
     let path = row_view.path.clone();
     let label = card_label(row_view);
-    let pad_y = if two_line { 7.0 } else { 9.0 };
+    let pad_y = if two_line { SPACE_MD } else { SPACE_SM };
     let main = crate::view::widgets::press::Pressable::new(open_key, label)
         .rest(if dragging {
             fg_u8(ALPHA_HOVER)
@@ -310,8 +313,8 @@ pub(super) fn workspace_card(
                 .role("listitem")
                 .selected(row_view.active || state.workspace_selected(&row_view.path))
                 .size(Size::Grow(1.0), Size::Fixed(card_h))
-                .radius(RADIUS_LG)
-                .padding(edges(SPACE_LG_PLUS, pad_y, SPACE_MD_PLUS, pad_y))
+                .radius(RADIUS_MD)
+                .padding(edges(SPACE_LG, pad_y, SPACE_MD, pad_y))
                 .align(Align::Center)
                 .child(body),
             move |s: &mut State| s.press_workspace_row(&path),
@@ -326,7 +329,7 @@ pub(super) fn workspace_card(
             format!("ws.reveal.{serial}"),
             inner,
             card_h,
-            RADIUS_LG,
+            RADIUS_MD,
             lumen_framework::Flash::workspace_reveal(),
         ));
     }
@@ -459,7 +462,7 @@ fn status_row(row_view: &WorkspaceRowView, index: usize, row2_h: f32) -> El {
         row2 = row2.child(
             row()
                 .key(format!("ws.pr.{index}"))
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                 .center()
                 .child(El::icon(pr_view_glyph(pr), ICON_MD, pr_view_color(pr))),
         );
@@ -561,7 +564,7 @@ fn drop_targets(
                     .role("presentation")
                     .size(Size::Fixed(inner), Size::Fixed(card_h))
                     .absolute(0.0, 0.0)
-                    .radius(RADIUS_LG)
+                    .radius(RADIUS_MD)
                     .fill(wash(primary, 32))
                     .border(primary, 1.0),
             ),

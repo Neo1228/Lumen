@@ -5,9 +5,11 @@ use crate::theme_tokens::SPACE_SM;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, humanize_tool, text_width_px};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_BODY, FS_SMALL, dim, fg_body, fg_text, red, wash};
-use crate::view::widgets::{fixed_label, is_hovered, spacer};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_BODY, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL, dim, fg_body, fg_text,
+    red, wash,
+};
+use crate::view::widgets::{is_hovered, line_label, spacer};
 use lumen_i18n::Arg;
 
 /// Phase of a tool call, from the free-form status word the provider reports.
@@ -249,7 +251,7 @@ pub(in crate::view) fn tool_row_target(
     lumen_core::visible::reveal(detail).into_owned()
 }
 
-/// Tool activity line, at least 26px high with 6px gaps: a 14px category glyph, the faint verb,
+/// Tool activity line, at least 24px high with 6px gaps: a 14px category glyph, the faint verb,
 /// then the target in the chat foreground. A command row shows the command alone (its verb is
 /// screen-reader text); a failed call tints the glyph with the destructive colour at 70%. Shell
 /// commands carry their exit code at the end.
@@ -320,9 +322,10 @@ pub(in crate::view) fn activity_row_from_note(
     let mut row_el = row()
         .key(toggle_key)
         .role("button")
+        .control()
         .checked(expanded)
         .focusable(true)
-        .size(Size::Grow(1.0), Size::Fixed(26.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_SM)
         .align(Align::Center)
         .label(lumen_core::visible::reveal(&tool.name).into_owned())
@@ -358,21 +361,14 @@ pub(in crate::view) fn activity_row_from_note(
         let tool_w = text_width_px(&tool_shown, FS_BODY, false).ceil() + 1.0;
         used += server_w + 6.0 + slash_w + 6.0 + tool_w + 6.0;
         row_el = row_el
-            .child(
-                El::text(server_shown, FS_BODY, dim())
-                    .size(Size::Fixed(server_w), Size::Fixed(20.0)),
-            )
-            .child(El::text("/", FS_BODY, dim()).size(Size::Fixed(slash_w), Size::Fixed(20.0)))
-            .child(
-                El::text(tool_shown, FS_BODY, dim()).size(Size::Fixed(tool_w), Size::Fixed(20.0)),
-            );
+            .child(El::text(server_shown, FS_BODY, dim()).size_px(server_w, LINE_H_BODY))
+            .child(El::text("/", FS_BODY, dim()).size_px(slash_w, LINE_H_BODY))
+            .child(El::text(tool_shown, FS_BODY, dim()).size_px(tool_w, LINE_H_BODY));
     } else if let Some(label_text) = label_text {
         let label = fit_text(&label_text, FS_BODY, 200.0, false);
         let label_w = text_width_px(&label, FS_BODY, false);
         used += label_w + 1.0 + 6.0;
-        row_el = row_el.child(
-            El::text(label, FS_BODY, dim()).size(Size::Fixed(label_w + 1.0), Size::Fixed(20.0)),
-        );
+        row_el = row_el.child(El::text(label, FS_BODY, dim()).size_px(label_w + 1.0, LINE_H_BODY));
     }
     if !target_text.is_empty() {
         let room = (chat_w - used - exit_w - 4.0).max(40.0);
@@ -393,20 +389,20 @@ pub(in crate::view) fn activity_row_from_note(
                 crate::view::widgets::press::Pressable::new(key, path_detail.to_owned()).build(
                     row()
                         .role("link")
+                        .control()
                         .label(lumen_core::visible::reveal(path_detail).into_owned())
-                        .size(Size::Fixed(target_w.min(room)), Size::Fixed(24.0))
+                        .size_px(target_w.min(room), CONTROL_COMPACT)
                         .align(Align::Center)
-                        .child(fixed_label(
+                        .child(line_label(
                             &target,
                             FS_BODY,
                             if hovered_file { fg_text() } else { fg_body() },
-                            20.0,
                         )),
                     move |s: &mut State| s.open_file(&path),
                 ),
             );
         } else {
-            row_el = row_el.child(fixed_label(&target, FS_BODY, fg_body(), 20.0));
+            row_el = row_el.child(line_label(&target, FS_BODY, fg_body()));
         }
     }
     if has_detail {
@@ -434,7 +430,7 @@ pub(in crate::view) fn activity_row_from_note(
         let color = if code == "0" { dim() } else { red() };
         row_el = row_el
             .child(spacer())
-            .child(El::text(label, FS_SMALL, color).size(Size::Fixed(label_w), Size::Fixed(16.0)));
+            .child(El::text(label, FS_SMALL, color).size_px(label_w, LINE_H_SMALL));
     }
     row_el
 }

@@ -18,11 +18,7 @@ use crate::view::inspector::metrics::{
 };
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
-use crate::view::theme::{
-    FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, divider, edges, fg_text, inspector_surface,
-    muted, over, sidebar_surface,
-};
-use crate::view::theme::{ICON_MD, ICON_SM, ICON_XS};
+use crate::view::theme::{CONTROL_LARGE, ICON_SM, RADIUS_SM, muted};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::panel_note;
 use crate::view::widgets::{hairline, is_hovered, spacer};
@@ -41,7 +37,7 @@ pub(in crate::view) use tabs::activity_tabs;
 /// Height of the branch context block: the HEAD row and the status line.
 pub(super) const BRANCH_H: f32 = 52.0;
 /// Height of the History/Stashes/Branches sub-view header row.
-pub(super) const SUBVIEW_HEAD_H: f32 = 36.0;
+pub(super) const SUBVIEW_HEAD_H: f32 = CONTROL_LARGE;
 
 /// Git status colours for a status letter and its row icon.
 pub(in crate::view) fn git_color(kind: ScmKind) -> Color {
@@ -214,7 +210,7 @@ pub(in crate::view) fn centre_diff(state: &State, width: f32, height: f32) -> El
 fn glyph_button_small(state: &State, key: &str, glyph: &'static str, label: &str) -> El {
     use crate::view::widgets::controls::{IconButtonSpec, IconButtonTone, icon_button};
     let spec = IconButtonSpec::new(key, label, glyph)
-        .icon_size(ICON_XS)
+        .icon_size(ICON_SM)
         .tone(IconButtonTone::Accent)
         .ink(muted())
         .radius(RADIUS_SM);

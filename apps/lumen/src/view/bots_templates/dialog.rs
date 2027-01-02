@@ -1,7 +1,11 @@
 //! The new bot, import and share dialogs.
 
 use super::*;
-use crate::view::theme::{SPACE_2XL, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, ICON_LG, ICON_MD,
+    ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_XS, SCRIM_ALPHA, SPACE_2XL,
+    SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, control_border, divider, edges, fg_text, muted,
+};
 
 pub(in crate::view) fn bots_templates_overlay(
     state: &State,
@@ -74,7 +78,7 @@ pub(super) fn header_button(
         .ink(fg_text())
         .icon(icon)
         .icon_size(ICON_LG)
-        .height(36.0)
+        .height(CONTROL_LARGE)
         .width(width)
         .font(FS_BODY);
     if label == "Blank bot" {
@@ -106,13 +110,13 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
     );
     let header = row()
         .size(Size::Fixed(panel_w), Size::Fixed(56.0))
-        .padding(edges(SPACE_2XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(SPACE_XL, 0.0, SPACE_LG, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(
-            El::text(title.clone(), FS_XL, fg_text())
+            El::text(title.clone(), FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(close);
     let avatar_n = state.bots_new_avatar();
@@ -124,45 +128,45 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
     .build(
         row()
             .size(Size::Fixed(48.0), Size::Fixed(48.0))
-            .radius(RADIUS_3XL)
+            .radius(RADIUS_LG)
             .border(control_border(), 1.0)
             .center()
             .child(if avatar_n > 0 {
                 avatar("new-bot", &format!("blob:{avatar_n:02}"), 40.0)
             } else {
-                El::icon(icons::svg(AppIcon::Plus), ICON_LG_PLUS, muted())
+                El::icon(icons::svg(AppIcon::Plus), ICON_LG, muted())
             }),
         |s: &mut State| s.bots_cycle_new_avatar(),
     );
     let field_label = |label: &str| {
-        El::text(label, FS_LABEL, fg_text())
+        El::text(label, FS_SMALL, fg_text())
             .medium()
-            .size(Size::Fixed(content_w), Size::Fixed(18.0))
+            .size(Size::Fixed(content_w), Size::Fixed(LINE_H_SMALL))
     };
     let field_row = |label: &str, field: SettingsField, placeholder: &str| {
         col()
-            .size(Size::Fixed(content_w), Size::Fixed(62.0))
+            .size(Size::Fixed(content_w), Size::Fixed(64.0))
             .gap(SPACE_XS)
             .child(field_label(&tr(label)))
             .child(text_field(state, "", field, placeholder, content_w - 2.0))
     };
     let meta_row = |label: &str, value: &str| {
         row()
-            .size(Size::Fixed(content_w), Size::Fixed(28.0))
+            .size(Size::Fixed(content_w), Size::Fixed(CONTROL))
             .align(Align::Center)
             .gap(SPACE_MD)
             .child(
-                El::text(label.to_owned(), FS_LABEL, muted())
-                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                El::text(label.to_owned(), FS_SMALL, muted())
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
             )
-            .child(El::text(value.to_owned(), FS_LABEL, fg_text()))
+            .child(El::text(value.to_owned(), FS_SMALL, fg_text()))
     };
     let body = col()
-        .padding(edges(SPACE_2XL, pad, 0.0, pad))
-        .gap(SPACE_XL)
+        .padding(edges(SPACE_XL, pad, 0.0, pad))
+        .gap(SPACE_LG)
         .child(
-            El::text(tr("settings_a.bot_new.draft_note"), FS_LABEL, muted())
-                .size(Size::Fixed(content_w), Size::Fixed(18.0)),
+            El::text(tr("settings_a.bot_new.draft_note"), FS_SMALL, muted())
+                .size(Size::Fixed(content_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(picture)
         .child(field_row(
@@ -190,9 +194,9 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
         ))
         .child(if typed_name.is_empty() {
             El::text(tr("settings_a.bot_new.create_hint"), FS_SMALL, muted())
-                .size(Size::Fixed(content_w), Size::Fixed(18.0))
+                .size(Size::Fixed(content_w), Size::Fixed(LINE_H_SMALL))
         } else {
-            row().size(Size::Fixed(content_w), Size::Fixed(18.0))
+            row().size(Size::Fixed(content_w), Size::Fixed(LINE_H_SMALL))
         });
     let footer = vec![
         footer_button(
@@ -253,13 +257,13 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
     );
     let header = row()
         .size(Size::Fixed(panel_w), Size::Fixed(56.0))
-        .padding(edges(SPACE_2XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(SPACE_XL, 0.0, SPACE_LG, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(
-            El::text(title.clone(), FS_XL, fg_text())
+            El::text(title.clone(), FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(close);
     let source_btn = crate::view::widgets::press::Pressable::new(
@@ -268,8 +272,8 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
     )
     .build(
         row()
-            .size(Size::Fixed(content_w), Size::Fixed(36.0))
-            .padding(Edges::xy(SPACE_XL, 0.0))
+            .size(Size::Fixed(content_w), Size::Fixed(CONTROL_LARGE))
+            .padding(Edges::xy(SPACE_LG, 0.0))
             .radius(RADIUS_MD)
             .border(control_border(), 1.0)
             .align(Align::Center)
@@ -280,21 +284,21 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
                     FS_BODY,
                     fg_text(),
                 )
-                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
             )
             .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted())),
         |s: &mut State| s.bots_cycle_import_source(),
     );
     let mascot = avatar("import-bot", "import", 48.0);
     let label = |text: String| {
-        El::text(text, FS_LABEL, fg_text())
+        El::text(text, FS_SMALL, fg_text())
             .medium()
-            .size(Size::Fixed(content_w), Size::Fixed(18.0))
+            .size(Size::Fixed(content_w), Size::Fixed(LINE_H_SMALL))
     };
     let half = (content_w - 12.0) / 2.0;
     let pair = row()
         .size(Size::Fixed(content_w), Size::Fixed(60.0))
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .child(
             col()
                 .size(Size::Fixed(half), Size::Fixed(60.0))
@@ -302,14 +306,14 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
                 .child(label(tr("settings_a.bot_new.host")))
                 .child(
                     row()
-                        .size(Size::Fixed(half), Size::Fixed(34.0))
-                        .padding(Edges::xy(SPACE_LG, 0.0))
+                        .size(Size::Fixed(half), Size::Fixed(CONTROL_LARGE))
+                        .padding(Edges::xy(SPACE_MD, 0.0))
                         .radius(RADIUS_MD)
                         .border(control_border(), 1.0)
                         .align(Align::Center)
                         .child(El::text(
                             tr("settings_a.bot_new.host_this"),
-                            FS_LABEL,
+                            FS_SMALL,
                             fg_text(),
                         )),
                 ),
@@ -321,17 +325,17 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
                 .child(label(tr("settings_a.bot_new.agent")))
                 .child(
                     row()
-                        .size(Size::Fixed(half), Size::Fixed(34.0))
-                        .padding(Edges::xy(SPACE_LG, 0.0))
+                        .size(Size::Fixed(half), Size::Fixed(CONTROL_LARGE))
+                        .padding(Edges::xy(SPACE_MD, 0.0))
                         .radius(RADIUS_MD)
                         .border(control_border(), 1.0)
                         .align(Align::Center)
-                        .child(El::text(tr("Auto"), FS_LABEL, fg_text())),
+                        .child(El::text(tr("Auto"), FS_SMALL, fg_text())),
                 ),
         );
     let body = col()
-        .padding(edges(SPACE_2XL, pad, 0.0, pad))
-        .gap(SPACE_LG)
+        .padding(edges(SPACE_XL, pad, 0.0, pad))
+        .gap(SPACE_MD)
         .child(source_btn)
         .child(mascot)
         .child(
@@ -417,26 +421,28 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
         |s: &mut State| s.bots_close_share(),
     );
     let header = row()
-        .size(Size::Fixed(panel_w), Size::Fixed(56.0))
-        .padding(edges(SPACE_2XL, 0.0, SPACE_XL, 0.0))
+        .size_px(panel_w, 56.0)
+        .padding(edges(SPACE_XL, 0.0, SPACE_LG, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(
-            El::text(title.clone(), FS_XL, fg_text())
+            El::text(title.clone(), FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(close);
     let check = |key: String, label: String, on: bool, press: fn(&mut State)| {
-        crate::view::widgets::press::Pressable::new(key, label.clone()).build(
+        let text = El::text(label.clone(), FS_BODY, fg_text())
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY));
+        crate::view::widgets::press::Pressable::new(key, label).build(
             row()
-                .size(Size::Fixed(content_w), Size::Fixed(32.0))
+                .size_px(content_w, CONTROL_LARGE)
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .radius(RADIUS_MD)
                 .child(
                     row()
-                        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                        .size_px(LINE_H_SMALL, LINE_H_SMALL)
                         .radius(RADIUS_XS)
                         .border(control_border(), 1.0)
                         .fill(if on { t().selected } else { Color::TRANSPARENT })
@@ -445,32 +451,30 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
                             el.child(El::icon(icons::svg(AppIcon::Check), ICON_SM, fg_text()))
                         }),
                 )
-                .child(
-                    El::text(label, FS_BODY, fg_text()).size(Size::Grow(1.0), Size::Fixed(20.0)),
-                ),
+                .child(text),
             press,
         )
     };
     let info = |label: &str, value: &str| {
         row()
-            .size(Size::Fixed(content_w), Size::Fixed(28.0))
+            .size_px(content_w, CONTROL)
             .align(Align::Center)
             .gap(SPACE_MD)
             .child(
-                El::text(label.to_owned(), FS_LABEL, muted())
-                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                El::text(label.to_owned(), FS_SMALL, muted())
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
             )
-            .child(El::text(value.to_owned(), FS_LABEL, fg_text()))
+            .child(El::text(value.to_owned(), FS_SMALL, fg_text()))
     };
     let active = state.bots_share_active();
     let copied = state.bots_share_copied();
     let link = state.bots_share_link();
     let mut body = col()
-        .padding(edges(SPACE_2XL, pad, 0.0, pad))
-        .gap(SPACE_LG)
+        .padding(edges(SPACE_XL, pad, 0.0, pad))
+        .gap(SPACE_MD)
         .child(
-            El::text(tr("settings_a.bot_share.subtitle"), FS_LABEL, muted())
-                .size(Size::Fixed(content_w), Size::Fixed(18.0)),
+            El::text(tr("settings_a.bot_share.subtitle"), FS_SMALL, muted())
+                .size_px(content_w, LINE_H_SMALL),
         )
         .child(info(
             &tr("settings_a.bot_share.base"),
@@ -503,19 +507,19 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
     if active {
         body = body.child(
             row()
-                .size(Size::Fixed(content_w), Size::Fixed(34.0))
+                .size_px(content_w, CONTROL_LARGE)
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(
                     row()
-                        .size(Size::Grow(1.0), Size::Fixed(32.0))
-                        .padding(Edges::xy(SPACE_LG, 0.0))
+                        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
+                        .padding(Edges::xy(SPACE_MD, 0.0))
                         .radius(RADIUS_MD)
                         .border(control_border(), 1.0)
                         .align(Align::Center)
                         .child(El::text(
-                            fit_text(&link, FS_LABEL, content_w - 110.0, false),
-                            FS_LABEL,
+                            fit_text(&link, FS_SMALL, content_w - 110.0, false),
+                            FS_SMALL,
                             fg_text(),
                         )),
                 )
@@ -535,7 +539,7 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
     }
     body = body.child(
         El::text(tr("settings_a.bot_share.install_note"), FS_SMALL, muted())
-            .size(Size::Fixed(content_w), Size::Fixed(18.0)),
+            .size_px(content_w, LINE_H_SMALL),
     );
     let cancel = footer_button(
         state,
@@ -600,7 +604,7 @@ pub(super) fn bot_dialog(
     let body = body.size(Size::Fixed(panel_w), Size::Fixed(body_h));
     let footer = row()
         .size(Size::Fixed(panel_w - 2.0), Size::Fixed(FOOTER_BAR_H))
-        .padding(Edges::xy(SPACE_3XL, 0.0))
+        .padding(Edges::xy(SPACE_2XL, 0.0))
         .align(Align::Center)
         .justify(Justify::End)
         .gap(SPACE_MD)

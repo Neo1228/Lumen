@@ -12,16 +12,15 @@ use crate::view::chat::inline::{
 };
 use crate::view::chat::metrics::{
     BLOCK_BORDER_INSET_PX, BLOCK_MARGIN_PX, BODY_LINE_HEIGHT_RATIO, CODE_MARGIN_PX, HEADING_H1_EM,
-    HEADING_H2_EM, HEADING_H3_EM, HEADING_LINE_HEIGHT_RATIO, HEADING_MARGIN_PX,
-    HEADING_WIDTH_RATIO, LANE_INSET_PX, LANE_MIN_W_PX, QUOTE_BAR_RADIUS_PX, QUOTE_BAR_W_PX,
-    QUOTE_MARGIN_PX, QUOTE_PAD_Y_PX, QUOTE_TEXT_GAP_PX, QUOTE_TEXT_INSET_PX,
-    QUOTE_VERTICAL_INSET_PX,
+    HEADING_H2_EM, HEADING_H3_EM, HEADING_MARGIN_PX, HEADING_WIDTH_RATIO, LANE_INSET_PX,
+    LANE_MIN_W_PX, QUOTE_BAR_RADIUS_PX, QUOTE_BAR_W_PX, QUOTE_MARGIN_PX, QUOTE_PAD_Y_PX,
+    QUOTE_TEXT_GAP_PX, QUOTE_TEXT_INSET_PX, QUOTE_VERTICAL_INSET_PX,
 };
 use crate::view::chat::select::{self, Aligner, LineMeta};
 use crate::view::chat::table::table_items;
 use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, memo};
 use crate::view::prelude::*;
-use crate::view::theme::muted;
+use crate::view::theme::{FS_DISPLAY, FS_EMPHASIS, FS_TITLE, muted, prose_measure};
 use crate::view::widgets::blank;
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
@@ -56,11 +55,18 @@ fn markdown_ctx<'a>(
         chat_w: blocks_w,
         body_size,
         body_color,
-        lane_w: (blocks_w - LANE_INSET_PX).max(LANE_MIN_W_PX),
+        lane_w: {
+            let lane = (blocks_w - LANE_INSET_PX).max(LANE_MIN_W_PX);
+            if mermaid {
+                lane
+            } else {
+                lane.min(prose_measure(body_size))
+            }
+        },
         line_h: if mermaid {
-            (body_size * DOC_LINE_HEIGHT_RATIO * 2.0).round() / 2.0
+            (body_size * DOC_LINE_HEIGHT_RATIO).floor()
         } else {
-            (body_size * BODY_LINE_HEIGHT_RATIO).ceil()
+            lumen_framework::scale::line_height(body_size)
         },
         mermaid,
         owner: None,
@@ -82,9 +88,9 @@ pub(in crate::view) struct InChat {
     pub(in crate::view) live: bool,
 }
 
-/// File preview metrics: 1.7 line height and 0.75em block margins for reading a document, instead
+/// File preview metrics: 1.6 line height and 0.75em block margins for reading a document, instead
 /// of the chat transcript's compact 1.5 / 10 px.
-pub(super) const DOC_LINE_HEIGHT_RATIO: f32 = 1.7;
+pub(super) const DOC_LINE_HEIGHT_RATIO: f32 = 1.6;
 pub(super) const DOC_BLOCK_MARGIN_EM: f32 = 0.75;
 pub(super) const DOC_HEADING_MARGIN_TOP_EM: f32 = 1.5;
 pub(super) const DOC_HEADING_MARGIN_BOTTOM_EM: f32 = 0.5;
@@ -477,16 +483,16 @@ fn heading_items(
     // scale (24 / 18 / 15 px at 13 px body).
     let (heading_size, heading_h) = if ctx.mermaid {
         let size = match level {
-            1 => 24.0,
-            2 => 18.0,
-            3 => 15.0,
+            1 => FS_DISPLAY,
+            2 => FS_TITLE,
+            3 => FS_EMPHASIS,
             _ => body_size,
         };
         (size, (size * 1.3_f32).ceil())
     } else {
         let size = body_size * size_em;
         let height = if tight {
-            (size * HEADING_LINE_HEIGHT_RATIO).round()
+            lumen_framework::scale::line_height(size.round())
         } else {
             ctx.line_h
         };

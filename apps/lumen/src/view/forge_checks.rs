@@ -5,17 +5,16 @@ use crate::state::CheckLog;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::ICON_MD;
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, edges, fg_text,
-    green, muted, red, sidebar_surface,
+    CONTROL, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY,
+    LINE_H_SMALL, ROW_DETAIL_H, SPACE_MD, SPACE_SM, SPACE_XS, TEXT_PAIR_H, edges, fg_text, green,
+    muted, red, sidebar_surface,
 };
-use crate::view::theme::{ICON_SM, ICON_SM_PLUS};
 use crate::view::widgets::surfaces::Banner;
 use crate::view::widgets::{icon_button, inline_empty, loading_row, spacer};
 use lumen_i18n::Arg;
 
-const CHECK_ROW_H: f32 = 46.0;
+const CHECK_ROW_H: f32 = ROW_DETAIL_H;
 
 pub(in crate::view) fn inspector_checks_header(state: &State, width: f32) -> El {
     let checks = state.forge_checks();
@@ -26,14 +25,14 @@ pub(in crate::view) fn inspector_checks_header(state: &State, width: f32) -> El 
     };
     let title_w = (width - controls_inset - 78.0).max(60.0);
     row()
-        .size(Size::Grow(1.0), Size::Fixed(35.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
         .fill(sidebar_surface())
-        .padding(edges(SPACE_LG, 0.0, SPACE_LG + controls_inset, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD + controls_inset, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                 .align(Align::Center)
                 .gap(SPACE_SM)
                 .child(El::icon(icons::svg(AppIcon::ListChecks), ICON_MD, muted()))
@@ -99,7 +98,7 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
         .role("list")
         .label(tr("forge.checks.checks"))
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(Edges::xy(SPACE_LG, SPACE_MD))
+        .padding(Edges::xy(SPACE_MD, SPACE_MD))
         .gap(0.0)
         .clip();
     if let Some(log) = &checks.log {
@@ -142,9 +141,9 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
             .child(El::icon(icons::svg(tone.icon()), ICON_MD, status_color))
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(38.0))
+                    .size(Size::Grow(1.0), Size::Fixed(TEXT_PAIR_H))
                     .justify(Justify::Center)
-                    .gap(SPACE_2XS)
+                    .gap(0.0)
                     .child(
                         El::text(
                             crate::view::inspector::fit_path::fit_middle(
@@ -157,15 +156,21 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                             fg_text(),
                         )
                         .medium()
-                        .size(Size::Fixed((inner_w - 112.0).max(0.0)), Size::Fixed(18.0)),
+                        .size(
+                            Size::Fixed((inner_w - 112.0).max(0.0)),
+                            Size::Fixed(LINE_H_BODY),
+                        ),
                     )
                     .child(
                         El::text(
-                            fit_text(&tone.label(), FS_TINY, inner_w - 90.0 - 22.0, false),
-                            FS_TINY,
+                            fit_text(&tone.label(), FS_CAPTION, inner_w - 90.0 - 22.0, false),
+                            FS_CAPTION,
                             status_color,
                         )
-                        .size(Size::Fixed((inner_w - 112.0).max(0.0)), Size::Fixed(16.0)),
+                        .size(
+                            Size::Fixed((inner_w - 112.0).max(0.0)),
+                            Size::Fixed(LINE_H_SMALL),
+                        ),
                     ),
             );
         let row_el = if tone == CheckTone::Failed {
@@ -175,7 +180,7 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                     AppIcon::Sparkles,
                     &format!("checks.fix.{index}"),
                     &tr("review_loop.check.fix"),
-                    ICON_SM_PLUS,
+                    ICON_MD,
                     muted(),
                 )
                 .on_press(move |s: &mut State| s.ask_agent_about_check(index)),
@@ -192,7 +197,7 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                 row_el
             };
             row_el.child(
-                El::text(fit_text("↗", FS_TINY, 14.0, false), FS_TINY, muted())
+                El::text(fit_text("↗", FS_CAPTION, 14.0, false), FS_CAPTION, muted())
                     .fit_content()
                     .height(Size::Fixed(16.0)),
             )
@@ -202,8 +207,8 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
     body
 }
 
-const LOG_HEAD_H: f32 = 28.0;
-const LOG_LINE_H: f32 = 15.0;
+const LOG_HEAD_H: f32 = CONTROL;
+const LOG_LINE_H: f32 = LINE_H_SMALL;
 
 /// The log tail of one check, with its back and paging buttons.
 fn log_view(state: &State, log: &CheckLog, width: f32, height: f32) -> El {
@@ -267,7 +272,7 @@ fn log_view(state: &State, log: &CheckLog, width: f32, height: f32) -> El {
         ));
     }
     let note = |text: String, color| {
-        El::text(fit_text(&text, FS_TINY, width, false), FS_TINY, color)
+        El::text(fit_text(&text, FS_CAPTION, width, false), FS_CAPTION, color)
             .fit_content()
             .height(Size::Fixed(LOG_LINE_H))
     };
@@ -286,9 +291,13 @@ fn log_view(state: &State, log: &CheckLog, width: f32, height: f32) -> El {
         .iter()
         .fold(view, |view, line| {
             view.child(
-                El::mono(fit_text(line, FS_TINY, width, false), FS_TINY, fg_text())
-                    .fit_content()
-                    .height(Size::Fixed(LOG_LINE_H)),
+                El::mono(
+                    fit_text(line, FS_CAPTION, width, false),
+                    FS_CAPTION,
+                    fg_text(),
+                )
+                .fit_content()
+                .height(Size::Fixed(LOG_LINE_H)),
             )
         })
 }

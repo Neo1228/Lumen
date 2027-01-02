@@ -13,35 +13,33 @@ use crate::view::inspector::metrics::{
 use crate::view::inspector::source_control_field::field_fill;
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, text_width_px, text_width_px_weight};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::ICON_XS;
-use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{
-    FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_2XS,
-    SPACE_MD, SPACE_XS, dim, edges, fg_text, inspector_surface, muted, over,
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, RADIUS_SM, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_XS, dim, edges, fg_text,
+    inspector_surface, muted, over,
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
 use lumen_i18n::Arg;
 
-const FIELD_H: f32 = 28.0;
-const GLOB_H: f32 = 28.0;
-const GLOB_LABEL_H: f32 = 16.0;
-const GLOB_GAP: f32 = 4.0;
-const FILTERS_GAP: f32 = 6.0;
-const TOGGLE_H: f32 = 24.0;
-const SUMMARY_H: f32 = 24.0;
-const FILE_ROW_H: f32 = 26.0;
-const MATCH_ROW_H: f32 = 24.0;
-const PREVIEW_ROW_H: f32 = 18.0;
-const PAD_X: f32 = 8.0;
-const ROW_INSET: f32 = 8.0;
+const FIELD_H: f32 = CONTROL;
+const GLOB_H: f32 = CONTROL;
+const GLOB_LABEL_H: f32 = LINE_H_SMALL;
+const GLOB_GAP: f32 = SPACE_XS;
+const FILTERS_GAP: f32 = SPACE_MD;
+const TOGGLE_H: f32 = CONTROL_COMPACT;
+const SUMMARY_H: f32 = CONTROL_COMPACT;
+const FILE_ROW_H: f32 = CONTROL_COMPACT;
+const MATCH_ROW_H: f32 = CONTROL_COMPACT;
+const PREVIEW_ROW_H: f32 = LINE_H_SMALL;
+const PAD_X: f32 = SPACE_MD;
+const ROW_INSET: f32 = SPACE_MD;
 
 pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: f32) -> El {
     let panel = state.search();
     let inner_w = (width - PAD_X * 2.0).max(80.0);
     let replace_h = if panel.replace_open {
-        FIELD_H + 4.0 + TOGGLE_H + 6.0
+        FIELD_H + SPACE_XS + TOGGLE_H + SPACE_MD
     } else {
         0.0
     };
@@ -50,7 +48,7 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
     } else {
         0.0
     };
-    let top_h = 8.0 + FIELD_H + 6.0 + TOGGLE_H + 4.0 + filters_h + SUMMARY_H + replace_h + 6.0;
+    let top_h = 3.0 * SPACE_MD + FIELD_H + TOGGLE_H + SPACE_XS + filters_h + SUMMARY_H + replace_h;
     let list_h = (height - top_h).max(60.0);
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
@@ -59,9 +57,9 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
         .gap(0.0);
     body = body
         .child(field(state, SearchField::Query, inner_w, FIELD_H))
-        .child(spacer_h(6.0))
+        .child(spacer_h(SPACE_MD))
         .child(toggles_row(state, inner_w))
-        .child(spacer_h(4.0));
+        .child(spacer_h(SPACE_XS));
     if panel.filters_open {
         body = body
             .child(spacer_h(FILTERS_GAP))
@@ -83,16 +81,19 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
     body = body.child(summary_row(state, inner_w));
     if panel.replace_open {
         body = body
-            .child(spacer_h(6.0))
+            .child(spacer_h(SPACE_MD))
             .child(field(state, SearchField::Replace, inner_w, FIELD_H))
-            .child(spacer_h(4.0))
+            .child(spacer_h(SPACE_XS))
             .child(replace_row(state, inner_w));
     }
     body = body
-        .child(spacer_h(6.0))
+        .child(spacer_h(SPACE_MD))
         .child(result_list(state, inner_w, list_h));
     let widths = state.layout_widths();
-    let origin = (state.panels().viewport.0.max(1.0) - widths.inspector, 36.0);
+    let origin = (
+        state.panels().viewport.0.max(1.0) - widths.inspector,
+        crate::view::app_menu::menu_bar_height(state) + crate::theme_tokens::APP_HEADER_H,
+    );
     let keys: [&str; 4] = SearchField::KEYS.map(|(key, _)| key);
     let rects = key_rects(&body, &keys);
     for (key, rect) in keys.into_iter().zip(rects) {
@@ -102,11 +103,11 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
         state.report_field_box(
             key,
             FieldBox {
-                x: origin.0 + x + 1.0 + 8.0,
+                x: origin.0 + x + SPACE_MD,
                 y: origin.1 + y + (h - LINE_H_SMALL) / 2.0,
                 w: (w - 18.0).max(24.0),
                 h: LINE_H_SMALL,
-                font: FS_TINY,
+                font: FS_CAPTION,
             },
         );
     }
@@ -138,7 +139,7 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
         },
         budget,
         FieldLook {
-            font: FS_TINY,
+            font: FS_CAPTION,
             color: fg_text(),
             placeholder_color: dim(),
             height: LINE_H_SMALL,
@@ -182,7 +183,7 @@ fn glob_field(state: &State, which: SearchField, label: String, width: f32) -> E
         )
         .gap(GLOB_GAP)
         .child(
-            El::text(label, FS_TINY, muted())
+            El::text(label, FS_CAPTION, muted())
                 .fit_content()
                 .height(Size::Fixed(GLOB_LABEL_H)),
         )
@@ -332,12 +333,12 @@ fn match_toggle(
                 .child(
                     El::mono(
                         text.to_owned(),
-                        FS_TINY,
+                        FS_CAPTION,
                         if active { fg_text() } else { muted() },
                     )
                     .size(
-                        Size::Fixed(mono_width(text, FS_TINY) + 2.0),
-                        Size::Fixed(15.0),
+                        Size::Fixed(mono_width(text, FS_CAPTION) + 2.0),
+                        Size::Fixed(LINE_H_SMALL),
                     ),
                 ),
             press,
@@ -354,11 +355,11 @@ fn pill(
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key);
-    let shown = fit_text(text, FS_TINY, (width - 16.0).max(12.0), true);
+    let shown = fit_text(text, FS_CAPTION, (width - 16.0).max(12.0), true);
     crate::view::widgets::press::Pressable::new(key, label)
         .frame(crate::view::widgets::badge_pill_sized(
             &shown,
-            FS_TINY,
+            FS_CAPTION,
             true,
             if active { fg_text() } else { muted() },
             if active {
@@ -399,14 +400,10 @@ fn summary_row(state: &State, width: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(SUMMARY_H))
         .align(Align::Center)
         .gap(SPACE_XS);
-    line = line.child(
-        El::text(
-            fit_text(&summary, FS_TINY, (width - action_w - 4.0).max(40.0), false),
-            FS_TINY,
-            color,
-        )
-        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
-    );
+    let text_w = (width - action_w - 4.0).max(40.0);
+    let shown = fit_text(&summary, FS_CAPTION, text_w, false);
+    line = line
+        .child(El::text(shown, FS_CAPTION, color).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)));
     if panel.is_running() {
         line = line.child(
             crate::view::widgets::press::Pressable::new(
@@ -420,7 +417,7 @@ fn summary_row(state: &State, width: f32) -> El {
                     .radius(RADIUS_SM)
                     .center()
                     .child(
-                        El::text(tr("inspector.search.cancel"), FS_TINY, muted())
+                        El::text(tr("inspector.search.cancel"), FS_CAPTION, muted())
                             .medium()
                             .fit_content(),
                     ),
@@ -429,7 +426,7 @@ fn summary_row(state: &State, width: f32) -> El {
         );
     } else if !panel.query().is_empty() {
         let clear = tr("inspector.search.clear");
-        let clear_w = (text_width_px(&clear, FS_TINY, true) + 16.0).max(40.0);
+        let clear_w = (text_width_px(&clear, FS_CAPTION, true) + 16.0).max(40.0);
         line = line.child(
             crate::view::widgets::press::Pressable::new(
                 "search.clear",
@@ -441,7 +438,7 @@ fn summary_row(state: &State, width: f32) -> El {
                     .size(Size::Fixed(clear_w), Size::Fixed(SUMMARY_H))
                     .radius(RADIUS_SM)
                     .center()
-                    .child(El::text(clear, FS_TINY, muted()).medium().fit_content()),
+                    .child(El::text(clear, FS_CAPTION, muted()).medium().fit_content()),
                 |s: &mut State| s.search_clear(),
             )
             .hover_wash(state),
@@ -452,7 +449,7 @@ fn summary_row(state: &State, width: f32) -> El {
 
 fn replace_row(state: &State, width: f32) -> El {
     let panel = state.search();
-    let chip_w = |text: &str, least: f32| (text_width_px(text, FS_TINY, true) + 18.0).max(least);
+    let chip_w = |text: &str, least: f32| (text_width_px(text, FS_CAPTION, true) + 18.0).max(least);
     let undo_w = if panel.checkpoint_available() {
         chip_w(&tr("inspector.search.undo"), 46.0)
     } else {
@@ -478,7 +475,7 @@ fn replace_row(state: &State, width: f32) -> El {
     ));
     let replace_all = fit_text(
         &tr("inspector.search.replace_all"),
-        FS_TINY,
+        FS_CAPTION,
         (all_w - 16.0).max(12.0),
         true,
     );
@@ -489,7 +486,7 @@ fn replace_row(state: &State, width: f32) -> El {
         )
         .frame(crate::view::widgets::badge_pill_sized(
             &replace_all,
-            FS_TINY,
+            FS_CAPTION,
             true,
             if count > 0 { t().on_accent } else { dim() },
             if count > 0 { t().accent } else { t().selected },
@@ -547,8 +544,8 @@ fn result_list(state: &State, width: f32, height: f32) -> El {
         };
         return list.child(
             El::text(
-                fit_text(&message, FS_TINY, (width - 16.0).max(40.0), false),
-                FS_TINY,
+                fit_text(&message, FS_CAPTION, (width - 16.0).max(40.0), false),
+                FS_CAPTION,
                 color,
             )
             .size(Size::Fixed(width - 16.0), Size::Fixed(LINE_H_BODY))
@@ -626,7 +623,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
     };
     let inner_w = (width - ROW_INSET - action_w).max(40.0);
     let count_text = count.to_string();
-    let count_w = text_width_px(&count_text, FS_TINY, false) + 2.0;
+    let count_w = text_width_px(&count_text, FS_CAPTION, false) + 2.0;
     let name = fit_middle(
         path,
         FS_SMALL,
@@ -645,7 +642,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
         .build(
             row()
                 .checked(!collapsed)
-                .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_SM)
                 .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                 .gap(SPACE_XS)
@@ -660,7 +657,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
                         .child(crate::view::widgets::disclosure_chevron(
                             format!("search.file.chev.{path}"),
                             !collapsed,
-                            ICON_XS,
+                            ICON_SM,
                             muted(),
                         )),
                 )
@@ -670,7 +667,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
                         .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(
-                    El::text(count_text, FS_TINY, muted())
+                    El::text(count_text, FS_CAPTION, muted())
                         .size(Size::Fixed(count_w), Size::Fixed(LINE_H_SMALL)),
                 ),
             move |s: &mut State| s.search_toggle_file(&path_text),
@@ -691,7 +688,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
             .focusable(true)
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(
@@ -742,7 +739,7 @@ fn match_row(
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(
-            El::mono(line_text, FS_TINY, dim())
+            El::mono(line_text, FS_CAPTION, dim())
                 .size(Size::Fixed(line_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(highlighted_line(
@@ -761,7 +758,7 @@ fn match_row(
             .focusable(true)
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(
@@ -778,6 +775,7 @@ fn match_row(
     let mut body = col()
         .key(key)
         .role("button")
+        .control()
         .label(label)
         .focusable(true)
         .size(Size::Fixed(width), Size::Fixed(height))
@@ -831,7 +829,7 @@ fn preview_line(
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(
-            El::mono(arrow.trim().to_owned(), FS_TINY, dim())
+            El::mono(arrow.trim().to_owned(), FS_CAPTION, dim())
                 .size(Size::Fixed(SEARCH_LINE_NO_W_PX), Size::Fixed(LINE_H_SMALL)),
         )
         .child(highlighted_line(new, start, changed, content_w))
@@ -867,17 +865,17 @@ fn highlighted_line(content: &str, column: u32, length: u32, max_w: f32) -> El {
     // The three segments share the row: each takes what is left, the cut one ends in `…`.
     let mut left = max_w;
     // A segment needs room for one character; a sliver would spill over the row.
-    let glyph = mono_width("0", FS_CAPTION).ceil() + 1.0;
+    let glyph = mono_width("0", FS_SMALL).ceil() + 1.0;
     fn segment(text: String, left: &mut f32) -> (String, f32) {
-        let shown = fit_mono_head(&text, FS_CAPTION, (*left - 1.0).max(0.0));
-        let w = (mono_width(&shown, FS_CAPTION).ceil() + 1.0).min((*left).max(0.0));
+        let shown = fit_mono_head(&text, FS_SMALL, (*left - 1.0).max(0.0));
+        let w = (mono_width(&shown, FS_SMALL).ceil() + 1.0).min((*left).max(0.0));
         *left -= w;
         (shown, w)
     }
     if !before.is_empty() && left >= glyph {
         let (shown, w) = segment(before, &mut left);
         row_el = row_el.child(
-            El::mono(shown, FS_CAPTION, fg_text()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+            El::mono(shown, FS_SMALL, fg_text()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
         );
     }
     if !hit.is_empty() && left >= glyph {
@@ -886,10 +884,10 @@ fn highlighted_line(content: &str, column: u32, length: u32, max_w: f32) -> El {
             row()
                 .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
                 .fill(mix_alpha(t().warning, 42.0, 255))
-                .radius(RADIUS_XXS)
+                .radius(RADIUS_XS)
                 .align(Align::Center)
                 .child(
-                    El::mono(shown, FS_CAPTION, fg_text())
+                    El::mono(shown, FS_SMALL, fg_text())
                         .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
@@ -897,7 +895,7 @@ fn highlighted_line(content: &str, column: u32, length: u32, max_w: f32) -> El {
     if !after.is_empty() && left >= glyph {
         let (shown, w) = segment(after, &mut left);
         row_el = row_el.child(
-            El::mono(shown, FS_CAPTION, fg_text()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+            El::mono(shown, FS_SMALL, fg_text()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
         );
     }
     row_el

@@ -5,7 +5,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{CreateField, FieldBox, NewWorkspaceView, SourceTab, WorkspaceAgent};
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -14,16 +14,15 @@ use crate::view::shell::dialogs::{
     new_workspace_creating,
 };
 use crate::view::text::{fit_text, mono_width, monogram, text_width_px, wrap_to_width};
-use crate::view::theme::ALPHA_HALF;
 use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TINY, FS_XL, RADIUS_MD, RADIUS_SM, control_border, dim,
-    edges, fg_text, green, muted, over, red, yellow,
+    ALPHA_HALF, ALPHA_HOVER, CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_EMPHASIS,
+    FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H,
+    control_border, dim, fg_text, muted, over,
 };
-use crate::view::theme::{FS_3XS, ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
-    checkbox, dialog_surface, fixed_label, fixed_label_medium, hairline, is_hovered, spacer,
-    switch_control,
+    checkbox, dialog_surface, fixed_label, fixed_label_medium, hairline, is_hovered, line_label,
+    spacer, switch_control,
 };
 use lumen_i18n::Arg;
 
@@ -43,18 +42,16 @@ const LINK: &str = include_str!("../../../../../assets/icons/link.svg");
 const SEARCH: &str = include_str!("../../../../../assets/icons/search.svg");
 
 /// Input and select.
-const FIELD_H: f32 = 36.0;
-/// Input text.
-const INPUT_FS: f32 = 14.0;
+const FIELD_H: f32 = CONTROL_LARGE;
 /// Property key column of the Advanced rows.
 const KEY_W: f32 = 107.0;
 /// An Advanced row below its 1px rule.
-const ROW_H: f32 = 37.0;
+const ROW_H: f32 = CONTROL_LARGE;
 const TAB_W: f32 = 30.0;
 /// A project row of the task list: name over branch and folder.
-const ALSO_ROW_H: f32 = 40.0;
+const ALSO_ROW_H: f32 = ROW_DETAIL_H;
 /// Tab strip: 24px tab body, 2px active underline inside it, 1px rule below.
-const TABS_H: f32 = 27.0;
+const TABS_H: f32 = CONTROL;
 
 /// Vertical stack of fixed-height blocks with the running y inside the panel.
 struct Stack {
@@ -66,7 +63,7 @@ impl Stack {
     fn new() -> Self {
         Self {
             blocks: Vec::new(),
-            y: NEW_PAD + 1.0,
+            y: NEW_PAD,
         }
     }
 
@@ -80,14 +77,6 @@ impl Stack {
 
     fn gap(&mut self, h: f32) {
         self.push(row().size(Size::Grow(1.0), Size::Fixed(h)), h);
-    }
-
-    /// Move down to `top` (measured from the panel's top edge).
-    fn at(&mut self, top: f32) {
-        let gap = top - self.y;
-        if gap > 0.0 {
-            self.gap(gap);
-        }
     }
 }
 
@@ -111,9 +100,9 @@ fn label_row_with(label: &str, optional: bool, height: f32, trailing: Option<El>
         .size(Size::Grow(1.0), Size::Fixed(height))
         .align(Align::Center)
         .gap(SPACE_XS)
-        .child(fixed_label_medium(label, FS_SMALL, muted(), 16.0));
+        .child(fixed_label_medium(label, FS_SMALL, muted(), LINE_H_SMALL));
     if optional {
-        line = line.child(fixed_label(&tr("newws.optional"), FS_SMALL, dim(), 16.0));
+        line = line.child(line_label(&tr("newws.optional"), FS_SMALL, dim()));
     }
     line = line.child(spacer());
     if let Some(trailing) = trailing {
@@ -147,7 +136,7 @@ fn control(key: &str, label: &str, focused: bool, press: impl Fn(&mut State) + '
         .radius(RADIUS_MD)
         .fill(wash())
         .border(if focused { t().ring } else { control_border() }, 1.0)
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .on_press(press);
@@ -182,7 +171,7 @@ fn base_chip(state: &State, view: &NewWorkspaceView) -> El {
         })
         .build(
             row()
-                .size(Size::Fixed(width), Size::Fixed(24.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_MD)
                 .border(over(control_border(), t().surface_raised), 1.0)
                 .padding(Edges::xy(SPACE_MD, 0.0))
@@ -191,7 +180,7 @@ fn base_chip(state: &State, view: &NewWorkspaceView) -> El {
                 .child(El::icon(icons::svg(AppIcon::GitBranch), ICON_SM, muted()))
                 .child(El::mono(shown.clone(), FS_SMALL, muted()).size(
                     Size::Fixed(mono_width(&shown, FS_SMALL) + 1.0),
-                    Size::Fixed(16.0),
+                    Size::Fixed(LINE_H_SMALL),
                 ))
                 .child(El::icon(
                     icons::svg(AppIcon::ChevronsUpDown),
@@ -217,23 +206,23 @@ fn project_badge(name: &str) -> El {
         Color::rgb(0x22, 0xc5, 0x5e), // token-ignore: project swatch the user picks
     ];
     let tint = tints[(hash as usize) % tints.len()];
-    let text_w = text_width_px(&letter, FS_3XS, true);
+    let text_w = text_width_px(&letter, FS_CAPTION, true);
     row()
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
         .radius(RADIUS_SM)
         .fill(crate::view::theme::wash(tint, 46))
         .center()
         .child(
-            El::text(letter, FS_3XS, tint)
+            El::text(letter, FS_CAPTION, tint)
                 .semibold()
-                .size(Size::Fixed(text_w), Size::Fixed(14.0)),
+                .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
         )
 }
 
 fn repo_select(state: &State, view: &NewWorkspaceView, width: f32) -> El {
     let focused = view.focus == CreateField::Repo;
     let room = (width - 2.0 - 24.0 - 16.0 - 14.0 - 16.0).max(40.0);
-    let name = fit_text(&view.repo_name, FS_BODY + 1.0, room, false);
+    let name = fit_text(&view.repo_name, FS_EMPHASIS, room, false);
     control(
         "newws.repo",
         &tr("newws.repository"),
@@ -246,7 +235,7 @@ fn repo_select(state: &State, view: &NewWorkspaceView, width: f32) -> El {
     .hover_wash(state)
     .size(Size::Fixed(width), Size::Fixed(FIELD_H))
     .child(project_badge(&view.repo_name))
-    .child(fixed_label(&name, FS_BODY + 1.0, fg_text(), 20.0))
+    .child(fixed_label(&name, FS_EMPHASIS, fg_text(), LINE_H_BODY))
     .child(spacer())
     .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted()))
 }
@@ -265,12 +254,7 @@ fn run_target_select(state: &State) -> El {
         ICON_MD,
         muted(),
     ))
-    .child(fixed_label(
-        &tr("newws.run_local"),
-        FS_BODY + 1.0,
-        fg_text(),
-        20.0,
-    ))
+    .child(line_label(&tr("newws.run_local"), FS_EMPHASIS, fg_text()))
     .child(spacer())
     .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted()))
 }

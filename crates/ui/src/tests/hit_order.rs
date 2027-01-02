@@ -54,6 +54,7 @@ fn hit(rng: &mut Rng, layers: u64) -> HitTarget {
         access: None,
         access_tree: false,
         modeless: false,
+        control: false,
     }
 }
 

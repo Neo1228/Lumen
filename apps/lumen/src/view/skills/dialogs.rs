@@ -1,10 +1,14 @@
 //! The install, import and share dialogs.
 
 use super::*;
-use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM};
+use crate::view::theme::{
+    CONTROL, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD,
+    SPACE_MD, SPACE_XS, dim, edges, fg_text, muted, yellow,
+};
+use crate::view::widgets::line_label;
 
 /// Title and one-line description at the top of the install and share dialogs.
-pub(super) const INSTALL_HEAD_H: f32 = DIALOG_TITLE_LINE + 6.0 + 18.0;
+pub(super) const INSTALL_HEAD_H: f32 = DIALOG_TITLE_LINE + SPACE_XS + LINE_H_SMALL;
 
 /// Overlay layer for the Skills install dialog and share result dialog.
 pub(in crate::view) fn skills_overlay(state: &State, width: f32, height: f32) -> Option<El> {
@@ -31,7 +35,7 @@ pub(super) fn dialog_title(title: &str, width: f32) -> El {
 pub(super) fn dialog_block(width: f32, height: f32) -> El {
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
 }
 
 pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
@@ -70,7 +74,7 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
                 fg_text()
             },
             placeholder_color: dim(),
-            height: 18.0,
+            height: LINE_H_BODY,
         },
         // Border and padding, then the heading block, the block gap and the field inset.
         Some((
@@ -81,11 +85,11 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
     let field = crate::view::widgets::press::Pressable::new(field_key, placeholder)
         .frame(row())
         .role("text")
-        .size(Size::Fixed(inner), Size::Fixed(34.0))
+        .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
         .fill(t().surface)
         .border(t().ring, 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::Center)
         .child(body);
     let panel = dialog_surface("skills.install.dialog")
@@ -98,23 +102,21 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
         .child(
             dialog_block(inner, INSTALL_HEAD_H)
                 .child(dialog_title(&tr("skills.install_title"), inner))
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(&tr("skills.install_detail"), FS_SMALL, inner, false),
                     FS_SMALL,
                     muted(),
-                    18.0,
                 )),
         )
-        .child(dialog_block(inner, 56.0).child(field).child(fixed_label(
-            &fit_text(&tr("skills.install_hint"), FS_TINY, inner, false),
-            FS_TINY,
+        .child(dialog_block(inner, 56.0).child(field).child(line_label(
+            &fit_text(&tr("skills.install_hint"), FS_CAPTION, inner, false),
+            FS_CAPTION,
             dim(),
-            16.0,
         )))
         .children(error.map(|(line, _)| line))
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                 .gap(SPACE_MD)
                 .justify(Justify::End)
                 .align(Align::Center)
@@ -177,7 +179,7 @@ pub(super) fn import_preview_dialog(
     if !warnings.is_empty() {
         warnings.insert(0, tr("sidebar_home.pins.import_warnings"));
     }
-    let warnings_h = warnings.len() as f32 * 21.0;
+    let warnings_h = warnings.len() as f32 * (LINE_H_SMALL + SPACE_XS);
     let dialog_h = (440.0 + warnings_h).min(height - 32.0);
     // Border, padding, title, footer and the two block gaps frame the review text.
     let content_h =
@@ -207,8 +209,11 @@ pub(super) fn import_preview_dialog(
         tr("skills.import_review")
     };
     let mut files = col()
-        .size(Size::Grow(1.0), Size::Fixed(150.0))
-        .gap(SPACE_2XS);
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(7.0 * LINE_H_SMALL + 6.0 * SPACE_XS),
+        )
+        .gap(SPACE_XS);
     for file in preview.files.iter().take(6) {
         let flag = if file.executable {
             tr("skills.import_flag_executable")
@@ -217,26 +222,24 @@ pub(super) fn import_preview_dialog(
         } else {
             String::new()
         };
-        files = files.child(fixed_label(
-            &fit_text(&format!("{}{flag}", file.path), FS_TINY, inner, false),
-            FS_TINY,
+        files = files.child(line_label(
+            &fit_text(&format!("{}{flag}", file.path), FS_CAPTION, inner, false),
+            FS_CAPTION,
             if file.executable || file.script {
                 yellow()
             } else {
                 muted()
             },
-            15.0,
         ));
     }
     if preview.files.len() > 6 {
-        files = files.child(fixed_label(
+        files = files.child(line_label(
             &tr_args(
                 "skills.import_more",
                 &[("n", Arg::Usize(preview.files.len() - 6))],
             ),
-            FS_TINY,
+            FS_CAPTION,
             dim(),
-            15.0,
         ));
     }
     let scripts = if preview.scripts.is_empty() {
@@ -272,42 +275,37 @@ pub(super) fn import_preview_dialog(
         .child(dialog_title(&title, inner));
     let content = dialog_block(inner, content_h.max(0.0))
         .clip()
-        .child(fixed_label(
-            &fit_text(&source, FS_TINY, inner, false),
-            FS_TINY,
+        .child(line_label(
+            &fit_text(&source, FS_CAPTION, inner, false),
+            FS_CAPTION,
             muted(),
-            15.0,
         ))
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(
                 &format!("{}: {}", tr("skills.import_freshness"), freshness),
-                FS_TINY,
+                FS_CAPTION,
                 inner,
                 false,
             ),
-            FS_TINY,
+            FS_CAPTION,
             dim(),
-            15.0,
         ))
-        .child(fixed_label(
-            &fit_text(&scripts, FS_TINY, inner, false),
-            FS_TINY,
+        .child(line_label(
+            &fit_text(&scripts, FS_CAPTION, inner, false),
+            FS_CAPTION,
             yellow(),
-            15.0,
         ))
-        .child(fixed_label(
-            &fit_text(&executables, FS_TINY, inner, false),
-            FS_TINY,
+        .child(line_label(
+            &fit_text(&executables, FS_CAPTION, inner, false),
+            FS_CAPTION,
             yellow(),
-            15.0,
         ))
-        .child(fixed_label(
-            &fit_text(&secrets, FS_TINY, inner, false),
-            FS_TINY,
+        .child(line_label(
+            &fit_text(&secrets, FS_CAPTION, inner, false),
+            FS_CAPTION,
             yellow(),
-            15.0,
         ))
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&attention, FS_SMALL, inner, false),
             FS_SMALL,
             if replaced.is_empty() {
@@ -315,20 +313,18 @@ pub(super) fn import_preview_dialog(
             } else {
                 yellow()
             },
-            17.0,
         ))
         .children(warnings.iter().map(|text| {
-            fixed_label(
-                &fit_text(text, FS_TINY, inner, false),
-                FS_TINY,
+            line_label(
+                &fit_text(text, FS_CAPTION, inner, false),
+                FS_CAPTION,
                 yellow(),
-                15.0,
             )
         }))
         .child(files);
     let panel = panel.child(content).child(
         row()
-            .size(Size::Fixed(inner), Size::Fixed(32.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
             .gap(SPACE_MD)
             .justify(Justify::End)
             .align(Align::Center)
@@ -372,7 +368,7 @@ pub(super) fn share_dialog(state: &State, width: f32, height: f32) -> El {
         .unwrap_or_default()
         .to_owned();
     let dialog_w = 460.0_f32.min(width - 48.0);
-    let dialog_h = 2.0 + 2.0 * DIALOG_PAD + INSTALL_HEAD_H + 30.0 + 32.0 + 2.0 * DIALOG_GAP;
+    let dialog_h = 2.0 * DIALOG_PAD + INSTALL_HEAD_H + CONTROL + CONTROL_LARGE + 2.0 * DIALOG_GAP;
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
     let top = ((height - dialog_h) / 2.0).round().max(0.0);
     let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
@@ -386,32 +382,30 @@ pub(super) fn share_dialog(state: &State, width: f32, height: f32) -> El {
         .child(
             dialog_block(inner, INSTALL_HEAD_H)
                 .child(dialog_title(&tr("skills.share_title"), inner))
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(&tr("skills.share_detail"), FS_SMALL, inner, false),
                     FS_SMALL,
                     muted(),
-                    18.0,
                 )),
         )
         .child(
             row()
                 .key("skills.share.path")
-                .size(Size::Fixed(inner), Size::Fixed(30.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL))
                 .fill(t().surface)
                 .border(t().border_raised, 1.0)
                 .radius(RADIUS_MD)
                 .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
-                .child(fixed_label(
+                .child(line_label(
                     &fit_text(&path, FS_SMALL, inner - 16.0, false),
                     FS_SMALL,
                     fg_text(),
-                    17.0,
                 )),
         )
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                 .justify(Justify::End)
                 .align(Align::Center)
                 .child(footer_button(

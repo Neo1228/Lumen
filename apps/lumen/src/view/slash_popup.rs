@@ -12,32 +12,34 @@ use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_TINY, RADIUS_LG, RADIUS_MD, edges, muted, over};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H,
+    edges, muted, over,
+};
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, spacer, thumb_len};
 use lumen_i18n::Arg;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Row height: a 18 px token line, 6 px above and below, plus a 16 px description line when
 /// present.
-const ROW_H_ONE: f32 = 30.0;
-const ROW_H_TWO: f32 = 46.0;
+const ROW_H_ONE: f32 = CONTROL;
+const ROW_H_TWO: f32 = ROW_DETAIL_H;
 /// Tallest list in px, border and padding included.
 const MAX_H: f32 = 288.0;
 /// Panel padding and the 1 px border.
 const PAD: f32 = SPACE_XS;
 const BORDER: f32 = 1.0;
 /// Group heading height: 6px, a 16px line, 4px.
-const HEADING_H: f32 = 26.0;
+const HEADING_H: f32 = CONTROL_COMPACT;
 /// Row side padding and the gap between glyph and text.
 const ROW_PX: f32 = 8.0;
-const ROW_PY: f32 = 6.0;
+const ROW_PY: f32 = SPACE_SM;
 const GLYPH: f32 = ICON_MD;
 const GLYPH_GAP: f32 = SPACE_MD;
 /// Type sizes: token, hint and description.
-const FS_TOKEN: f32 = 12.0;
-const FS_HINT: f32 = 11.0;
-const FS_DESC: f32 = 12.0;
+const FS_TOKEN: f32 = FS_SMALL;
+const FS_HINT: f32 = FS_CAPTION;
+const FS_DESC: f32 = FS_SMALL;
 /// Gap between the token and its hint.
 const HINT_GAP: f32 = SPACE_SM;
 /// Gap between the popover and the composer card.
@@ -123,7 +125,7 @@ fn row_content(
     let token = fit_mono(&suggestion.command, FS_TOKEN, text_w);
     let token_w = mono_width(&token, FS_TOKEN).ceil() + 1.0;
     let mut first = row().gap(HINT_GAP).align(Align::Center);
-    first = first.child(mono_box(token, FS_TOKEN, token_color, 18.0));
+    first = first.child(mono_box(token, FS_TOKEN, token_color, LINE_H_SMALL));
     let hint_room = text_w - token_w - HINT_GAP;
     if !hint.is_empty() && hint_room >= 24.0 {
         let hint = fit_mono(&hint, FS_HINT, hint_room);
@@ -132,15 +134,19 @@ fn row_content(
                 hint,
                 FS_HINT,
                 if emphasized { t().text } else { muted() },
-                16.0,
+                LINE_H_SMALL,
             ));
         }
     }
-    let first = first.size(Size::Fixed(text_w), Size::Fixed(18.0));
+    let first = first.size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL));
     let has_description = !description.is_empty();
     let mut lines = col().gap(0.0).size(
         Size::Fixed(text_w),
-        Size::Fixed(if has_description { 34.0 } else { 18.0 }),
+        Size::Fixed(if has_description {
+            2.0 * LINE_H_SMALL
+        } else {
+            LINE_H_SMALL
+        }),
     );
     lines = lines.child(first);
     if has_description {
@@ -148,7 +154,7 @@ fn row_content(
         let width = text_width_px(&shown, FS_DESC, false) + 1.0;
         lines = lines.child(
             El::text(shown, FS_DESC, if emphasized { t().text } else { muted() })
-                .size(Size::Fixed(width.min(text_w)), Size::Fixed(16.0)),
+                .size(Size::Fixed(width.min(text_w)), Size::Fixed(LINE_H_SMALL)),
         );
     }
     (lines, has_description)
@@ -276,7 +282,7 @@ pub(in crate::view) fn slash_popup(
         .size(Size::Fixed(width), Size::Fixed(panel_h))
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), BORDER)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .padding(Edges::all(PAD))
         .gap(0.0);
     for entry in &entries[start..end] {
@@ -344,7 +350,7 @@ fn empty_popup(
         .size(Size::Fixed(width), Size::Fixed(panel_h))
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), BORDER)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .padding(Edges::all(PAD))
         .align(Align::Center)
         .child(
@@ -383,19 +389,19 @@ fn empty_popup(
 fn heading_row(text: &str, inner_w: f32) -> El {
     let shown = fit_text(
         &text.to_uppercase(),
-        FS_TINY,
+        FS_CAPTION,
         (inner_w - ROW_PX * 2.0).max(20.0),
         false,
     );
-    let shown_w = text_width_px(&shown, FS_TINY, true).ceil() + 1.0;
+    let shown_w = text_width_px(&shown, FS_CAPTION, true).ceil() + 1.0;
 
     row()
         .size(Size::Fixed(inner_w), Size::Fixed(HEADING_H))
-        .padding(edges(ROW_PX, SPACE_SM, ROW_PX, SPACE_XS))
+        .padding(edges(ROW_PX, SPACE_XS, ROW_PX, SPACE_XS))
         .align(Align::Start)
-        .child(El::text(shown, FS_TINY, muted()).semibold().size(
+        .child(El::text(shown, FS_CAPTION, muted()).semibold().size(
             Size::Fixed(shown_w.min(inner_w - ROW_PX * 2.0)),
-            Size::Fixed(16.0),
+            Size::Fixed(LINE_H_SMALL),
         ))
 }
 
@@ -421,14 +427,14 @@ fn suggestion_row(
     let scope = scope_label(suggestion.scope).map(|text| {
         fit_text(
             &text,
-            FS_TINY,
+            FS_CAPTION,
             (inner_w - ROW_PX * 2.0 - glyph_w - 12.0).max(20.0),
             false,
         )
     });
-    let scope_w = scope
-        .as_ref()
-        .map_or(0.0, |text| text_width_px(text, FS_TINY, false).ceil() + 1.0);
+    let scope_w = scope.as_ref().map_or(0.0, |text| {
+        text_width_px(text, FS_CAPTION, false).ceil() + 1.0
+    });
     // Right padding is the same as the left; the thumb gutter lives inside that padding.
     let text_w =
         (inner_w - ROW_PX * 2.0 - glyph_w - scope_w - if scope_w > 0.0 { 4.0 } else { 0.0 })
@@ -453,6 +459,7 @@ fn suggestion_row(
     let mut line = row()
         .key(key)
         .role("option")
+        .control()
         .label(row_label)
         .checked(is_selected)
         .size(
@@ -479,7 +486,7 @@ fn suggestion_row(
     if skill {
         line = line.child(
             row()
-                .size(Size::Fixed(GLYPH), Size::Fixed(18.0))
+                .size(Size::Fixed(GLYPH), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
                 .child(El::icon(
                     PACKAGE,
@@ -497,14 +504,14 @@ fn suggestion_row(
         line = line.child(
             El::text(
                 scope,
-                FS_TINY,
+                FS_CAPTION,
                 if is_selected || hovered {
                     t().text
                 } else {
                     muted()
                 },
             )
-            .size(Size::Fixed(scope_w), Size::Fixed(16.0)),
+            .size(Size::Fixed(scope_w), Size::Fixed(LINE_H_SMALL)),
         );
     }
     line.on_press(move |s: &mut State| s.slash_popup_accept(row_index))

@@ -427,7 +427,12 @@ impl State {
 }
 
 impl State {
-    fn scene_slash_rows(&mut self, draft: &str, rows: &[(&str, &str, SlashSuggestionKind)]) {
+    pub(crate) fn scene_slash_rows(
+        &mut self,
+        draft: &str,
+        rows: &[(&str, &str, SlashSuggestionKind)],
+        selected: usize,
+    ) {
         self.composer.slash_popup.dynamic = rows
             .iter()
             .map(|(command, detail, kind)| SlashSuggestion {
@@ -442,41 +447,7 @@ impl State {
         self.composer.draft = draft.into();
         self.composer.caret_to_end();
         self.composer.slash_popup.last_token = Some(draft.to_string());
-        self.composer.slash_popup.selected = 0;
-    }
-
-    /// Scene: long English skill names and descriptions, many rows, the third row highlighted.
-    pub(crate) fn scene_slash_popup_long(&mut self) {
-        use SlashSuggestionKind::Skill;
-        self.scene_slash_rows(
-            "/skill:",
-            &[
-                (
-                    "/skill:cross-platform-release-engineering-checklist",
-                    "Walk the full release checklist for every supported platform before tagging a build",
-                    Skill,
-                ),
-                (
-                    "/skill:internal-documentation-architecture-decision-records-summarizer",
-                    "Summarize the architecture decision records for a topic and list open questions",
-                    Skill,
-                ),
-                (
-                    "/skill:security-review",
-                    "Review code changes for injection, secrets and unsafe deserialization",
-                    Skill,
-                ),
-                ("/skill:x", "", Skill),
-                (
-                    "/skill:a-long-skill-name-with-a-short-description",
-                    "Short one",
-                    Skill,
-                ),
-                ("/skill:tail-row", "Last row of many", Skill),
-                ("/skill:final-row", "The final row", Skill),
-            ],
-        );
-        self.composer.slash_popup.selected = 2;
+        self.composer.slash_popup.selected = selected;
     }
 
     /// Scene: long MCP prompt and custom command names, the last row highlighted.
@@ -498,8 +469,8 @@ impl State {
                 ),
                 ("/mcp:tools:no-detail", "", McpPrompt),
             ],
+            3,
         );
-        self.composer.slash_popup.selected = 3;
     }
 
     /// Scene: Korean skill names and descriptions, many rows.
@@ -526,8 +497,8 @@ impl State {
                     Skill,
                 ),
             ],
+            1,
         );
-        self.composer.slash_popup.selected = 1;
     }
 
     /// Scene: one row without a description.
@@ -535,6 +506,7 @@ impl State {
         self.scene_slash_rows(
             "/skill:rev",
             &[("/skill:reviewer", "", SlashSuggestionKind::Skill)],
+            0,
         );
     }
 }

@@ -3,26 +3,28 @@
 //! the composer and take no text from it.
 
 use crate::theme_tokens::HAIRLINE;
-use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL};
 use crate::view::approval::shield_icon;
 use crate::view::approval_context::context_block;
 use crate::view::approval_reply::{Look, answer};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::ICON_LG;
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, edges, fg_text, muted, over, t};
-use crate::view::widgets::{fixed_label, fixed_label_semibold};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, ICON_LG, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_MD, edges, fg_text, muted, over, reading_height, reading_line, t,
+};
+use crate::view::widgets::{fixed_label, line_label_semibold};
 use lumen_core::visible::reveal_prose;
 use lumen_i18n::Arg;
 use lumen_state::secret_field_key;
 
 /// Lines of the agent's reason or instructions shown.
 const TEXT_LINES: usize = 8;
-const LINE_H: f32 = 20.0;
-const NOTE_H: f32 = 16.0;
-const FIELD_H: f32 = 32.0;
-const BUTTON_H: f32 = 32.0;
+const LINE_H: f32 = LINE_H_BODY;
+const NOTE_H: f32 = LINE_H_SMALL;
+const FIELD_H: f32 = CONTROL_LARGE;
+const BUTTON_H: f32 = CONTROL_LARGE;
 
 /// What one card shows, measured once for its height and its drawing.
 struct Content {
@@ -79,7 +81,7 @@ pub(super) fn metrics(state: &State, id: u64, chat_w: f32, more: bool) -> (f32, 
     };
     let context = context_block(state, id, inner, false);
     let secret_h = content.secret.as_ref().map_or(0.0, |(_, note)| {
-        8.0 + FIELD_H + 6.0 + note.len() as f32 * NOTE_H
+        8.0 + FIELD_H + 6.0 + reading_height(FS_SMALL, note.len())
     });
     // Border, 12px above and below, header, gap, context, text, field, [more waiting], gap,
     // buttons.
@@ -114,15 +116,15 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
     );
     let mut body = col()
         .size(Size::Grow(1.0), Size::Grow(1.0))
-        .padding(edges(SPACE_2XL, SPACE_XL, SPACE_2XL, SPACE_XL))
+        .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_LG))
         .gap(0.0)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(shield_icon(muted(), ICON_LG))
-                .child(fixed_label_semibold(&title, FS_BODY, fg_text(), 20.0))
+                .child(line_label_semibold(&title, FS_BODY, fg_text()))
                 .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
                 .child(cancel),
         )
@@ -145,7 +147,7 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
             .fill(fill)
             .border(over(if focused { t().ring } else { t().border }, fill), 1.0)
             .radius(RADIUS_MD)
-            .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+            .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
             .on_input(move |s: &mut State, text: &str| s.secret_field_edit(id, text))
             .on_submit(move |s: &mut State, _: &str| s.secret_submit(id))
             .size(Size::Fixed(inner), Size::Fixed(FIELD_H));
@@ -153,8 +155,9 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
             .child(row().size(Size::Grow(1.0), Size::Fixed(8.0)))
             .child(field)
             .child(row().size(Size::Grow(1.0), Size::Fixed(6.0)));
+        let line_h = reading_line(FS_SMALL, note.len());
         for line in note {
-            body = body.child(fixed_label(line, FS_SMALL, muted(), NOTE_H));
+            body = body.child(fixed_label(line, FS_SMALL, muted(), line_h));
         }
     }
     if !more.is_empty() {

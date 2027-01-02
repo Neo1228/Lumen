@@ -1,7 +1,8 @@
 //! Sizing the card: heights, footer layout and the preview budget.
 
 use super::*;
-use crate::theme_tokens::{SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
+use crate::view::theme::{CONTROL_COMPACT, FS_BODY, FS_SMALL, LINE_H_BODY};
 
 /// Height of everything that waits above the composer of a chat pane `pane_h` tall; `0` when
 /// nothing does.
@@ -15,7 +16,7 @@ pub(in super::super) fn approval_card_height(state: &State, chat_w: f32, pane_h:
 /// between the two.
 fn below(state: &State) -> f32 {
     if super::super::composer::composer_replaced(state) {
-        SPACE_LG
+        SPACE_MD
     } else {
         SPACE_XS
     }
@@ -35,10 +36,10 @@ fn shown_request<'a>(tool: &str, detail: &'a str) -> &'a str {
 }
 
 /// What of a tall pane stays with the transcript above a card. A short window gives it all.
-pub(super) const TRANSCRIPT_PEEK_H: f32 = 24.0;
+pub(super) const TRANSCRIPT_PEEK_H: f32 = CONTROL_COMPACT;
 
 /// The least of a preview that stays in view when the rest scrolls.
-pub(super) const PREVIEW_MIN_H: f32 = 46.0;
+pub(super) const PREVIEW_MIN_H: f32 = 48.0;
 
 /// Fewest rows of a part while the window has room for them.
 pub(super) const PART_ROWS_MIN: f32 = 6.0;
@@ -63,7 +64,7 @@ pub(super) fn foreign_height(state: &State) -> f32 {
 }
 
 /// Geometry of the approval card: a gutter of 8px above and [`below`] under a bordered card. Quiet
-/// (a tool call's prompt): 10px sides, 6px gaps, a 24px header, the request indented 20px on
+/// (a tool call's prompt): 12px sides, 6px gaps, a 24px header, the request indented 20px on
 /// a code surface in 13px mono, folded when long, then a 24px action row. Full (plans, sign-ins, terminal
 /// prompts): 16px sides, 12px above and below, 8px gaps, 20px title, 13px/20px prose, and 32px
 /// buttons.
@@ -144,13 +145,12 @@ pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) 
         // border + pt 8 + header 24 + gap + [context] + [more waiting] + gap + mt 2, and the
         // footer: what the card and its gutter take around the preview.
         let around = 2.0
-            + 8.0
-            + 24.0
-            + 6.0
+            + SPACE_MD
+            + CONTROL_COMPACT
+            + SPACE_MD
             + ctx.height()
-            + if extra { 6.0 + 20.0 } else { 0.0 }
-            + 6.0
-            + 2.0;
+            + if extra { SPACE_MD + LINE_H_BODY } else { 0.0 }
+            + SPACE_MD;
         let preview_room = room - 8.0 - below(state) - around - footer_of();
         let rows = part_rows(
             state,
@@ -228,15 +228,14 @@ pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) 
         );
         // border + pt 6 + header 24 + gap 6 + request and its padding + context + [more waiting] + gap 6 + mt 2 + footer.
         let card_h = 2.0
-            + 6.0
-            + 24.0
-            + 6.0
+            + SPACE_MD
+            + CONTROL_COMPACT
+            + SPACE_MD
             + ctx.height()
             + request.height()
             + 2.0 * REQUEST_PAD_Y
-            + if extra { 26.0 } else { 0.0 }
-            + 6.0
-            + 2.0
+            + if extra { SPACE_MD + LINE_H_BODY } else { 0.0 }
+            + SPACE_MD
             + footer_h;
         let mut detail = ctx.announce();
         detail.extend(request.rows.iter().cloned());
@@ -378,7 +377,7 @@ pub(in super::super) fn footer_spec(
             .always_label
             .filter(|_| !has_preview && quiet)
         {
-            let label = fit_text(&always_text(&label), 12.0, 340.0, false);
+            let label = fit_text(&always_text(&label), FS_SMALL, 340.0, false);
             answers.push(
                 answer(
                     state,

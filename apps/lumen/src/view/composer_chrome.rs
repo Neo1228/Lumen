@@ -4,15 +4,15 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{PickerKind, UsageLimitKind, UsageLimitPhase, UsageLimitView};
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text, muted, red, yellow,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_SMALL, HAIRLINE, ICON_LG, ICON_MD,
+    ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text,
+    muted, red, yellow,
 };
-use crate::view::theme::{ICON_LG, ICON_MD};
-use crate::view::theme::{ICON_SM, SPACE_XL_PLUS};
 use crate::view::widgets::controls::{
     Button, ButtonSize, ButtonSpec, ButtonVariant, IconButtonSpec,
 };
@@ -20,13 +20,13 @@ use crate::view::widgets::enter::{self, Side};
 use crate::view::widgets::menu::MenuItem;
 use crate::view::widgets::popover_surface_on;
 use crate::view::widgets::{
-    blank, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_hover_fill, hairline,
-    is_hovered, spacer,
+    blank, fixed_label, ghost_hover_fill, hairline, is_hovered, line_label_medium,
+    line_label_semibold, spacer,
 };
 use lumen_i18n::Arg;
 
 /// Banner row: 33px with its padding, then a 1 px rule.
-pub(super) const BANNER_ROW_H: f32 = 34.0;
+pub(super) const BANNER_ROW_H: f32 = CONTROL_LARGE;
 /// Box of every ghost button and chip in the composer toolbar, so that they share one height
 /// and one centre line. Only the filled send button is larger.
 pub(super) const TOOL_PX: f32 = 28.0;
@@ -263,6 +263,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
             row()
                 .key("ctrl.model")
                 .role("button")
+                .control()
                 .label(tr_args(
                     "chat.composer.model",
                     &[("model", Arg::Str(model_raw))],
@@ -271,13 +272,14 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
                 .size(Size::Fixed(model_w), Size::Fixed(PILL_H_PX))
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.set_picker(PickerKind::Models))
-                .child(fixed_label_medium(&model, FS_SMALL, fg_body(), 16.0)),
+                .child(line_label_medium(&model, FS_SMALL, fg_body())),
         );
     if !effort_shown.is_empty() {
         pill = pill.child(
             row()
                 .key("ctrl.effort")
                 .role("button")
+                .control()
                 .label(tr_args(
                     "chat.composer.effort",
                     &[("effort", Arg::Str(&effort_shown))],
@@ -289,12 +291,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
                 )
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.set_picker(PickerKind::Models))
-                .child(fixed_label_medium(
-                    &effort_shown,
-                    FS_SMALL,
-                    muted_toolbar(),
-                    16.0,
-                )),
+                .child(line_label_medium(&effort_shown, FS_SMALL, muted_toolbar())),
         );
     }
     pill.child(El::icon(
@@ -424,20 +421,15 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
         .size(Size::Fixed(inner_w), Size::Fixed(BANNER_ROW_H))
         .fill(usage_limit_fill())
         .radius_top(BANNER_TOP_RADIUS)
-        .padding(edges(SPACE_XL_PLUS, 0.0, SPACE_LG, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(glyph, ICON_LG, glyph_color))
-        .child(fixed_label_semibold(
-            &title_shown,
-            FS_SMALL,
-            fg_body(),
-            16.0,
-        ));
+        .child(line_label_semibold(&title_shown, FS_SMALL, fg_body()));
     if !status.is_empty() {
         bar = bar.child(El::text(status.clone(), FS_SMALL, dim()).size(
             Size::Fixed(text_width_px(&status, FS_SMALL, false) + 1.0),
-            Size::Fixed(16.0),
+            Size::Fixed(LINE_H_SMALL),
         ));
     }
     bar = bar.child(spacer());
@@ -458,7 +450,7 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
                         .border(composer_border(), 1.0)
                         .radius(RADIUS_MD)
                         .center()
-                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 16.0)),
+                        .child(line_label_medium(&label, FS_SMALL, fg_text())),
                     |s: &mut State| {
                         s.continue_after_usage_limit();
                     },
@@ -492,7 +484,7 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
     Some(
         col()
             .enter(enter::panel("composer.usage", Side::Top))
-            .size(Size::Fixed(inner_w), Size::Fixed(BANNER_ROW_H + 1.0))
+            .size(Size::Fixed(inner_w), Size::Fixed(BANNER_ROW_H + HAIRLINE))
             .gap(0.0)
             .child(bar)
             .child(hairline(composer_border(), 1.0)),
@@ -525,7 +517,7 @@ fn usage_limit_button(
     )
 }
 
-const MENU_ROW_H: f32 = 28.0;
+const MENU_ROW_H: f32 = CONTROL;
 const MENU_W: f32 = 168.0;
 const MENU_PAD: f32 = SPACE_MD;
 
@@ -669,16 +661,16 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
         } else {
             fit_text(line, FS_SMALL, layout.text_w, false)
         };
-        let mut line_row = row().size(Size::Fixed(layout.text_w), Size::Fixed(16.0));
+        let mut line_row = row().size(Size::Fixed(layout.text_w), Size::Fixed(LINE_H_SMALL));
         if index == 0 {
             let head: String = line.chars().take(layout.label_chars).collect();
             let tail: String = line.chars().skip(layout.label_chars).collect();
-            line_row = line_row.child(fixed_label_semibold(&head, FS_SMALL, fg_text(), 16.0));
+            line_row = line_row.child(line_label_semibold(&head, FS_SMALL, fg_text()));
             if !tail.is_empty() {
-                line_row = line_row.child(fixed_label(&tail, FS_SMALL, muted(), 16.0));
+                line_row = line_row.child(fixed_label(&tail, FS_SMALL, muted(), LINE_H_SMALL));
             }
         } else {
-            line_row = line_row.child(fixed_label(&line, FS_SMALL, muted(), 16.0));
+            line_row = line_row.child(fixed_label(&line, FS_SMALL, muted(), LINE_H_SMALL));
         }
         text = text.child(line_row);
     }
@@ -687,12 +679,12 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
         .role("status")
         .label(format!("{} {goal}", state.goal_label()))
         .size(Size::Fixed(inner_w), Size::Fixed(layout.row_h))
-        .padding(edges(SPACE_XL, SPACE_XS, SPACE_XS, SPACE_XS))
+        .padding(edges(SPACE_LG, SPACE_XS, SPACE_XS, SPACE_XS))
         .gap(SPACE_MD)
         .align(Align::Start)
         .child(
             row()
-                .size(Size::Fixed(ICON_MD), Size::Fixed(24.0))
+                .size(Size::Fixed(ICON_MD), Size::Fixed(CONTROL_COMPACT))
                 .center()
                 .child(El::icon(icons::svg(AppIcon::Goal), ICON_MD, muted())),
         )
@@ -701,11 +693,11 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
         let checks_w = text_width_px(&checks, FS_SMALL, false).ceil() + 1.0;
         bar = bar.child(
             row()
-                .size(Size::Fixed(checks_w), Size::Fixed(24.0))
+                .size(Size::Fixed(checks_w), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
                 .child(
                     El::text(&checks, FS_SMALL, muted())
-                        .size(Size::Fixed(checks_w), Size::Fixed(16.0)),
+                        .size(Size::Fixed(checks_w), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }
@@ -715,7 +707,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
             "goal.clear",
             tr("chat.goal.clear"),
             icons::svg(AppIcon::Trash),
-            14.0,
+            ICON_MD,
             false,
             |s: &mut State| s.exit_goal_mode(),
         ))
@@ -725,7 +717,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
                 "goal.resume",
                 tr("chat.goal.resume"),
                 icons::svg(AppIcon::Play),
-                14.0,
+                ICON_MD,
                 false,
                 |s: &mut State| s.resume_goal(),
             )
@@ -735,7 +727,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
                 "goal.pause",
                 tr("chat.goal.pause"),
                 icons::svg(AppIcon::Pause),
-                14.0,
+                ICON_MD,
                 false,
                 |s: &mut State| s.pause_goal(),
             )
@@ -753,7 +745,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
             } else {
                 AppIcon::ChevronDown
             }),
-            14.0,
+            ICON_MD,
             expanded,
             |s: &mut State| s.toggle_goal_expanded(),
         ));
@@ -770,17 +762,16 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
     if layout.panel_h > 0.0 {
         let mut panel = col()
             .size(Size::Fixed(inner_w), Size::Fixed(layout.panel_h))
-            .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, SPACE_MD))
+            .padding(edges(SPACE_LG, SPACE_XS, SPACE_LG, SPACE_MD))
             .clip()
-            .child(fixed_label_semibold(
+            .child(line_label_semibold(
                 &tr("chat.goal.last_check"),
                 FS_SMALL,
                 muted(),
-                16.0,
             ))
             .child(blank(4.0));
         for line in &layout.check_lines {
-            panel = panel.child(fixed_label(line, FS_BODY, fg_text(), 20.0));
+            panel = panel.child(fixed_label(line, FS_BODY, fg_text(), LINE_H_BODY));
         }
         stack = stack.child(panel);
     }

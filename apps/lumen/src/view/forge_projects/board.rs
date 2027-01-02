@@ -1,7 +1,10 @@
 //! The board grouped by status.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_SM, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, RADIUS_XS,
+    ROW_DETAIL_H, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
+};
 
 pub(super) fn board_view(
     state: &State,
@@ -62,7 +65,7 @@ pub(super) fn board_view(
         }
     }
     state.kanban_reset(Board::Projects);
-    let col_gap = 10.0;
+    let col_gap = SPACE_LG;
     let inner = (main_w - GUTTER * 2.0).max(200.0);
     let n = columns.len().max(1) as f32;
     let col_w = ((inner - col_gap * (n - 1.0)) / n).clamp(130.0, 280.0);
@@ -71,7 +74,7 @@ pub(super) fn board_view(
         .role("list")
         .label(format!("{} board", table.title))
         .size(Size::Fixed(main_w), Size::Fixed(height))
-        .padding(Edges::xy(GUTTER, SPACE_XL))
+        .padding(Edges::xy(GUTTER, SPACE_LG))
         .gap(col_gap)
         .align(Align::Start)
         .clip();
@@ -121,9 +124,15 @@ fn board_lane(
             &value_key == col_key
         })
         .collect();
-    let card_h = 88.0;
+    // The padding, two lines and the Move button.
+    let card_h = 2.0 * SPACE_MD + 2.0 * (LINE_H_SMALL + SPACE_XS) + CONTROL_COMPACT;
     let cards = col_rows.len() as f32;
-    let col_h = 42.0 + cards * card_h + (cards.max(1.0) - 1.0) * 8.0 + 10.0;
+    let list_h = if col_rows.is_empty() {
+        ROW_DETAIL_H
+    } else {
+        cards * card_h + (cards - 1.0) * SPACE_MD
+    };
+    let col_h = 3.0 * SPACE_MD + CONTROL_COMPACT + list_h;
 
     let dot = option_color(color);
     let lane_key = k(&format!("projects.lane.{ci}"));
@@ -154,7 +163,7 @@ fn board_lane(
     let count_text = format!("{}", col_rows.len());
     column = column.child(
         row()
-            .size(Size::Fixed(col_w - 16.0), Size::Fixed(26.0))
+            .size(Size::Fixed(col_w - 16.0), Size::Fixed(CONTROL_COMPACT))
             .gap(SPACE_SM)
             .align(Align::Center)
             .child(
@@ -170,18 +179,18 @@ fn board_lane(
                     .height(Size::Fixed(16.0)),
             )
             .child(spacer())
-            .child(text_line(count_text, FS_TINY, muted(), 14.0)),
+            .child(text_line(count_text, FS_CAPTION, muted(), LINE_H_SMALL)),
     );
     if col_rows.is_empty() {
         column = column.child(
             row()
-                .size(Size::Fixed(col_w - 16.0), Size::Fixed(40.0))
+                .size(Size::Fixed(col_w - 16.0), Size::Fixed(ROW_DETAIL_H))
                 .center()
                 .child(text_line(
                     tr("forge.projects.no_items"),
-                    FS_TINY,
+                    FS_CAPTION,
                     dim(),
-                    14.0,
+                    LINE_H_SMALL,
                 )),
         );
     }
@@ -233,7 +242,7 @@ pub(super) fn board_card(
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join(" · ");
-        fit_text(&combined, FS_TINY, width - 16.0, false)
+        fit_text(&combined, FS_CAPTION, width - 16.0, false)
     };
     let title_key = k(&format!("projects.card.{col_index}.{card_index}"));
     state.kanban_card(&title_key, Board::Projects, lane, &project_row.id);
@@ -272,7 +281,7 @@ pub(super) fn board_card(
             crate::view::widgets::press::Pressable::new(title_key, project_row.title.clone())
                 .build(
                     row()
-                        .size(Size::Fixed(width - 16.0), Size::Fixed(18.0))
+                        .size(Size::Fixed(width - 16.0), Size::Fixed(LINE_H_SMALL))
                         .align(Align::Center)
                         .child(
                             El::text(title, FS_SMALL, fg_text())
@@ -285,9 +294,9 @@ pub(super) fn board_card(
         )
         .child(
             row()
-                .size(Size::Fixed(width - 16.0), Size::Fixed(16.0))
+                .size(Size::Fixed(width - 16.0), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
-                .child(text_line(meta, FS_TINY, muted(), 14.0)),
+                .child(text_line(meta, FS_CAPTION, muted(), LINE_H_SMALL)),
         )
         .child(
             crate::view::widgets::press::Pressable::new(move_key, tr("forge.projects.move"))
@@ -298,7 +307,7 @@ pub(super) fn board_card(
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(width - 16.0), Size::Fixed(24.0))
+                        .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL_COMPACT))
                         .border(composer_border(), 1.0)
                         .radius(RADIUS_SM)
                         .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
@@ -306,9 +315,9 @@ pub(super) fn board_card(
                         .align(Align::Center)
                         .child(text_line(
                             tr("forge.projects.move"),
-                            FS_TINY,
+                            FS_CAPTION,
                             fg_text(),
-                            14.0,
+                            LINE_H_SMALL,
                         ))
                         .child(spacer())
                         .child(El::icon(ARROW_RIGHT, ICON_SM, muted())),

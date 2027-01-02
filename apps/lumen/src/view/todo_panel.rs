@@ -3,21 +3,22 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::State;
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::queue_panel::{Trays, first_page, page};
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::RADIUS_CARD;
-use crate::view::theme::{FS_CAPTION, FS_SMALL, edges, muted, red};
-use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_LARGE, FS_SMALL, ICON_LG, ICON_MD, LINE_H_SMALL, RADIUS_LG, RADIUS_SM,
+    edges, muted, red,
+};
 use crate::view::widgets::{ghost_hover_fill, is_hovered, spacer};
 use lumen_i18n::Arg;
 
 use lumen_provider::todo::TodoStatus;
 
 /// Height of one todo row.
-pub(in crate::view) const TODO_ROW_H: f32 = 22.0;
+pub(in crate::view) const TODO_ROW_H: f32 = CONTROL_COMPACT;
 /// The closed card and the 8 px under it.
 pub(in crate::view) const TODO_CLOSED_H: f32 = PAD_Y * 2.0 + HEADER_H + 8.0;
 /// Page keys of a list too long for the window.
@@ -28,7 +29,7 @@ pub(in crate::view) fn todo_expanded(state: &State) -> bool {
     state.is_detail_expanded(EXPANDED_KEY)
 }
 /// Header line height: a 16px line, 8px above and below.
-const HEADER_H: f32 = 32.0;
+const HEADER_H: f32 = CONTROL_LARGE;
 /// Vertical padding of the panel card.
 const PAD_Y: f32 = SPACE_MD;
 /// Detail key that expands the list.
@@ -99,8 +100,8 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32, trays: &Trays) -> 
         .size(Size::Fixed(card_w), Size::Fixed(height - 8.0))
         .fill(t().surface_raised)
         .border(t().border_strong, 1.0)
-        .radius(RADIUS_CARD)
-        .padding(edges(SPACE_XL, PAD_Y, SPACE_XL, PAD_Y))
+        .radius(RADIUS_LG)
+        .padding(edges(SPACE_LG, PAD_Y, SPACE_LG, PAD_Y))
         .gap(0.0);
     let progress = tr_args(
         "chat_agents.todo.progress",
@@ -113,7 +114,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32, trays: &Trays) -> 
     let toggle_key = "chat.todos.toggle";
     let hovered = is_hovered(state, toggle_key);
     let progress_text = format!("{done}/{}", todos.len());
-    let progress_w = text_width_px(&progress_text, FS_CAPTION, false).ceil() + 1.0;
+    let progress_w = text_width_px(&progress_text, FS_SMALL, false).ceil() + 1.0;
     let header = crate::view::widgets::press::Pressable::new(toggle_key, progress)
         .rest(if hovered {
             ghost_hover_fill()
@@ -133,13 +134,11 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32, trays: &Trays) -> 
                     ICON_LG,
                     if hovered { t().text } else { muted() },
                 ))
-                .child(
-                    El::text(title, FS_CAPTION, if hovered { t().text } else { muted() }).medium(),
-                )
+                .child(El::text(title, FS_SMALL, if hovered { t().text } else { muted() }).medium())
                 .child(spacer())
                 .child(
-                    El::text(progress_text, FS_CAPTION, muted())
-                        .size(Size::Fixed(progress_w), Size::Fixed(16.0)),
+                    El::text(progress_text, FS_SMALL, muted())
+                        .size(Size::Fixed(progress_w), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(
                     El::icon(icons::svg(AppIcon::ChevronRight), ICON_MD, muted()).rotate_eased(
@@ -172,7 +171,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32, trays: &Trays) -> 
             };
             let fitted = fit_text(&item.content, FS_SMALL, inner_w - 20.0, medium);
             let mut label = El::text(fitted, FS_SMALL, text_color)
-                .size(Size::Fixed(inner_w - 20.0), Size::Fixed(16.0));
+                .size(Size::Fixed(inner_w - 20.0), Size::Fixed(LINE_H_SMALL));
             if medium {
                 label = label.medium();
             }
@@ -216,7 +215,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32, trays: &Trays) -> 
                             .align(Align::Center)
                             .child(
                                 El::text(label, FS_SMALL, muted())
-                                    .size(Size::Fixed(width), Size::Fixed(16.0)),
+                                    .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL)),
                             ),
                         move |s: &mut State| {
                             if next < todos_len(s) {

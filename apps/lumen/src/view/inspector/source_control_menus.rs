@@ -4,15 +4,14 @@
 use super::fit_path::text_width;
 use crate::icons::{self, AppIcon};
 use crate::state::{ScmAction, ScmArea, ScmConfirm, ScmField, ScmMenu, ScmView};
-use crate::theme_tokens::SPACE_3XL_PLUS;
+use crate::theme_tokens::SPACE_3XL;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
-use crate::view::theme::ICON_SM;
-use crate::view::theme::RADIUS_CARD;
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_SM, SCRIM_ALPHA, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges,
-    fg_text, muted,
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, HAIRLINE,
+    ICON_SM, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_LG, RADIUS_SM, SCRIM_ALPHA, SPACE_MD,
+    SPACE_SM, SPACE_XS, dim, edges, fg_text, muted,
 };
 use crate::view::widgets::{dialog_surface, hairline, is_hovered, modal_overlay, spacer};
 use lumen_i18n::Arg;
@@ -20,15 +19,17 @@ use lumen_i18n::Arg;
 use super::source_control_field::scm_filter_field;
 
 const MENU_W: f32 = 232.0;
+/// A hairline between menu groups with its air.
+const SEPARATOR_H: f32 = 2.0 * SPACE_XS + HAIRLINE;
 fn item_h() -> f32 {
-    26.0
+    CONTROL_COMPACT
 }
-/// Confirmation modal metrics: 20px padding, 15px title, 13px description, 32px buttons.
+/// Confirmation modal metrics: 24px padding, 18px title, 13px description, 32px buttons.
 use crate::view::widgets::controls::{ButtonVariant, DIALOG_GAP, DIALOG_PAD, DialogButton};
-const DIALOG_TITLE_FS: f32 = 18.0;
-const DIALOG_TITLE_LH: f32 = 24.0;
-const DIALOG_DESC_LH: f32 = 20.0;
-const DIALOG_BTN_H: f32 = 32.0;
+const DIALOG_TITLE_FS: f32 = FS_TITLE;
+const DIALOG_TITLE_LH: f32 = LINE_H_TITLE;
+const DIALOG_DESC_LH: f32 = LINE_H_BODY;
+const DIALOG_BTN_H: f32 = CONTROL_LARGE;
 
 /// A click-away layer under a popover.
 fn scrim(width: f32, height: f32) -> El {
@@ -46,7 +47,7 @@ fn card(width: f32, height: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().surface_raised)
         .border(t().border, 1.0)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_LG)
         .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
 }
 
@@ -74,13 +75,13 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
             let status = item
                 .status
                 .as_ref()
-                .map_or(0.0, |status| text_width(status, FS_TINY, false) + 12.0);
+                .map_or(0.0, |status| text_width(status, FS_CAPTION, false) + 12.0);
             text_width(&label, FS_BODY, false) + status + 36.0
         })
         .fold(MENU_W, f32::max);
     let w = widest.ceil().min(width - 16.0);
     let separators = 2.0;
-    let h = items.len() as f32 * item_h() + separators * 13.0 + 16.0 + 2.0;
+    let h = items.len() as f32 * item_h() + separators * SEPARATOR_H + 2.0 * SPACE_MD;
     let mut menu = card(w, h)
         .key("scm.menu")
         .role("menu")
@@ -89,8 +90,8 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
         if index == 3 || index == 8 {
             menu = menu.child(
                 col()
-                    .size(Size::Fixed(w - 16.0), Size::Fixed(13.0))
-                    .padding(edges(0.0, SPACE_SM, 0.0, SPACE_SM))
+                    .size(Size::Fixed(w - 16.0), Size::Fixed(SEPARATOR_H))
+                    .padding(edges(0.0, SPACE_XS, 0.0, SPACE_XS))
                     .child(hairline(t().border, 1.0)),
             );
         }
@@ -103,6 +104,7 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
         let mut line = crate::view::widgets::press::Pressable::new(key, label.clone())
             .frame(row())
             .role("menuitem")
+            .control()
             .size(Size::Fixed(w - 16.0), Size::Fixed(item_h()))
             .fill(if hovered {
                 t().selected
@@ -114,7 +116,7 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
             .align(Align::Center)
             .child(
                 El::text(label, FS_BODY, if hovered { t().text } else { color })
-                    .size(Size::Fixed(label_w), Size::Fixed(18.0)),
+                    .size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)),
             )
             .child(spacer());
         if let Some(status) = item.status.as_ref().filter(|_| {
@@ -123,10 +125,10 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
         }) {
             // What the label leaves in the row, less the padding and a gap.
             let budget = (w - 16.0 - 16.0 - label_w - 8.0).clamp(16.0, w * 0.5);
-            let shown = fit_text(status, FS_TINY, budget, false);
-            line = line.child(El::text(shown.clone(), FS_TINY, muted()).size(
-                Size::Fixed(text_width(&shown, FS_TINY, false) + 1.0),
-                Size::Fixed(15.0),
+            let shown = fit_text(status, FS_CAPTION, budget, false);
+            line = line.child(El::text(shown.clone(), FS_CAPTION, muted()).size(
+                Size::Fixed(text_width(&shown, FS_CAPTION, false) + 1.0),
+                Size::Fixed(LINE_H_SMALL),
             ));
         }
         if item.disabled {
@@ -164,8 +166,8 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
         ("base", "scm.change_base", "scm.overflow.base", 1),
         ("refresh", "scm.refresh", "scm.overflow.refresh", 0),
     ];
-    let separator = 13.0;
-    let h = entries.len() as f32 * item_h() + separator + 16.0 + 2.0;
+    let separator = SEPARATOR_H;
+    let h = entries.len() as f32 * item_h() + separator + 2.0 * SPACE_MD;
     let mut menu = card(w, h)
         .key("scm.overflow.menu")
         .role("menu")
@@ -194,13 +196,14 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
             .build(
                 row()
                     .role("menuitem")
+                    .control()
                     .size(Size::Fixed(w - 16.0), Size::Fixed(item_h()))
                     .radius(RADIUS_SM)
                     .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(
                         El::text(label, FS_SMALL, fg_text())
-                            .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                            .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
                     ),
                 move |s: &mut State| match suffix {
                     "all" => {
@@ -237,11 +240,20 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
     let shown = refs.len().min(8);
     let picked = state.scm().base_picked();
     let default_row = picked;
-    let h = 4.0 + 28.0 + 4.0 + (shown + usize::from(default_row)).max(1) as f32 * 26.0 + 4.0 + 2.0;
-    state.report_scm_field_rect(ScmField::Filter, 16.0, y + 4.0, (w - 10.0).max(40.0), 28.0);
+    let h = 2.0 * SPACE_MD
+        + CONTROL
+        + SPACE_XS
+        + (shown + usize::from(default_row)).max(1) as f32 * CONTROL_COMPACT;
+    state.report_scm_field_rect(
+        ScmField::Filter,
+        12.0 + SPACE_MD,
+        y + SPACE_MD,
+        (w - 2.0 * SPACE_MD).max(40.0),
+        28.0,
+    );
     let mut menu = card(w, h).gap(0.0).child(scm_filter_field(
         state,
-        w - 10.0,
+        w - 2.0 * SPACE_MD,
         &tr("scm.compare_against"),
     ));
     menu = menu.child(row().size(Size::Fixed(1.0), Size::Fixed(4.0)));
@@ -259,13 +271,16 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
+                    .size(
+                        Size::Fixed(w - 2.0 * SPACE_MD),
+                        Size::Fixed(CONTROL_COMPACT),
+                    )
                     .radius(RADIUS_SM)
-                    .padding(edges(SPACE_3XL_PLUS, 0.0, SPACE_MD, 0.0))
+                    .padding(edges(SPACE_3XL, 0.0, SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(
                         El::text(tr("scm.use_default_branch"), FS_SMALL, muted())
-                            .size(Size::Auto, Size::Fixed(16.0)),
+                            .size(Size::Auto, Size::Fixed(LINE_H_SMALL)),
                     ),
                 |s: &mut State| s.scm_pick_base(None),
             ),
@@ -278,16 +293,19 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
             tr("scm.no_matching_branch")
         };
         menu = menu.child(
-            El::text(&message, FS_TINY, muted())
-                .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
-                .padding(edges(SPACE_3XL_PLUS, SPACE_XS, 0.0, 0.0)),
+            El::text(&message, FS_CAPTION, muted())
+                .size(
+                    Size::Fixed(w - 2.0 * SPACE_MD),
+                    Size::Fixed(CONTROL_COMPACT),
+                )
+                .padding(edges(SPACE_3XL, SPACE_XS, 0.0, 0.0)),
         );
     }
     for name in refs.iter().take(8) {
         let key = format!("scm.base.{name}");
         let hovered = is_hovered(state, &key);
         let selected = current.as_deref() == Some(*name);
-        let label = fit_mono_head(name, FS_TINY + 0.5, w - 50.0);
+        let label = fit_mono_head(name, FS_SMALL, w - 50.0);
         let pick = (*name).to_owned();
         menu = menu.child(
             crate::view::widgets::press::Pressable::new(key, (*name).to_owned())
@@ -299,7 +317,10 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
                 .build(
                     row()
                         .checked(selected)
-                        .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
+                        .size(
+                            Size::Fixed(w - 2.0 * SPACE_MD),
+                            Size::Fixed(CONTROL_COMPACT),
+                        )
                         .radius(RADIUS_SM)
                         .padding(edges(SPACE_SM, 0.0, SPACE_MD, 0.0))
                         .gap(SPACE_XS)
@@ -310,9 +331,9 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
                             row().size(Size::Fixed(12.0), Size::Fixed(12.0))
                         })
                         .child({
-                            let label_w = mono_width(&label, FS_TINY + 0.5) + 1.0;
-                            El::mono(label, FS_TINY + 0.5, fg_text())
-                                .size(Size::Fixed(label_w), Size::Fixed(16.0))
+                            let label_w = mono_width(&label, FS_SMALL) + 1.0;
+                            El::mono(label, FS_SMALL, fg_text())
+                                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL))
                         }),
                     move |s: &mut State| s.scm_pick_base(Some(pick.clone())),
                 ),
@@ -385,7 +406,7 @@ fn scm_confirm_copy(confirm: &ScmConfirm) -> (String, String, String) {
     }
 }
 
-/// The centred full-window confirmation modal (420px wide, 20px padding, 10px corners): the
+/// The centred full-window confirmation modal (420px wide, 24px padding, 12px corners): the
 /// discard/depth confirmations replace the panel card with a modal dialog over a full-window scrim.
 pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     // A stopped action is asked about over everything else.
@@ -437,7 +458,7 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
     let title_h = DIALOG_TITLE_LH;
     let desc_h = lines.len().max(1) as f32 * DIALOG_DESC_LH;
     let dialog_h =
-        2.0 + DIALOG_PAD * 2.0 + title_h + 2.0 + desc_h + DIALOG_GAP + 8.0 + DIALOG_BTN_H;
+        2.0 + DIALOG_PAD * 2.0 + title_h + SPACE_XS + desc_h + DIALOG_GAP + 8.0 + DIALOG_BTN_H;
     let left = ((width - dialog_w) / 2.0).round().max(8.0);
     let top = ((height - dialog_h) / 2.0).round().max(16.0);
     let mut panel = dialog_surface("scm.confirm.dialog")
@@ -449,7 +470,7 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(title_h)),
         )
-        .child(row().size(Size::Fixed(1.0), Size::Fixed(2.0)));
+        .child(row().size(Size::Fixed(1.0), Size::Fixed(SPACE_XS)));
     for line in lines {
         panel = panel.child(
             El::text(line, FS_BODY, muted()).size(Size::Grow(1.0), Size::Fixed(DIALOG_DESC_LH)),

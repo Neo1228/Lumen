@@ -15,12 +15,10 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr as sheet_text;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_code_line, wrap_to_width};
-use crate::view::theme::RADIUS_NONE;
 use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
-    accent, accent_ink, dim, divider, edges, fg_body, fg_text, green, muted, over, red, yellow,
+    CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, FS_TITLE, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_SM, dim, edges, fg_text, muted, over, reading_line,
 };
-use crate::view::theme::{FS_XL, ICON_LG, ICON_MD, RADIUS_XS};
 use crate::view::widgets::checkbox;
 use crate::view::widgets::switch_control;
 use crate::view::widgets::{
@@ -34,7 +32,7 @@ mod platform;
 pub(in crate::view) use platform::{crash_overlay, update_pill_row};
 
 use crate::view::widgets::controls::{DIALOG_GAP, DIALOG_PAD as PANEL_PAD};
-const BUTTON_H: f32 = 32.0;
+const BUTTON_H: f32 = CONTROL_LARGE;
 
 fn snap4(value: f32) -> f32 {
     (value / 4.0).ceil() * 4.0
@@ -82,14 +80,15 @@ use trust::trust_overlay;
 use updates::{update_overlay, update_popover_overlay, whats_new_overlay};
 
 fn title_line(title: &str, width: f32) -> El {
-    let title = fit_text(title, 18.0, width, true);
-    El::text(title, FS_XL, fg_text())
+    let title = fit_text(title, FS_TITLE, width, true);
+    El::text(title, FS_TITLE, fg_text())
         .semibold()
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
 }
 
 fn wrapped_lines(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El, f32) {
-    let lines = wrap_to_width(text, size, width, false);
+    let lines = crate::view::text::wrap_help(text, size, width);
+    let line_h = line_h.max(reading_line(size, lines.len()));
     let height = (lines.len() as f32 * line_h).max(line_h);
     let mut col_el = col().size(Size::Grow(1.0), Size::Fixed(height)).gap(0.0);
     for line in lines {
@@ -237,7 +236,7 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
         &[("chars", Arg::Usize(chars)), ("lines", Arg::Usize(lines))],
     );
     let (body_el, body_h) = wrapped_lines(&body, FS_BODY, muted(), inner_w, LINE_H_BODY);
-    let preview_lines = wrap_mono(&state.large_paste_preview(), FS_TINY, inner_w - 24.0);
+    let preview_lines = wrap_mono(&state.large_paste_preview(), FS_CAPTION, inner_w - 24.0);
     let preview_h = 96.0;
     let mut preview_col = col()
         .size(Size::Fixed(inner_w), Size::Fixed(preview_h))
@@ -249,8 +248,8 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
         .clip();
     for line in preview_lines.iter().take(5) {
         preview_col = preview_col.child(
-            El::mono(line.clone(), FS_TINY, muted())
-                .size(Size::Fixed(inner_w - 24.0), Size::Fixed(16.0)),
+            El::mono(line.clone(), FS_CAPTION, muted())
+                .size(Size::Fixed(inner_w - 24.0), Size::Fixed(LINE_H_SMALL)),
         );
     }
     let note = tr("overlay.paste.note");
@@ -309,10 +308,11 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
 
 #[cfg(test)]
 mod path_wrap_tests {
+    use crate::view::theme::FS_CAPTION;
     #[test]
     fn a_path_breaks_after_separators_and_keeps_every_character() {
         let path = "/Users/dev/project/exports/session-transcript.md";
-        let lines = super::wrap_path(path, 11.0, 150.0);
+        let lines = super::wrap_path(path, FS_CAPTION, 150.0);
         assert!(lines.len() > 1, "{lines:?}");
         assert_eq!(lines.concat(), path);
         for line in &lines[..lines.len() - 1] {

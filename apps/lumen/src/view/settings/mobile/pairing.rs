@@ -1,6 +1,7 @@
 //! The rows of a running companion: pairing and paired devices.
 
 use super::*;
+use crate::view::theme::{CONTROL_COMPACT, FS_TITLE, fg_text};
 
 /// The pairing code, the QR code and the certificate of a running companion.
 pub(super) fn pairing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -25,9 +26,9 @@ pub(super) fn pairing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     };
     let code_w = 112.0;
     let mut controls = vec![
-        El::mono(code_text, 18.0, fg_text())
+        El::mono(code_text, FS_TITLE, fg_text())
             .semibold()
-            .size(Size::Fixed(code_w), Size::Fixed(26.0)),
+            .size(Size::Fixed(code_w), Size::Fixed(CONTROL_COMPACT)),
     ];
     if mobile.code().is_some() {
         controls.push(action_button(

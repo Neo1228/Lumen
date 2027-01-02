@@ -1,8 +1,11 @@
 //! The browser tab strip.
 
 use super::*;
-use crate::theme_tokens::{HAIRLINE, SPACE_XS_PLUS};
-use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::theme_tokens::{HAIRLINE, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_ROW_HOVER, CONTROL_COMPACT, CONTROL_LARGE, FS_CAPTION, FS_SMALL, ICON_SM,
+    LINE_H_SMALL, RADIUS_SM, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, edges, fg_body, muted,
+};
 use crate::view::widgets::inline_empty;
 
 pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
@@ -17,14 +20,14 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
         .gap(0.0);
     let header = row()
         .key("browser.tabs.header")
-        .size(Size::Fixed(TABS_W), Size::Fixed(32.0))
-        .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
+        .size(Size::Fixed(TABS_W), Size::Fixed(CONTROL_LARGE))
+        .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(
             El::text(
                 tr_args("browser.pages_count", &[("n", Arg::Usize(ui.tabs.len()))]),
-                FS_CAPTION,
+                FS_SMALL,
                 muted(),
             )
             .medium()
@@ -77,7 +80,7 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
             title
         };
         let title = fit_text(title, FS_SMALL, TABS_W - 24.0 - 48.0, active);
-        let url = fit_middle(&target.url, FS_TINY, TABS_W - 24.0);
+        let url = fit_middle(&target.url, FS_CAPTION, TABS_W - 24.0);
         let id = target.id.clone();
         let close_id = target.id.clone();
         let close_key = format!("browser.tab.close.{index}");
@@ -99,14 +102,14 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
                 col()
                     .size(Size::Fixed(TABS_W), Size::Fixed(row_h))
                     .justify(Justify::Center)
-                    .padding(edges(SPACE_XL, SPACE_2XS, SPACE_XL, SPACE_2XS))
+                    .padding(edges(SPACE_LG, SPACE_2XS, SPACE_LG, SPACE_2XS))
                     .gap(HAIRLINE)
                     .child(
                         row()
-                            .size(Size::Grow(1.0), Size::Fixed(24.0))
-                            .gap(SPACE_XS_PLUS)
+                            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
+                            .gap(SPACE_XS)
                             .align(Align::Center)
-                            .child(favicon_tile(&letter, 14.0))
+                            .child(favicon_tile(&letter, 16.0))
                             .child(
                                 El::text(
                                     title,
@@ -114,7 +117,7 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
                                     if active { fg_text() } else { fg_body() },
                                 )
                                 .medium()
-                                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                             )
                             .child(crate::view::widgets::controls::icon_button(
                                 state,
@@ -123,7 +126,7 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
                                     &tr("terminal_browser.tab.close"),
                                     icons::svg(AppIcon::Close),
                                 )
-                                .icon_size(ICON_XS)
+                                .icon_size(ICON_SM)
                                 .ink(muted())
                                 .fill(if close_hovered {
                                     fg_u8(ALPHA_HOVER)
@@ -135,7 +138,8 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
                             )),
                     )
                     .child(
-                        El::text(url, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)),
+                        El::text(url, FS_CAPTION, muted())
+                            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                     ),
                 move |s: &mut State| s.browser_select_tab(&id),
             ),

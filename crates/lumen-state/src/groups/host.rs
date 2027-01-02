@@ -21,6 +21,8 @@ pub(crate) struct Host {
     /// Set once a named scene was applied: scrolls jump instead of gliding, so a scene renders
     /// the same at any frame time.
     pub(crate) scene_snap_scrolls: bool,
+    /// Key of the element the running scene shows held down.
+    pub(crate) scene_pressed: Option<&'static str>,
     /// Why the running scene could not be built; a headless run fails with it.
     pub(crate) scene_failure: Option<String>,
     /// Set once a named scene was applied: what the host would answer (toolchain probes, the
@@ -47,6 +49,7 @@ impl Host {
             scene_policy: None,
             clipboard: Box::new(SystemClipboard),
             scene_snap_scrolls: false,
+            scene_pressed: None,
             scene_failure: None,
             scene_fixed: false,
             sample_data: false,

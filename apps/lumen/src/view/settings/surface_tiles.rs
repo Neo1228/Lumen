@@ -10,33 +10,31 @@ use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::SettingsCols;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
-use crate::view::theme::ICON_XL;
 use crate::view::theme::{
-    FS_BODY, ICON_MD, ICON_SM, ICON_XS, RADIUS_LG, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM,
-    SPACE_XS,
+    FS_BODY, FS_EMPHASIS, FS_SMALL, ICON_LG, ICON_MD, ICON_SM, ICON_XL, LINE_H_BODY, LINE_H_SMALL,
+    RADIUS_LG, RADIUS_MD, RADIUS_XS, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+    accent, accent_ink, fg_text, muted, over, raised, reading_height, reading_line, wash,
 };
-use crate::view::theme::{ICON_2XS, RADIUS_2XL, RADIUS_CHIP, RADIUS_XL};
-use crate::view::theme::{accent, accent_ink, fg_text, muted, over, raised, wash};
-use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered};
+use crate::view::widgets::{fixed_label, is_hovered, line_label_semibold};
 use lumen_state::AgentSurface;
 
 /// Height of the preview well.
 const WELL_H: f32 = 292.0;
 /// Padding of the well around the mini window.
 const WELL_PAD: f32 = 12.0;
-/// Tile height with a one-line description: border, 10px, well, 12px, title line, 2px, description
-/// line, 14px, border. Each further description line adds [`DESC_LINE_H`].
-const TILE_H: f32 = 372.0;
-const DESC_LINE_H: f32 = 18.0;
+/// Tile height with a one-line description: the padding, the well, the title and the description.
+/// A longer description takes its own height instead of [`DESC_LINE_H`].
+const TILE_H: f32 = 3.0 * SPACE_LG + WELL_H + LINE_H_BODY + SPACE_XS + DESC_LINE_H;
+const DESC_LINE_H: f32 = LINE_H_SMALL;
 /// Gap between the tiles.
-const TILE_GAP: f32 = 14.0;
+const TILE_GAP: f32 = SPACE_XL;
 /// Card body padding above and below the tiles.
 const BODY_PAD_Y: f32 = 16.0;
 /// Container width from which the tiles sit side by side (`@2xl`), as a card content width: the
 /// card adds its 2 px border and 2 x 20 px padding.
 const TWO_COLUMN_MIN_CONTENT_W: f32 = 630.0;
 /// The "Choose per agent" link row: its gap and a 24 px tall line, the smallest click target.
-const PER_AGENT_GAP: f32 = 10.0;
+const PER_AGENT_GAP: f32 = SPACE_MD;
 const PER_AGENT_H: f32 = 24.0;
 const PER_AGENT_LINE_H: f32 = 20.0;
 
@@ -47,14 +45,14 @@ fn mini_window(w: f32, h: f32, fill: Color, parts: Vec<El>) -> El {
     let mut layer = row()
         .size(Size::Fixed(w - 2.0), Size::Fixed(h - 2.0))
         .absolute(1.0, 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .clip_rounded();
     for part in parts {
         layer = layer.child(part);
     }
     row()
         .size(Size::Fixed(w), Size::Fixed(h))
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .fill(fill)
         .border(t().border, 1.0)
         .clip_rounded()
@@ -86,7 +84,7 @@ fn tab_strip(inner_w: f32, title: &str, header_fill: Color) -> Vec<El> {
             .fill(pill_color()),
         El::icon(claude, ICON_SM, crate::view::brand::CLAUDE_ORANGE).absolute(13.0, 7.0),
         fixed_label(title, 10.5, fg_text(), 14.0).absolute(31.0, 6.0),
-        El::icon(icons::svg(AppIcon::Close), ICON_XS, muted()).absolute(5.0 + pill_w - 18.0, 8.0),
+        El::icon(icons::svg(AppIcon::Close), ICON_SM, muted()).absolute(5.0 + pill_w - 18.0, 8.0),
         El::icon(icons::svg(AppIcon::Plus), ICON_SM, muted()).absolute(pill_w.ceil() + 13.0, 8.0),
     ]
 }
@@ -116,7 +114,7 @@ fn flow_arrow(x: f32, y: f32, color: Color) -> El {
         .absolute(x + 4.0, y)
         .align(Align::Center)
         .child(row().size(Size::Fixed(11.0), Size::Fixed(1.0)).fill(color))
-        .child(El::icon(icons::svg(AppIcon::ChevronRight), ICON_2XS, color).absolute(8.0, 1.5))
+        .child(El::icon(icons::svg(AppIcon::ChevronRight), ICON_SM, color).absolute(8.0, 1.5))
 }
 
 fn half_grid(v: f32) -> f32 {
@@ -159,7 +157,7 @@ fn chat_preview(w: f32, h: f32) -> El {
             row()
                 .size(Size::Fixed(bubble_w), Size::Fixed(22.0))
                 .absolute(inner_w - 8.5 - bubble_w, top)
-                .radius(RADIUS_LG)
+                .radius(RADIUS_MD)
                 .fill(t().fill)
                 .border(t().border, 1.0)
                 .center()
@@ -241,7 +239,7 @@ fn chat_preview(w: f32, h: f32) -> El {
             row()
                 .size(Size::Fixed(comp_w), Size::Fixed(45.0))
                 .absolute(9.0, comp_y)
-                .radius(RADIUS_LG)
+                .radius(RADIUS_MD)
                 .fill(raised())
                 .border(t().border_strong, 1.0),
         )
@@ -255,10 +253,10 @@ fn chat_preview(w: f32, h: f32) -> El {
             .absolute(16.0, comp_y + 5.5),
         )
         .child(El::icon(icons::svg(AppIcon::Plus), ICON_SM, faint).absolute(14.0, comp_y + 25.0))
-        .child(El::icon(hand, ICON_XS, faint).absolute(31.0, comp_y + 26.0))
+        .child(El::icon(hand, ICON_SM, faint).absolute(31.0, comp_y + 26.0))
         .child(fixed_label(&approval, 9.0, faint, 12.0).absolute(43.0, comp_y + 25.0))
         .child(
-            El::icon(icons::svg(AppIcon::ChevronDown), ICON_XS, faint).absolute(
+            El::icon(icons::svg(AppIcon::ChevronDown), ICON_SM, faint).absolute(
                 43.0 + text_width_px(&approval, 9.0, false) + 3.0,
                 comp_y + 26.0,
             ),
@@ -268,19 +266,19 @@ fn chat_preview(w: f32, h: f32) -> El {
                 .absolute(inner_w - 8.0 - 41.0 - opus_w, comp_y + 25.0),
         )
         .child(
-            El::icon(icons::svg(AppIcon::ChevronDown), ICON_XS, faint)
+            El::icon(icons::svg(AppIcon::ChevronDown), ICON_SM, faint)
                 .absolute(inner_w - 8.0 - 38.0, comp_y + 26.0),
         )
         .child(
             row()
                 .size(Size::Fixed(17.0), Size::Fixed(17.0))
                 .absolute(inner_w - 9.0 - 22.0, comp_y + 23.0)
-                .radius(RADIUS_LG)
+                .radius(RADIUS_MD)
                 .fill(over(wash(accent(), 128), raised()))
                 .center()
                 .child(El::icon(
                     icons::svg(AppIcon::ArrowUp),
-                    ICON_XS,
+                    ICON_SM,
                     over(wash(accent_ink(), 128), over(wash(accent(), 128), raised())),
                 )),
         );
@@ -333,7 +331,7 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .absolute(10.0, 98.0)
-                .radius(RADIUS_CHIP)
+                .radius(RADIUS_XS)
                 .fill(green),
         )
         .child(mono("Read", fg, true, 23.0, 92.0)) // i18n-ignore
@@ -396,7 +394,7 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
         row()
             .size(Size::Fixed(6.0), Size::Fixed(6.0))
             .absolute(10.0, 128.0)
-            .radius(RADIUS_CHIP)
+            .radius(RADIUS_XS)
             .fill(fg),
     );
     for (index, line) in lines.iter().enumerate() {
@@ -453,19 +451,19 @@ fn tile(
     } else {
         over(wash(t().surface_raised, 153), t().surface)
     };
-    let well_w = tile_w - 22.0;
+    let well_w = tile_w - 2.0 * SPACE_LG;
     let muted_fill = wash(t().fill, 179);
     let well = row()
         .size(Size::Fixed(well_w), Size::Fixed(WELL_H))
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .fill(over(muted_fill, fill))
         .padding(Edges::all(WELL_PAD))
         .child(preview);
     // The chosen tile has a foreground border and a 1 px ring of the same colour.
     let radio = {
         let mark = row()
-            .size(Size::Fixed(18.0), Size::Fixed(18.0))
-            .radius(RADIUS_LG)
+            .size(Size::Fixed(ICON_LG), Size::Fixed(ICON_LG))
+            .radius(RADIUS_MD)
             .center();
         if selected {
             mark.fill(fg)
@@ -475,52 +473,49 @@ fn tile(
         }
     };
     let title_row = row()
-        .size(Size::Grow(1.0), Size::Fixed(22.0))
+        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY))
         .align(Align::Center)
         .gap(SPACE_MD)
         .padding(Edges::xy(SPACE_XS, 0.0))
         .child(radio)
-        .child(fixed_label_semibold(title, 15.0, fg_text(), 22.0));
+        .child(line_label_semibold(title, FS_EMPHASIS, fg_text()));
     let desc_lines = description_lines(description, tile_w);
     let mut desc = col().size(
-        Size::Fixed(tile_w - 22.0),
-        Size::Fixed(18.0 * desc_lines.len().max(1) as f32),
+        Size::Fixed(well_w),
+        Size::Fixed(reading_height(FS_SMALL, desc_lines.len())),
     );
+    let line_h = reading_line(FS_SMALL, desc_lines.len());
     for line in &desc_lines {
         desc = desc.child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(18.0))
+                .size(Size::Grow(1.0), Size::Fixed(line_h))
                 .padding(Edges {
                     left: 34.0,
                     top: 0.0,
                     right: 0.0,
                     bottom: 0.0,
                 })
-                .child(fixed_label(line, 12.5, muted(), 18.0)),
+                .child(fixed_label(line, FS_SMALL, muted(), line_h)),
         );
     }
     let body = col()
         .key(key)
         .role("radio")
+        .control()
         .label(title.to_owned())
         .checked(selected)
         .focusable(true)
         .size(Size::Fixed(tile_w), Size::Fixed(tile_h))
-        .radius(RADIUS_XL)
+        .radius(RADIUS_LG)
         .fill(fill)
         .border(border, 1.0)
-        .padding(Edges {
-            left: 11.0,
-            top: 11.0,
-            right: 11.0,
-            bottom: 14.0,
-        })
+        .padding(Edges::all(SPACE_LG))
         .gap(0.0)
         .on_press(action)
         .child(well)
-        .child(blank_h(12.0))
+        .child(blank_h(SPACE_LG))
         .child(title_row)
-        .child(blank_h(2.0))
+        .child(blank_h(SPACE_XS))
         .child(desc);
     let mut wrapper = col().size(Size::Fixed(tile_w), Size::Fixed(tile_h));
     if selected {
@@ -528,7 +523,7 @@ fn tile(
             row()
                 .size(Size::Fixed(tile_w + 2.0), Size::Fixed(tile_h + 2.0))
                 .absolute(-1.0, -1.0)
-                .radius(RADIUS_2XL)
+                .radius(RADIUS_LG)
                 .fill(fg),
         );
     }
@@ -537,7 +532,12 @@ fn tile(
 
 /// The description wrapped to the room beside the radio mark.
 fn description_lines(description: &str, tile_w: f32) -> Vec<String> {
-    wrap_to_width(description, 12.5, tile_w - 2.0 - 20.0 - 34.0 - 4.0, false)
+    wrap_to_width(
+        description,
+        FS_SMALL,
+        tile_w - 2.0 - 20.0 - 34.0 - 4.0,
+        false,
+    )
 }
 
 fn blank_h(h: f32) -> El {
@@ -558,7 +558,7 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
     } else {
         cols.content_w
     };
-    let window_w = tile_w - 22.0 - 2.0 * WELL_PAD;
+    let window_w = tile_w - 2.0 * SPACE_LG - 2.0 * WELL_PAD;
     let window_h = WELL_H - 2.0 * WELL_PAD;
     // Both tiles take the height of the longer description, so the pair stays level.
     let lines = [
@@ -570,7 +570,7 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
     .max()
     .unwrap_or(1)
     .max(1);
-    let tile_h = TILE_H + DESC_LINE_H * (lines - 1) as f32;
+    let tile_h = TILE_H - DESC_LINE_H + reading_height(FS_SMALL, lines);
     let chat = tile(
         state,
         &format!("{kp}settings.agents.surface.chat"),
@@ -622,7 +622,7 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
             .align(Align::Center)
             .gap(SPACE_2XS)
             .child(El::text(&per_agent, FS_BODY, fg_text()).medium().size(
-                Size::Fixed(text_width_px(&per_agent, 13.0, true) + 1.0),
+                Size::Fixed(text_width_px(&per_agent, FS_BODY, true) + 1.0),
                 Size::Fixed(PER_AGENT_LINE_H),
             ))
             .child(El::icon(
@@ -650,7 +650,7 @@ mod tests {
     fn tiles_sit_side_by_side_only_from_the_two_column_width() {
         assert!(side_by_side(630.0));
         assert!(!side_by_side(629.0));
-        // 678 px of card content -> two 332 px tiles around a 14 px gap.
-        assert_eq!(((678.0_f32 - TILE_GAP) / 2.0).floor(), 332.0);
+        // 678 px of card content -> two 331 px tiles around a 16 px gap.
+        assert_eq!(((678.0_f32 - TILE_GAP) / 2.0).floor(), 331.0);
     }
 }

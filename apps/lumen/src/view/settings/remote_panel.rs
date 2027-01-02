@@ -11,22 +11,26 @@ use crate::view::shell::dialog_kit::{
     BUTTON_H, FIELD_BLOCK_H, PAD, button, field, footer, frame, surface,
 };
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_MD, FS_SMALL, FS_TINY, SPACE_2XS, fg_text, muted, red};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL,
+    ROW_DETAIL_H, SPACE_MD, SPACE_XS, fg_text, muted, red,
+};
 use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, segment_group, segment_group_height, spacer,
+    fixed_label, fixed_label_medium, line_label, line_label_medium, segment_group,
+    segment_group_height, spacer,
 };
 use lumen_i18n::Arg;
 
 const PANEL_W: f32 = 640.0;
 const PANEL_H: f32 = 560.0;
 /// A result or file row: a name and a detail line.
-const ROW_H: f32 = 38.0;
+const ROW_H: f32 = ROW_DETAIL_H;
 /// A single line of text in the body.
-const LINE_H: f32 = 18.0;
-const GAP: f32 = 8.0;
+const LINE_H: f32 = LINE_H_BODY;
+const GAP: f32 = SPACE_MD;
 /// A changed-file row and its group heading.
-const CHANGE_H: f32 = 28.0;
+const CHANGE_H: f32 = CONTROL;
 
 /// What pressing a row does, and the name it is read as.
 type Press = (String, Box<dyn Fn(&mut State)>);
@@ -82,20 +86,18 @@ fn item(
         .sum();
     let text_w = (width - actions_w - 16.0).max(40.0);
     let mut text = col()
-        .size(Size::Fixed(text_w), Size::Fixed(ROW_H - 4.0))
+        .size(Size::Fixed(text_w), Size::Fixed(ROW_H - SPACE_XS))
         .justify(Justify::Center)
-        .child(fixed_label_medium(
+        .child(line_label_medium(
             &fit_text(title, FS_SMALL, text_w, true),
             FS_SMALL,
             fg_text(),
-            17.0,
         ));
     if !detail.is_empty() {
-        text = text.child(fixed_label(
-            &fit_text(detail, FS_TINY, text_w, false),
-            FS_TINY,
+        text = text.child(line_label(
+            &fit_text(detail, FS_CAPTION, text_w, false),
+            FS_CAPTION,
             muted(),
-            15.0,
         ));
     }
     if let Some((name, open)) = open {
@@ -532,17 +534,13 @@ fn change_row(
     let name = fit_text(name, FS_SMALL, text_w, false);
     let folder_w = text_w - text_width_px(&name, FS_SMALL, false) - GAP;
     let mut text = row()
-        .size(Size::Fixed(text_w), Size::Fixed(24.0))
+        .size(Size::Fixed(text_w), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .gap(GAP)
         .child(fixed_label(&name, FS_SMALL, fg_text(), LINE_H));
     if !folder.is_empty() && folder_w > 24.0 {
-        text = text.child(fixed_label(
-            &fit_text(folder, FS_TINY, folder_w, false),
-            FS_TINY,
-            muted(),
-            15.0,
-        ));
+        let folder = fit_text(folder, FS_CAPTION, folder_w, false);
+        text = text.child(fixed_label(&folder, FS_CAPTION, muted(), LINE_H_SMALL));
     }
     let open = crate::view::widgets::press::Pressable::new(
         format!("remote.panel.change.{key}.{at}.open"),
@@ -563,13 +561,12 @@ fn change_row(
         .gap(GAP)
         .child(
             row()
-                .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
                 .center()
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     &kind.letter().to_string(),
                     FS_SMALL,
                     git_color(kind),
-                    16.0,
                 )),
         )
         .child(open)
@@ -625,8 +622,8 @@ fn worktree_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<
             branch
         };
         let trailing = if worktree.active {
-            fixed_label(&label("open_now"), FS_TINY, muted(), 16.0).size(
-                Size::Fixed(text_width_px(&label("open_now"), FS_TINY, false) + 2.0),
+            fixed_label(&label("open_now"), FS_CAPTION, muted(), LINE_H_SMALL).size(
+                Size::Fixed(text_width_px(&label("open_now"), FS_CAPTION, false) + 2.0),
                 Size::Fixed(16.0),
             )
         } else {
@@ -817,14 +814,7 @@ fn setup_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<El>
 
 /// Text on as many lines as it needs.
 fn wrapped(text: &str, color: Color, width: f32) -> El {
-    let count = crate::view::text::wrap_to_width(text, FS_SMALL, width, false)
-        .len()
-        .clamp(1, 8);
-    let line_h = (FS_SMALL * 1.35).ceil();
-    El::text(text.to_owned(), FS_SMALL, color)
-        .wrap()
-        .max_lines(count as u16)
-        .size(Size::Fixed(width), Size::Fixed(line_h * count as f32))
+    crate::view::widgets::clamped_paragraph(text, FS_SMALL, color, width, 8).0
 }
 
 /// The dialog, when one is open.
@@ -846,11 +836,10 @@ pub(in crate::view) fn remote_panel_overlay(state: &State, width: f32, height: f
 
     let mut blocks: Vec<(El, f32)> = vec![
         (
-            fixed_label_medium(
-                &fit_text(&title, FS_MD, inner, true),
-                FS_MD,
+            line_label_medium(
+                &fit_text(&title, FS_EMPHASIS, inner, true),
+                FS_EMPHASIS,
                 fg_text(),
-                20.0,
             ),
             20.0,
         ),
@@ -881,10 +870,10 @@ pub(in crate::view) fn remote_panel_overlay(state: &State, width: f32, height: f
         RemoteTab::Model => model_rows(state, panel, inner, &mut rows),
         RemoteTab::Setup => setup_rows(state, panel, inner, &mut rows),
     }
-    let gap = GAP + 2.0;
+    let gap = GAP;
     let used: f32 = blocks.iter().map(|(_, h)| h + gap).sum::<f32>() + BUTTON_H;
     let view_h = (panel_h - used - 2.0 * PAD - 2.0).max(40.0);
-    let body = col().gap(SPACE_2XS).children(rows);
+    let body = col().gap(SPACE_XS).children(rows);
     let (body, _, _) = scroll_body(state, "remote.panel.body", body, inner, view_h);
 
     let mut dialog = surface("remote.panel").gap(gap);

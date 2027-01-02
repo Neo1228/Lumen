@@ -8,7 +8,7 @@ use crate::view::inspector::fit_path::fit_middle;
 use crate::view::prelude::*;
 use crate::view::shell::dialog_kit;
 use crate::view::text::wrap_to_width;
-use crate::view::theme::{FS_BODY, fg_text, muted};
+use crate::view::theme::{FS_BODY, LINE_H_BODY, fg_text, muted};
 use crate::view::widgets::controls::{
     ButtonVariant, DIALOG_TITLE_LINE, DIALOG_TITLE_PX, DialogButton,
 };
@@ -28,7 +28,7 @@ pub(super) fn stop_overlay(state: &State, stop: &SecretStop, width: f32, height:
     let title = tr(title_key);
     let dialog_w = WIDTH.min((width - 32.0).max(240.0));
     let inner = dialog_w - 2.0 * dialog_kit::PAD - 2.0;
-    let line_h = (FS_BODY * 1.35).ceil();
+    let line_h = LINE_H_BODY;
 
     let titles = wrap_to_width(&title, DIALOG_TITLE_PX, inner, false);
     let body = wrap_to_width(&tr("git.secrets.body"), FS_BODY, inner, false);

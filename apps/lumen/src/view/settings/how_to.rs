@@ -3,15 +3,16 @@
 
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
-use crate::view::theme::RADIUS_PILL;
-use crate::view::theme::{SPACE_2XS, fg_text, muted, over, wash};
-use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold};
+use crate::view::theme::{
+    FS_CAPTION, FS_EMPHASIS, FS_SMALL, RADIUS_PILL, SPACE_LG, SPACE_XL, SPACE_XS, fg_text, muted,
+    over, reading_height, reading_line, wash,
+};
+use crate::view::widgets::{fixed_label, fixed_label_medium, line_label_semibold};
 
 const BADGE_PX: f32 = 24.0;
-const STEP_GAP_PX: f32 = 12.0;
-const BODY_PAD_PX: f32 = 16.0;
+const STEP_GAP_PX: f32 = SPACE_LG;
+const BODY_PAD_PX: f32 = SPACE_XL;
 const TITLE_H_PX: f32 = 20.0;
-const DESC_H_PX: f32 = 17.0;
 
 /// `color` at `percent` of its own opacity, composited over `base`.
 fn faded(color: Color, percent: u32, base: Color) -> Color {
@@ -21,24 +22,25 @@ fn faded(color: Color, percent: u32, base: Color) -> Color {
 
 fn step(number: usize, title: &str, desc: &str, text_w: f32) -> (El, f32) {
     let desc = tr(desc);
-    let title_lines = crate::view::text::wrap_to_width(&tr(title), 14.0, text_w, true);
-    let lines = crate::view::text::wrap_to_width(&desc, 12.5, text_w, false);
+    let title_lines = crate::view::text::wrap_to_width(&tr(title), FS_EMPHASIS, text_w, true);
+    let lines = crate::view::text::wrap_help(&desc, FS_SMALL, text_w);
     let title_h = TITLE_H_PX * title_lines.len().max(1) as f32;
-    let desc_h = DESC_H_PX * lines.len().max(1) as f32;
-    let text_h = title_h + 2.0 + desc_h;
+    let desc_h = reading_height(FS_SMALL, lines.len());
+    let text_h = title_h + SPACE_XS + desc_h;
     let mut title_col = col().size(Size::Fixed(text_w), Size::Fixed(title_h));
     for line in &title_lines {
-        title_col = title_col.child(fixed_label_medium(line, 14.0, fg_text(), TITLE_H_PX));
+        title_col = title_col.child(fixed_label_medium(line, FS_EMPHASIS, fg_text(), TITLE_H_PX));
     }
-    // Wrapped description lines stack at the line height: the 2px gap belongs between the title
+    // Wrapped description lines stack at the line height: the gap belongs between the title
     // and the description only, not between lines of the same paragraph.
     let mut desc_col = col().size(Size::Fixed(text_w), Size::Fixed(desc_h));
+    let line_h = reading_line(FS_SMALL, lines.len());
     for line in &lines {
-        desc_col = desc_col.child(fixed_label(line, 12.5, muted(), DESC_H_PX));
+        desc_col = desc_col.child(fixed_label(line, FS_SMALL, muted(), line_h));
     }
     let text = col()
         .size(Size::Grow(1.0), Size::Fixed(text_h))
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .child(title_col)
         .child(desc_col);
     let card = t().surface_raised;
@@ -48,11 +50,10 @@ fn step(number: usize, title: &str, desc: &str, text_w: f32) -> (El, f32) {
         .fill(faded(t().fill, 30, card))
         .border(faded(t().border, 60, card), 1.0)
         .center()
-        .child(fixed_label_semibold(
+        .child(line_label_semibold(
             &number.to_string(),
-            11.0,
+            FS_CAPTION,
             muted(),
-            16.0,
         ));
     let item = row()
         .size(Size::Grow(1.0), Size::Fixed(text_h.max(BADGE_PX)))

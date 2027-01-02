@@ -1,9 +1,6 @@
 //! Body of the inspector's file viewer: line rows with gutter and diagnostics, wrapped or plain, and the edit-mode body.
 
-use crate::view::theme::ICON_MD;
-use crate::view::theme::{
-    ALPHA_DIM, ALPHA_FADED, ALPHA_GHOST, ALPHA_PRESSED, ALPHA_SECONDARY, RADIUS_CHIP, RADIUS_XXS,
-};
+use crate::view::theme::divider;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -29,10 +26,6 @@ use crate::view::inspector::viewer_tabs::{
 use crate::view::prelude::*;
 use crate::view::text::{
     file_lang, fit_text, format_bytes, mono_width, shorten, text_width_px, wrap_to_width,
-};
-use crate::view::theme::{
-    ALPHA_SOFT, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_XS, accent, dim,
-    divider, edges, fg_text, muted, red, sidebar_surface, yellow,
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{ScrollThumb, hairline, scroll_thumb, small_button, spacer, thumb_len};

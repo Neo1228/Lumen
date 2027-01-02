@@ -6,9 +6,10 @@
 //! itself, so the menu's roving focus is expressed through focusability: while a row is active only
 //! that row is focusable, so the accessibility signature changes with the active row.
 
-use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::{Elevation, RADIUS_CARD};
-use crate::view::theme::{ICON_MD, ICON_MD_PLUS};
+use crate::view::theme::{
+    Elevation, FS_SMALL, ICON_LG, ICON_MD, MENU_SCRIM_ALPHA, RADIUS_LG, SPACE_MD, SPACE_XL,
+    SPACE_XS,
+};
 use crate::view::widgets::menu::MenuItem;
 
 use crate::state::{MenuAction, MenuCursor, MenuEntry, TabAction, TerminalAction};
@@ -16,20 +17,19 @@ use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::menu_icons;
 use crate::view::prelude::*;
 use crate::view::text::text_width_px;
-use crate::view::theme::{FS_SMALL, MENU_SCRIM_ALPHA};
 use crate::view::widgets::{
     ScrollThumb, elevate, overlay_root, popover_surface, scrim, scroll_thumb, thumb_len,
 };
 use lumen_i18n::Arg;
 
-/// The 1px separator with its 6px margins (5px compact).
+/// The 1px separator with the air around it.
 fn group_gap() -> f32 {
-    13.0
+    2.0 * SPACE_XS + 1.0
 }
-/// 6px of padding with the 1px border folded in.
-const PANEL_PAD: f32 = 7.0;
-/// Row inset from the panel edge: the 6px padding and the 1px border, widened to the 8px step.
-const SIDE_PAD: f32 = 8.0;
+/// Above the first row and under the last one, as wide as the row inset.
+const PANEL_PAD: f32 = SPACE_MD;
+/// Row inset from the panel edge.
+const SIDE_PAD: f32 = SPACE_MD;
 fn panel_pad() -> f32 {
     PANEL_PAD
 }
@@ -41,16 +41,16 @@ fn row_h() -> f32 {
 const MENU_MIN_W: f32 = 208.0;
 const SUB_MIN_W: f32 = 176.0;
 
-/// Row glyph, 8px from the label, with 10px row padding.
-const ICON_PX: f32 = ICON_MD_PLUS;
-const ROW_GAP: f32 = 8.0;
-const ROW_PAD_X: f32 = 10.0;
+/// Row glyph, 8px from the label, with 12px row padding.
+const ICON_PX: f32 = ICON_LG;
+const ROW_GAP: f32 = SPACE_MD;
+const ROW_PAD_X: f32 = SPACE_MD;
 /// Least space between a label and its shortcut.
-const SHORTCUT_GAP: f32 = 16.0;
+const SHORTCUT_GAP: f32 = SPACE_XL;
 /// The submenu chevron.
 const CHEVRON_PX: f32 = ICON_MD;
 /// Raises a submenu so that its first row is level with its trigger.
-const SUB_ALIGN: f32 = -5.0;
+const SUB_ALIGN: f32 = -PANEL_PAD;
 
 pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
     let menu = state.input().context_menu?;
@@ -97,7 +97,7 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
     ));
     let shadowed = |wrapper: El, left: f32, top: f32, w: f32, panel_h: f32| {
         // The popover lift behind the 12px-radius surface.
-        elevate(Elevation::Popover, left, top, w, panel_h, RADIUS_CARD)
+        elevate(Elevation::Popover, left, top, w, panel_h, RADIUS_LG)
             .into_iter()
             .fold(wrapper, El::child)
     };
@@ -238,8 +238,6 @@ fn panel(
     panel_w: f32,
 ) -> El {
     let has_next = level + 1 < cursor.depth();
-    // 12px corners and 6px of padding around the rows; the 1px border adds 2px. Borders paint only,
-    // so it is folded into the padding.
     let key = format!("context.menu.{level}");
     let mut list = popover_surface(key.clone())
         // A submenu opens to the right of its trigger row and slides in from there.
@@ -253,7 +251,7 @@ fn panel(
         ))
         .role("menu")
         .label(label.to_owned())
-        .padding(Edges::xy(HAIRLINE, panel_pad()))
+        .padding(Edges::xy(0.0, panel_pad()))
         .size(Size::Fixed(panel_w), Size::Fixed(panel_height(rows)));
     let active = cursor.active(level);
     for (index, entry) in rows.iter().enumerate() {
@@ -264,7 +262,7 @@ fn panel(
         list = list.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(row_h()))
-                .padding(Edges::xy(SIDE_PAD - 1.0, 0.0))
+                .padding(Edges::xy(SIDE_PAD, 0.0))
                 .child(entry_row(
                     state, entry, level, index, active, has_next, panel_w,
                 )),
@@ -319,7 +317,7 @@ fn shortcut_hint(state: &State, action: &MenuAction) -> String {
     state.shortcut_label(id)
 }
 
-/// One 26px menu row. Pressing an enabled row runs its action (which closes the menu).
+/// One 24px menu row. Pressing an enabled row runs its action (which closes the menu).
 fn entry_row(
     state: &State,
     entry: &MenuEntry,

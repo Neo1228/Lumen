@@ -19,6 +19,7 @@ fn view(state: &App, _: &mut Cx<App>) -> El {
             .role("button")
             .focusable(true)
             .size_px(80.0, 30.0)
+            .control()
             .on_press(|s: &mut App| s.ticks += 1)
             .child(text(state.label)),
     )

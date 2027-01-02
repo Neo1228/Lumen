@@ -7,14 +7,15 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    FS_SMALL, RADIUS_LG, SPACE_LG, SPACE_MD, SPACE_SM, edges, fg_text, muted, over,
+    FS_SMALL, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, SPACE_MD, SPACE_SM, edges,
+    fg_text, muted, over,
 };
-use crate::view::widgets::{fixed_label, fixed_label_semibold, small_button, spacer};
+use crate::view::widgets::{fixed_label, fixed_label_semibold, line_label, small_button, spacer};
 use lumen_i18n::Arg;
 
 /// Below this width a row takes two lines.
 const ONE_LINE_W: f32 = 720.0;
-const LINE_H: f32 = 24.0;
+const LINE_H: f32 = LINE_H_TITLE;
 
 /// A span of seconds in the language's own units.
 fn duration_text(secs: u64) -> String {
@@ -87,8 +88,8 @@ pub(super) fn task_row(
         0.0
     };
     // The retry button sits inside the row's box, beside what opens it.
-    let main_w = width - if retry { retry_w + SPACE_LG } else { 0.0 };
-    let inner = main_w - 2.0 * SPACE_LG;
+    let main_w = width - if retry { retry_w + SPACE_MD } else { 0.0 };
+    let inner = main_w - 2.0 * SPACE_MD;
     let status = state_label(task.state);
     let pill_w = button_width(&status, 92.0, (inner / 3.0).max(92.0));
     let facts = facts(state, task, reason);
@@ -109,18 +110,17 @@ pub(super) fn task_row(
             &fit_text(&task.id, FS_SMALL, id_w, true),
             FS_SMALL,
             fg_text(),
-            18.0,
+            LINE_H_BODY,
         ))
-        .child(fixed_label(
+        .child(line_label(
             &fit_text(&task.title, FS_SMALL, title_w, false),
             FS_SMALL,
             fg_text(),
-            18.0,
         ))
         .child(spacer());
     if !narrow && !facts.is_empty() {
         let line = fit_text(&facts, FS_SMALL, facts_w, false);
-        head = head.child(fixed_label(&line, FS_SMALL, muted(), 18.0));
+        head = head.child(fixed_label(&line, FS_SMALL, muted(), LINE_H_SMALL));
     }
     let lines = if narrow && !facts.is_empty() {
         2.0
@@ -131,10 +131,11 @@ pub(super) fn task_row(
     let mut main = col()
         .key(format!("orchestration.task.{}", task.id))
         .role("button")
+        .control()
         .label(format!("{} {} {status} {facts}", task.id, task.title))
         .size(Size::Fixed(main_w), Size::Fixed(height))
-        .padding(edges(SPACE_LG, SPACE_SM, SPACE_LG, SPACE_SM))
-        .radius(RADIUS_LG)
+        .padding(edges(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM))
+        .radius(RADIUS_MD)
         .child(head);
     if lines > 1.0 {
         let line = fit_text(&facts, FS_SMALL, inner, false);
@@ -142,7 +143,7 @@ pub(super) fn task_row(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(LINE_H))
                 .align(Align::Center)
-                .child(fixed_label(&line, FS_SMALL, muted(), 18.0)),
+                .child(fixed_label(&line, FS_SMALL, muted(), LINE_H_SMALL)),
         );
     }
     let id = task.id.clone();
@@ -153,7 +154,7 @@ pub(super) fn task_row(
         .align(Align::Center)
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .child(main);
     if retry {
         let id = task.id.clone();

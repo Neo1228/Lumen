@@ -2,12 +2,17 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_SM,
+    ROW_DETAIL_H, yellow,
+};
+use crate::view::widgets::line_label_medium;
 
 // ---- workspace trust ---------------------------------------------------------------
 
-pub(super) const TRUST_ROW_H: f32 = 40.0;
+pub(super) const TRUST_ROW_H: f32 = ROW_DETAIL_H;
 
-pub(super) const TRUST_LINE_H: f32 = 16.0;
+pub(super) const TRUST_LINE_H: f32 = LINE_H_SMALL;
 
 /// Lines of one file shown on the trust screen; the rest is named, not drawn.
 pub(super) const TRUST_MAX_LINES: usize = 40;
@@ -47,15 +52,21 @@ pub(super) fn trust_row(index: usize, item: &TrustItem, width: f32) -> (El, f32)
         TrustChange::Unchanged => None,
     };
     let badge_w = badge.as_ref().map_or(0.0, |(text, _)| {
-        text_width_px(text, FS_TINY, true).ceil() + 2.0
+        text_width_px(text, FS_CAPTION, true).ceil() + 2.0
     });
     let text_w = width - 16.0 - badge_w - 8.0;
     let kind = trust_kind_label(item.kind);
     let heading = fit_text(&format!("{kind} · {}", item.path), FS_SMALL, text_w, true);
-    let gate = fit_text(&trust_gate_label(item.kind.gate()), FS_TINY, text_w, false);
+    let gate = fit_text(
+        &trust_gate_label(item.kind.gate()),
+        FS_CAPTION,
+        text_w,
+        false,
+    );
     let mut header = row()
         .key(format!("trust.item.{index}"))
         .role("button")
+        .control()
         .label(heading.clone())
         .focusable(true)
         .size(Size::Fixed(width), Size::Fixed(TRUST_ROW_H))
@@ -66,17 +77,17 @@ pub(super) fn trust_row(index: usize, item: &TrustItem, width: f32) -> (El, f32)
         .on_press(move |s: &mut State| s.trust_toggle_item(index))
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(36.0))
-                .child(fixed_label_medium(&heading, FS_SMALL, fg_text(), 20.0))
-                .child(fixed_label(&gate, FS_TINY, muted(), TRUST_LINE_H)),
+                .size(Size::Grow(1.0), Size::Fixed(2.0 * LINE_H_SMALL))
+                .child(line_label_medium(&heading, FS_SMALL, fg_text()))
+                .child(fixed_label(&gate, FS_CAPTION, muted(), TRUST_LINE_H)),
         );
     if let Some((text, color)) = badge {
-        header = header.child(fixed_label_semibold(&text, FS_TINY, color, TRUST_LINE_H));
+        header = header.child(fixed_label_semibold(&text, FS_CAPTION, color, TRUST_LINE_H));
     }
     let mut block = col().gap(SPACE_XS).child(header);
     let mut height = TRUST_ROW_H;
     if item.open && !item.preview.is_empty() {
-        let mut lines = wrap_mono(&item.preview, FS_TINY, width - 24.0);
+        let mut lines = wrap_mono(&item.preview, FS_CAPTION, width - 24.0);
         if lines.len() > TRUST_MAX_LINES {
             lines.truncate(TRUST_MAX_LINES);
             lines.push("…".to_owned());
@@ -91,7 +102,7 @@ pub(super) fn trust_row(index: usize, item: &TrustItem, width: f32) -> (El, f32)
             .gap(0.0);
         for line in lines {
             preview = preview.child(
-                El::mono(line, FS_TINY, muted())
+                El::mono(line, FS_CAPTION, muted())
                     .size(Size::Fixed(width - 24.0), Size::Fixed(TRUST_LINE_H)),
             );
         }
@@ -122,7 +133,7 @@ pub(super) fn trust_overlay(
         inner_w,
         LINE_H_BODY,
     );
-    let workspace = fit_text(&trust_state.workspace, FS_TINY, inner_w - 16.0, false);
+    let workspace = fit_text(&trust_state.workspace, FS_CAPTION, inner_w - 16.0, false);
     let mut panel = dialog_surface("trust.dialog")
         .padding(Edges::all(PANEL_PAD))
         .gap(SPACE_MD)
@@ -130,13 +141,13 @@ pub(super) fn trust_overlay(
         .child(intro_el)
         .child(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_SM)
                 .fill(t().surface)
                 .border(over(t().border_raised, t().surface), 1.0)
                 .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
-                .child(fixed_label(&workspace, FS_TINY, muted(), LINE_H_SMALL)),
+                .child(fixed_label(&workspace, FS_CAPTION, muted(), LINE_H_SMALL)),
         );
     let mut panel_h = 2.0 * PANEL_PAD + 2.0 + 24.0 + 8.0 + intro_h + 8.0 + 24.0 + 8.0 + BUTTON_H;
     for (index, item) in trust_state.items.iter().enumerate() {
@@ -147,7 +158,12 @@ pub(super) fn trust_overlay(
     let cancel_focus = trust_state.focus == 0;
     let trust_focus = trust_state.focus == 1;
     let hint = if granting {
-        fit_text(&tr("overlay.trust.hint"), FS_TINY, inner_w - 260.0, false)
+        fit_text(
+            &tr("overlay.trust.hint"),
+            FS_CAPTION,
+            inner_w - 260.0,
+            false,
+        )
     } else {
         String::new()
     };
@@ -159,7 +175,7 @@ pub(super) fn trust_overlay(
     panel = panel.child(footer_row(
         inner_w,
         vec![
-            fixed_label(&hint, FS_TINY, dim(), LINE_H_SMALL),
+            fixed_label(&hint, FS_CAPTION, dim(), LINE_H_SMALL),
             spacer(),
             dialog_button(
                 state,

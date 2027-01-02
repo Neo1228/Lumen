@@ -13,12 +13,14 @@ fn hover_overlay_follows_the_element_radii() {
                     .key("round")
                     .size_px(80.0, 30.0)
                     .radius_corners([4.0, 9.0, 0.0, 12.0])
+                    .control()
                     .on_press(|_: &mut St| {}),
             )
             .child(
                 El::spacer()
                     .key("square")
                     .size_px(80.0, 30.0)
+                    .control()
                     .on_press(|_: &mut St| {}),
             )
     }

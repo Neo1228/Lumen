@@ -438,6 +438,7 @@ fn push_hit(el: &El, frame: Frame, scene: &mut Scene) -> Option<u32> {
             access: el.access.clone(),
             access_tree,
             modeless,
+            control: el.style.control,
         });
         return Some((scene.hits.len() - 1) as u32);
     }

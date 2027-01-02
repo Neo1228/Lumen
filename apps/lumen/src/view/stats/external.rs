@@ -1,6 +1,8 @@
 //! The card with the usage of other agents' history.
 
 use super::*;
+use crate::view::theme::{CONTROL_COMPACT, FS_CAPTION, FS_SMALL, LINE_H_BODY, SPACE_MD};
+use crate::view::widgets::line_label;
 use lumen_core::pricing::format_usd;
 
 pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
@@ -16,7 +18,7 @@ pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
             fit_text(&text, FS_SMALL, inner_w, false),
             FS_SMALL,
             color,
-            18.0,
+            LINE_H_BODY,
         ));
     };
     let busy = !prefs.enabled.is_empty() && state.agent_history_busy();
@@ -32,10 +34,10 @@ pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
             state,
             "stats.agent.open_pane",
             &message,
-            24.0,
+            CONTROL_COMPACT,
         ) {
             lines.push(open);
-            extra = 24.0 - 18.0;
+            extra = CONTROL_COMPACT - LINE_H_BODY;
         }
     } else {
         for (text, color) in usage_lines(usage) {
@@ -46,7 +48,7 @@ pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
         }
     }
     let count = lines.len().max(1);
-    let height = CARD_PAD_Y * 2.0 + CARD_TITLE_H + count as f32 * (18.0 + CARD_GAP) + extra;
+    let height = CARD_PAD_Y * 2.0 + CARD_TITLE_H + count as f32 * (LINE_H_BODY + CARD_GAP) + extra;
     let mut rows: Vec<El> = vec![
         row()
             .size(Size::Fixed(inner_w), Size::Fixed(CARD_TITLE_H))
@@ -54,21 +56,20 @@ pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
             .gap(SPACE_MD)
             .child(fixed_label_semibold(
                 &tr("stats.agent_external"),
-                FS_LABEL,
+                FS_SMALL,
                 fg_text(),
-                20.0,
+                LINE_H_BODY,
             ))
             .child(spacer())
             // A zero count next to "enable a source" says nothing.
             .children((sessions > 0 || !prefs.enabled.is_empty()).then(|| {
-                fixed_label(
+                line_label(
                     &tr_args(
                         "a11y_i18n.plural.stats.agent_sessions_indexed",
                         &[("n", Arg::Usize(sessions))],
                     ),
-                    FS_TINY,
+                    FS_CAPTION,
                     muted(),
-                    16.0,
                 )
             })),
     ];

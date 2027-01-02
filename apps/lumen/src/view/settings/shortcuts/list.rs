@@ -2,17 +2,21 @@
 
 use super::*;
 use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::{SPACE_2XL, SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    FS_CAPTION, FS_EMPHASIS, FS_SMALL, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
+    ROW_DETAIL_H, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, control_border, dim, fg_body,
+    fg_text, muted, reading_height, reading_line, red, wash,
+};
 use crate::view::widgets::paragraph;
 
 /// Row geometry of the narrow layout (title, chip line, chords).
-pub(super) const ROW_PAD_TOP: f32 = 14.0;
+pub(super) const ROW_PAD_TOP: f32 = SPACE_LG;
 
-pub(super) const ROW_PAD_BOTTOM: f32 = 17.0;
+pub(super) const ROW_PAD_BOTTOM: f32 = SPACE_XL;
 
-pub(super) const TITLE_CHIP_GAP: f32 = 5.0;
+pub(super) const TITLE_CHIP_GAP: f32 = SPACE_XS;
 
-pub(super) const CHIP_KEYS_GAP: f32 = 8.0;
+pub(super) const CHIP_KEYS_GAP: f32 = SPACE_MD;
 
 /// The sentence about customising, with the file actions beside it.
 pub(super) fn heading_row(state: &State, outer_w: f32, kp: &str) -> El {
@@ -22,11 +26,12 @@ pub(super) fn heading_row(state: &State, outer_w: f32, kp: &str) -> El {
         &[("file", &state.shortcuts_file())],
     );
     let text_w = (outer_w - trigger_w - 16.0).max(160.0);
-    let lines = wrap_to_width(&text, DESC_FS_PX, text_w, false);
-    let text_h = lines.len() as f32 * DESC_LINE_H_PX;
+    let lines = crate::view::text::wrap_help(&text, DESC_FS_PX, text_w);
+    let text_h = reading_height(DESC_FS_PX, lines.len());
     let mut block = col().size(Size::Fixed(text_w), Size::Fixed(text_h));
+    let line_h = reading_line(DESC_FS_PX, lines.len());
     for line in &lines {
-        block = block.child(fixed_label(line, DESC_FS_PX, muted(), DESC_LINE_H_PX));
+        block = block.child(fixed_label(line, DESC_FS_PX, muted(), line_h));
     }
     row()
         .key(format!("{kp}settings.shortcuts.heading"))
@@ -40,13 +45,14 @@ pub(super) fn heading_row(state: &State, outer_w: f32, kp: &str) -> El {
 }
 
 pub(super) fn problem_row(problem: &str, outer_w: f32) -> El {
-    let lines = wrap_to_width(problem, FS_SMALL, (outer_w - 8.0).max(120.0), false);
-    let height = lines.len() as f32 * 16.0 + 16.0;
+    let lines = crate::view::text::wrap_help(problem, FS_SMALL, (outer_w - 8.0).max(120.0));
+    let height = reading_height(FS_SMALL, lines.len()) + 16.0;
     let mut out = col()
         .size(Size::Fixed(outer_w), Size::Fixed(height))
         .justify(Justify::Center);
+    let line_h = reading_line(FS_SMALL, lines.len());
     for line in lines {
-        out = out.child(El::text(line, FS_SMALL, red()).size(Size::Grow(1.0), Size::Fixed(16.0)));
+        out = out.child(El::text(line, FS_SMALL, red()).size(Size::Grow(1.0), Size::Fixed(line_h)));
     }
     out
 }
@@ -68,13 +74,13 @@ pub(super) fn reset_bar(state: &State, outer_w: f32, kp: &str) -> El {
     let (cancel_w, confirm_w) = (button_w(&cancel), button_w(&confirm));
     let buttons_w = cancel_w + confirm_w + CONTROL_GAP;
     let text_w = (outer_w - buttons_w - 16.0 - 24.0).max(120.0);
-    let lines = wrap_to_width(&text, 14.0, text_w, false);
+    let lines = crate::view::text::wrap_help(&text, FS_EMPHASIS, text_w);
     let h = (lines.len() as f32 * 20.0).max(BUTTON_H) + 24.0;
     let mut label = col()
         .size(Size::Fixed(text_w), Size::Fixed(lines.len() as f32 * 20.0))
         .justify(Justify::Center);
     for line in &lines {
-        label = label.child(fixed_label(line, 14.0, fg_text(), 20.0));
+        label = label.child(fixed_label(line, FS_EMPHASIS, fg_text(), LINE_H_BODY));
     }
     let buttons = row()
         .size(Size::Fixed(buttons_w), Size::Fixed(BUTTON_H))
@@ -107,7 +113,7 @@ pub(super) fn reset_bar(state: &State, outer_w: f32, kp: &str) -> El {
                 .label(tr("settings.shortcuts_reset_shortcuts"))
                 .size(Size::Fixed(outer_w), Size::Fixed(h))
                 .padding(edges4(12.0, 12.0, 12.0, 12.0))
-                .gap(SPACE_2XL)
+                .gap(SPACE_XL)
                 .align(Align::Center)
                 .fill(t().surface_raised)
                 .border(red(), 1.0)
@@ -190,13 +196,13 @@ pub(super) fn list_column(
         let border = control_border();
         let dashed = wash(border, (f32::from(border.a) * 0.7).round() as u8);
         let box_el = col()
-            .size(Size::Fixed(width), Size::Fixed(40.0))
+            .size(Size::Fixed(width), Size::Fixed(ROW_DETAIL_H))
             .center()
             .radius(RADIUS_SM)
             .padding(edges4(8.0, 8.0, 8.0, 8.0))
-            .child(fixed_label(&text, FS_SMALL, muted(), 16.0))
+            .child(fixed_label(&text, FS_SMALL, muted(), LINE_H_SMALL))
             .child(crate::view::widgets::dashed_outline(
-                width, 40.0, 6.0, 1.0, dashed,
+                width, 40.0, RADIUS_SM, 1.0, dashed,
             ));
         column = column.child(box_el);
         height = 40.0;
@@ -204,7 +210,7 @@ pub(super) fn list_column(
     (column.size(Size::Fixed(width), Size::Fixed(height)), height)
 }
 
-pub(super) const TITLE_KEYS_GAP: f32 = 12.0;
+pub(super) const TITLE_KEYS_GAP: f32 = SPACE_LG;
 
 /// The narrowest a title may get before the chords move under it.
 pub(super) const MIN_INLINE_TITLE_W: f32 = 180.0;
@@ -231,7 +237,7 @@ pub(in crate::view) fn shortcut_row(
 
     // Chip line: scope chip, state chips, then the description.
     let mut chips = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(CHIP_H))
+        .size_px(inner_w, CHIP_H)
         .gap(SPACE_SM)
         .align(Align::Center);
     let mut used = 0.0_f32;
@@ -268,7 +274,7 @@ pub(in crate::view) fn shortcut_row(
     }
     let desc = fit_text(
         &description(shortcut),
-        11.0,
+        FS_CAPTION,
         (inner_w - used).max(0.0),
         false,
     );
@@ -276,8 +282,9 @@ pub(in crate::view) fn shortcut_row(
     let repeats_scope =
         shortcut.scope == ShortcutScope::Global && shortcut.category == ShortcutCategory::Global;
     if inner_w - used > 48.0 && !repeats_scope {
-        chips =
-            chips.child(El::text(desc, FS_TINY, dim()).size(Size::Grow(1.0), Size::Fixed(16.0)));
+        chips = chips.child(
+            El::text(desc, FS_CAPTION, dim()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+        );
     }
 
     // Chord controls.
@@ -286,7 +293,7 @@ pub(in crate::view) fn shortcut_row(
         for parts in &shortcut.parts {
             controls.push(
                 row()
-                    .size(Size::Fixed(caps_width(parts)), Size::Fixed(CAP_H))
+                    .size_px(caps_width(parts), CAP_H)
                     .gap(SPACE_XS)
                     .align(Align::Center)
                     .children(caps(parts)),
@@ -314,9 +321,7 @@ pub(in crate::view) fn shortcut_row(
                     "settings.unassigned"
                 });
                 let width = text_width_px(&label, FS_SMALL, false) + 1.0;
-                controls.push(
-                    El::text(label, FS_SMALL, dim()).size(Size::Fixed(width), Size::Fixed(16.0)),
-                );
+                controls.push(El::text(label, FS_SMALL, dim()).size_px(width, LINE_H_SMALL));
             }
             _ => {}
         }
@@ -386,10 +391,10 @@ pub(in crate::view) fn shortcut_row(
     let hint = hint_text(shortcut);
     let hint_lines: Vec<String> = hint
         .as_ref()
-        .map(|(text, _)| wrap_to_width(text, FS_SMALL, inner_w, false))
+        .map(|(text, _)| crate::view::text::wrap_help(text, FS_SMALL, inner_w))
         .unwrap_or_default();
     let hint_h = if hint.is_some() {
-        6.0 + hint_lines.len() as f32 * HINT_LINE_H
+        6.0 + reading_height(FS_SMALL, hint_lines.len())
             + if shortcut.pending.is_some() {
                 6.0 + 24.0
             } else {
@@ -413,7 +418,7 @@ pub(in crate::view) fn shortcut_row(
         .is_some_and(|focused| focused.starts_with(&row_prefix));
     let mut out = col()
         .key(row_key)
-        .size(Size::Fixed(inner_w), Size::Fixed(height))
+        .size_px(inner_w, height)
         .radius(RADIUS_MD)
         .fill(if row_hovered || row_focus {
             let m = t().text_muted;
@@ -426,7 +431,7 @@ pub(in crate::view) fn shortcut_row(
     out = if inline {
         out.child(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(head_h))
+                .size_px(inner_w, head_h)
                 .gap(TITLE_KEYS_GAP)
                 .align(Align::Center)
                 .child(title)
@@ -442,14 +447,11 @@ pub(in crate::view) fn shortcut_row(
             .child(block)
     };
     if let Some((_, color)) = hint {
-        let mut text_block = col().size(
-            Size::Fixed(inner_w),
-            Size::Fixed(hint_lines.len() as f32 * HINT_LINE_H),
-        );
+        let mut text_block = col().size_px(inner_w, reading_height(FS_SMALL, hint_lines.len()));
+        let line_h = reading_line(FS_SMALL, hint_lines.len());
         for line in hint_lines {
-            text_block = text_block.child(
-                El::text(line, FS_SMALL, color).size(Size::Grow(1.0), Size::Fixed(HINT_LINE_H)),
-            );
+            text_block = text_block
+                .child(El::text(line, FS_SMALL, color).size(Size::Grow(1.0), Size::Fixed(line_h)));
         }
         out = out.child(blank(6.0)).child(text_block);
         if let Some(pending) = &shortcut.pending {

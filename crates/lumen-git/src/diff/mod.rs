@@ -35,7 +35,7 @@ pub const TARGET_LINE_H: f32 = 24.0;
 /// Height of a saved review note under its line.
 pub const NOTE_H: f32 = 60.0;
 /// Height of the draft card where a note is typed.
-pub const DRAFT_H: f32 = 108.0;
+pub const DRAFT_H: f32 = 112.0;
 /// Height of a row that stands for folded unchanged lines.
 pub const FOLD_H: f32 = 24.0;
 /// Unchanged lines kept visible next to a change when unchanged regions are folded.
@@ -171,7 +171,7 @@ pub fn quote_extra(quote: &str) -> f32 {
 }
 
 /// Height of one quoted code line.
-pub const QUOTE_LINE_H: f32 = 15.0;
+pub const QUOTE_LINE_H: f32 = 16.0;
 
 /// Where a note being typed goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

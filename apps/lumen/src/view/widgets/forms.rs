@@ -7,8 +7,8 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::control_fill;
 use crate::view::text::fit_text;
 use crate::view::theme::{
-    FOCUS_RING_W, FS_BODY, ICON_MD, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_XL, TextRole,
-    control_border, dim, fg_text, focus_ring, muted,
+    CONTROL_LARGE, FOCUS_RING_W, FS_BODY, ICON_MD, LINE_H_BODY, RADIUS_MD, SPACE_2XS, SPACE_LG,
+    SPACE_MD, SPACE_XS, TextRole, control_border, dim, fg_text, focus_ring, muted,
 };
 use lumen_framework::AccessInfo;
 
@@ -30,7 +30,7 @@ pub(in crate::view) fn input_frame(field: El, width: f32, height: f32, radius: f
 }
 
 /// Height of a page's search bar.
-pub(in crate::view) const SEARCH_BOX_H: f32 = 34.0;
+pub(in crate::view) const SEARCH_BOX_H: f32 = CONTROL_LARGE;
 
 /// The bordered bar of a page's search: the glyph, then what the caller adds.
 pub(in crate::view) fn search_frame(width: f32) -> El {
@@ -39,7 +39,7 @@ pub(in crate::view) fn search_frame(width: f32) -> El {
         .fill(control_fill())
         .border(control_border(), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
@@ -63,7 +63,7 @@ pub(in crate::view) fn search_box(
         fit_text(shown, FS_BODY, (width - 110.0).max(60.0), false),
         FS_BODY,
         color,
-        18.0,
+        LINE_H_BODY,
     );
     let mut el = search_frame(width)
         .key(key)
@@ -97,7 +97,7 @@ impl<'a> Field<'a> {
         let role = TextRole::Caption.style();
         let height = role.line + SPACE_2XS + control_h;
         let block = col()
-            .gap(SPACE_2XS)
+            .gap(SPACE_XS)
             .size(Size::Fixed(self.width), Size::Fixed(height))
             .child(
                 El::text(self.label.to_owned(), role.size, muted())

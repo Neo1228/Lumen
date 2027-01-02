@@ -8,10 +8,10 @@ use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text_weight, text_width_px, text_width_px_weight};
 use crate::view::theme::{
-    ALPHA_HOVER, CONTROL_LG, CONTROL_SM, CONTROL_XL, FS_BODY, FS_MD, FS_SMALL, RADIUS_MD,
-    control_border, dim, disabled, fg_text, muted, over, readable_ink, wash,
+    ALPHA_HOVER, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_EMPHASIS, FS_SMALL,
+    ICON_LG, ICON_MD, LINE_H_SMALL, LINE_H_TITLE, RADIUS_MD, RADIUS_XS, SPACE_3XL, SPACE_MD,
+    SPACE_SM, SPACE_XL, control_border, dim, disabled, fg_text, muted, over, readable_ink, wash,
 };
-use crate::view::theme::{ICON_LG, ICON_MD};
 use crate::view::widgets::{ElExt, is_hovered, loading_spinner};
 
 /// Visual variants of the shared button.
@@ -35,22 +35,20 @@ pub(in crate::view) enum ButtonSize {
     Sm24,
     #[default]
     Md32,
-    Lg36,
 }
 
 impl ButtonSize {
     pub(in crate::view) const fn height(self) -> f32 {
         match self {
-            Self::Sm24 => CONTROL_SM,
-            Self::Md32 => CONTROL_LG,
-            Self::Lg36 => CONTROL_XL,
+            Self::Sm24 => CONTROL_COMPACT,
+            Self::Md32 => CONTROL_LARGE,
         }
     }
 
     pub(in crate::view) const fn font(self) -> f32 {
         match self {
             Self::Sm24 => FS_SMALL,
-            Self::Md32 | Self::Lg36 => FS_MD,
+            Self::Md32 => FS_EMPHASIS,
         }
     }
 }
@@ -58,10 +56,10 @@ impl ButtonSize {
 /// The one dialog spec: every modal uses this padding, block gap and title box. Body text is
 /// `FS_BODY` and the footer is a right-aligned row of [`DialogButton`]s: Cancel (`Outline`), then
 /// the confirming action (`Primary`, or `Danger` when it destroys something).
-pub(in crate::view) const DIALOG_PAD: f32 = 24.0;
-pub(in crate::view) const DIALOG_GAP: f32 = 16.0;
-pub(in crate::view) const DIALOG_TITLE_PX: f32 = crate::view::theme::FS_XL;
-pub(in crate::view) const DIALOG_TITLE_LINE: f32 = 24.0;
+pub(in crate::view) const DIALOG_PAD: f32 = SPACE_3XL;
+pub(in crate::view) const DIALOG_GAP: f32 = SPACE_XL;
+pub(in crate::view) const DIALOG_TITLE_PX: f32 = crate::view::theme::FS_TITLE;
+pub(in crate::view) const DIALOG_TITLE_LINE: f32 = LINE_H_TITLE;
 
 /// What pressing the button means for accessibility.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -311,7 +309,7 @@ impl<'a> Button<'a> {
             .then_if(spec.shadow_xs, |el| {
                 el.shadow(crate::view::theme::Elevation::Card.shadow())
             })
-            .gap(6.0)
+            .gap(SPACE_SM)
             .center();
         if spec.busy {
             button = button.child(loading_spinner(ICON_MD, ink));
@@ -321,7 +319,8 @@ impl<'a> Button<'a> {
         if spec.semantics == ButtonSemantics::Checked {
             button = button.checked(spec.active);
         }
-        let line_h = if font >= 14.0 { font + 6.0 } else { font + 4.0 };
+        let line_h =
+            lumen_framework::scale::line_height(lumen_framework::scale::drawn_size(&shown, font));
         if !spec.label.is_empty() {
             button = button.child(
                 El::text(shown, font, ink)
@@ -332,14 +331,14 @@ impl<'a> Button<'a> {
         if let Some(hint) = spec.hint {
             button = button.child(
                 row()
-                    .size(Size::Fixed(20.0), Size::Fixed(16.0))
-                    .radius(4.0)
+                    .size(Size::Fixed(20.0), Size::Fixed(LINE_H_SMALL))
+                    .radius(RADIUS_XS)
                     .border(Color::rgba(ink.r, ink.g, ink.b, 64), 1.0)
                     .center()
                     .child(
-                        El::text(hint.to_owned(), 10.0, ink)
+                        El::text(hint.to_owned(), FS_CAPTION, ink)
                             .medium()
-                            .size(Size::Fixed(10.0), Size::Fixed(14.0)),
+                            .size(Size::Fixed(10.0), Size::Fixed(LINE_H_SMALL)),
                     ),
             );
         }
@@ -710,7 +709,7 @@ impl<'a> DialogButton<'a> {
         let mut spec = ButtonSpec::new(self.key, self.label)
             .variant(self.variant)
             .size(ButtonSize::Md32)
-            .height(32.0)
+            .height(CONTROL_LARGE)
             .width(width)
             .font(self.font)
             .enabled(self.enabled)
@@ -772,8 +771,8 @@ impl DialogFooter {
             Size::Fixed(self.width)
         };
         let mut row_el = row()
-            .size(width, Size::Fixed(32.0))
-            .gap(8.0)
+            .size(width, Size::Fixed(CONTROL_LARGE))
+            .gap(SPACE_MD)
             .align(Align::Center)
             .child(crate::view::widgets::spacer());
         for button in self.buttons {
@@ -925,11 +924,7 @@ mod tests {
 
     #[test]
     fn button_heights_follow_the_control_scale() {
-        for (size, height) in [
-            (ButtonSize::Sm24, 24.0),
-            (ButtonSize::Md32, 32.0),
-            (ButtonSize::Lg36, 36.0),
-        ] {
+        for (size, height) in [(ButtonSize::Sm24, 24.0), (ButtonSize::Md32, 32.0)] {
             assert_eq!(size.height(), height);
         }
     }

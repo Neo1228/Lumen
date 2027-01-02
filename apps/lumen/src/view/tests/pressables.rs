@@ -1,4 +1,5 @@
-//! Every pressable node of every scene tree has a role, a name and a 24px pointer target.
+//! Every pressable node of every scene tree has a role, a name and a 24px pointer target, and only
+//! controls answer the pointer with a layer.
 //!
 //! `pressables_allow.txt` lists the reviewed remainder, one `rule<TAB>key family` per line; a key
 //! family folds digit runs to `#`. The list may only shrink: a finding outside it fails its shard,
@@ -29,6 +30,35 @@ fn family(key: &str) -> String {
     out
 }
 
+/// Roles that do something when pressed.
+const CONTROL_ROLES: [&str; 11] = [
+    "button",
+    "tab",
+    "menuitem",
+    "menuitemradio",
+    "menuitemcheckbox",
+    "option",
+    "radio",
+    "switch",
+    "checkbox",
+    "link",
+    "treeitem",
+];
+
+/// A control answers the pointer (`El::control`); a container, a field or the scrim behind an
+/// overlay does not, or a click on empty space would flash the whole pane.
+fn feedback_rule(hit: &HitTarget) -> Option<&'static str> {
+    let scrim = hit.key.as_deref().is_some_and(|key| key.ends_with("scrim"));
+    let role = hit.role.as_deref().unwrap_or_default();
+    // A list item may be a row that opens something: its view decides.
+    let control = !scrim && CONTROL_ROLES.contains(&role);
+    match (control, hit.control) {
+        (true, false) => Some("no-press-feedback"),
+        (false, true) if role != "listitem" => Some("container-press-feedback"),
+        _ => None,
+    }
+}
+
 fn rules(hit: &HitTarget) -> Vec<&'static str> {
     let mut broken = Vec::new();
     if hit.role.is_none() {
@@ -45,6 +75,9 @@ fn rules(hit: &HitTarget) -> Vec<&'static str> {
     let small = hit.shape.w < TARGET_MIN || hit.shape.h < TARGET_MIN;
     if small && hit.role.as_deref() != Some("link") {
         broken.push("small-target");
+    }
+    if let Some(rule) = feedback_rule(hit) {
+        broken.push(rule);
     }
     broken
 }

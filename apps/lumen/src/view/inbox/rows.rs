@@ -8,11 +8,11 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::fit_path::text_width;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
-use crate::view::theme::{ALPHA_SECONDARY, ALPHA_STRONG, SPACE_2XS, SPACE_MD, SPACE_SM};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, cyan, edges, fg_text, muted, red, yellow,
+    ALPHA_SECONDARY, ALPHA_STRONG, CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL,
+    ICON_LG, ICON_SM, ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM,
+    cyan, edges, fg_text, muted, red, yellow,
 };
-use crate::view::theme::{ICON_LG, ICON_SM, ICON_XL};
 use crate::view::widgets::{fixed_label, is_hovered, sized_label, spacer};
 use lumen_core::layout::{
     INBOX_ROW_GAP as INBOX_GAP, INBOX_ROW_PAD as INBOX_PAD, inbox_row_height,
@@ -20,9 +20,9 @@ use lumen_core::layout::{
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 
-/// Inbox row card: borderless, 10px corners, 6px padding; a 16px avatar slot and a column of title
+/// Inbox row card: borderless, 8px corners, 8px padding; a 16px avatar slot and a column of title
 /// (13px/20px, semibold unread, medium read, full colour either way) with the age at its end (12px
-/// medium at 60%), a two-line 13px preview at 80%, then an 11px muted context line, 2px apart.
+/// medium at 60%), a two-line 13px preview at 80%, then an 11px muted context line, without gaps.
 /// Hover paints the sidebar card wash; read toggle and Clear are the hover action pill that covers
 /// the age (4px from the top, 6px from the right, 20px ghost buttons in a bordered pill).
 pub(super) fn inbox_row(
@@ -88,7 +88,7 @@ pub(super) fn inbox_row(
         row()
             .role("listitem")
             .size(Size::Grow(1.0), Size::Fixed(row_h))
-            .radius(RADIUS_LG)
+            .radius(RADIUS_MD)
             .padding(Edges::all(INBOX_PAD))
             .gap(SPACE_SM)
             .align(Align::Start)
@@ -96,7 +96,7 @@ pub(super) fn inbox_row(
                 crate::view::bot_avatar::avatar("bot-entry", &entry.title, 28.0)
             } else {
                 row()
-                    .size(Size::Fixed(28.0), Size::Fixed(20.0))
+                    .size(Size::Fixed(28.0), Size::Fixed(CONTROL_INNER))
                     .padding(edges(SPACE_SM, SPACE_2XS, 0.0, 0.0))
                     .child(El::icon(
                         icons::svg(avatar_icon),
@@ -150,18 +150,18 @@ fn inbox_text_column(
         .iter()
         .find(|session| !entry.session_id.is_empty() && session.id == entry.session_id)
         .map_or(kind, |session| session.title.as_str());
-    let context = fit_text(context, FS_TINY, (text_w - 12.0 - 6.0).max(40.0), false);
+    let context = fit_text(context, FS_CAPTION, (text_w - 12.0 - 6.0).max(40.0), false);
     // The same height `max_inbox_scroll` uses, so the page and its scroll range agree.
     let column_h = inbox_row_height(preview_lines.len()) - INBOX_PAD * 2.0;
     let title_row = row()
-        .size(Size::Grow(1.0), Size::Fixed(20.0))
+        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY))
         .gap(SPACE_MD)
         .align(Align::Start)
         .child(sized_label(
             title,
             FS_BODY,
             fg_text(),
-            20.0,
+            LINE_H_BODY,
             if entry.read {
                 FontWeight::Medium
             } else {
@@ -180,23 +180,22 @@ fn inbox_text_column(
                 },
             )
             .medium()
-            .size(Size::Fixed(age_w + 1.0), Size::Fixed(20.0)),
+            .size(Size::Fixed(age_w + 1.0), Size::Fixed(LINE_H_BODY)),
         );
     let mut column = col()
         .size(Size::Grow(1.0), Size::Fixed(column_h))
         .gap(INBOX_GAP)
         .child(title_row);
     for line in &preview_lines {
-        column = column.child(fixed_label(line, FS_BODY, fg_u8(ALPHA_STRONG), 20.0));
+        column = column.child(fixed_label(line, FS_BODY, fg_u8(ALPHA_STRONG), LINE_H_BODY));
     }
     column = column.child(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(2.0 + 16.5))
-            .padding(edges(0.0, SPACE_2XS, 0.0, 0.0))
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
             .gap(SPACE_SM)
             .align(Align::Center)
             .child(El::icon(icons::svg(inbox_icon(kind)), ICON_SM, muted()))
-            .child(fixed_label(&context, FS_TINY, muted(), 16.5)),
+            .child(fixed_label(&context, FS_CAPTION, muted(), LINE_H_SMALL)),
     );
     (column, column_h)
 }
@@ -224,7 +223,7 @@ fn inbox_action_pill(
     };
     let pill_w = 20.0 * 3.0 + 2.0 * 2.0 + 2.0;
     row()
-        .size(Size::Fixed(pill_w), Size::Fixed(24.0))
+        .size(Size::Fixed(pill_w), Size::Fixed(CONTROL_COMPACT))
         .absolute(inner_w - pill_w, 4.0 - INBOX_PAD)
         .padding(Edges::all(HAIRLINE))
         .gap(SPACE_2XS)
@@ -241,7 +240,7 @@ fn inbox_action_pill(
             },
             1.0,
         )
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .child(pill_button(
             state,
             open_key,

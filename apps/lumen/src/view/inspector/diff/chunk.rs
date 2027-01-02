@@ -2,6 +2,7 @@
 
 use super::rows::Ctx;
 use super::*;
+use crate::view::theme::{RADIUS_SM, dim, inspector_surface};
 
 impl Ctx<'_> {
     /// The tree-sitter colours of `chunk`, which starts at column `start` of `line`.
@@ -34,7 +35,7 @@ impl Ctx<'_> {
     ) -> El {
         let kind = self.diff.lines[line].kind;
         if kind == LineKind::Meta {
-            let text = El::mono(lumen_core::visible::reveal(chunk), 11.0, dim())
+            let text = El::mono(lumen_core::visible::reveal(chunk), FS_CAPTION, dim())
                 .italic()
                 .size(Size::Fixed(width), Size::Fixed(LINE_H));
             return self.in_row(text, width);

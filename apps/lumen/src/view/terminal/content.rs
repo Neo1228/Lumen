@@ -1,8 +1,11 @@
 //! The terminal body: grid, exit row and prompts over it.
 
 use super::*;
-use crate::theme_tokens::SPACE_XL_PLUS;
-use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_LG, ICON_SM,
+    LINE_H_SMALL, RADIUS_LG, RADIUS_MD, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL,
+    SPACE_XS, divider, edges, muted, over, red, yellow,
+};
 
 pub(in super::super) fn terminal_body(
     state: &State,
@@ -171,7 +174,7 @@ pub(super) fn terminal_content(
                 FS_BODY,
                 red(),
             )
-            .size(Size::Grow(1.0), Size::Fixed(32.0)),
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE)),
         );
     }
     let fg = crate::theme_tokens::terminal_fg();
@@ -344,24 +347,20 @@ fn not_started(state: &State, card_w: f32, key_prefix: &str) -> El {
         .align(Align::Center)
         .justify(Justify::Center)
         .gap(SPACE_MD)
-        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .child(
             row()
-                .size(Size::Fixed(36.0), Size::Fixed(36.0))
+                .size(Size::Fixed(CONTROL_LARGE), Size::Fixed(CONTROL_LARGE))
                 .fill(over(divider(), crate::theme_tokens::terminal_bg()))
                 .border(divider(), 1.0)
                 .radius(RADIUS_MD)
                 .center()
-                .child(El::icon(
-                    icons::svg(AppIcon::Terminal),
-                    ICON_LG_PLUS,
-                    muted(),
-                )),
+                .child(El::icon(icons::svg(AppIcon::Terminal), ICON_LG, muted())),
         )
         .child(
             El::text(text, FS_SMALL, muted())
                 .key(format!("{key_prefix}terminal.empty.text"))
-                .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(crate::view::widgets::controls::footer_button(
             state,
@@ -408,20 +407,24 @@ pub(super) fn paste_prompt_el(
         .fill(over(t().surface_raised, page))
         .border(yellow(), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_LG))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .gap(SPACE_MD)
         .child(El::text(title, FS_BODY, t().text))
         .child(
-            mono_el(body, FS_TINY, muted(), terminal_family(state))
+            mono_el(body, FS_CAPTION, muted(), terminal_family(state))
                 .wrap()
-                .size(Size::Grow(1.0), Size::Fixed(54.0)),
+                .size(Size::Grow(1.0), Size::Fixed(56.0)),
         );
     if paste.truncated {
-        panel = panel.child(El::text(tr("terminal.paste.truncated"), FS_TINY, muted()));
+        panel = panel.child(El::text(
+            tr("terminal.paste.truncated"),
+            FS_CAPTION,
+            muted(),
+        ));
     }
     panel = panel.child(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(28.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL))
             .gap(SPACE_MD)
             .align(Align::Center)
             .child(spacer())
@@ -481,8 +484,8 @@ pub(super) fn exit_badge_el(
         .radius(RADIUS_XS)
         .gap(SPACE_XS)
         .align(Align::Center)
-        .child(El::icon(icons::svg(icon), ICON_2XS, t().text))
-        .child(El::text(badge.exit.to_string(), FS_TINY, t().text))
+        .child(El::icon(icons::svg(icon), ICON_SM, t().text))
+        .child(El::text(badge.exit.to_string(), FS_CAPTION, t().text))
 }
 
 /// "Jump to bottom" chip at the lower right of the grid while the view is in the history.
@@ -511,11 +514,11 @@ pub(super) fn jump_to_bottom(
         })
         .build(
             row()
-                .size(Size::Fixed(width), Size::Fixed(24.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
                 .absolute(x, y)
                 .layer(2)
                 .border(over(t().border, crate::theme_tokens::terminal_bg()), 1.0)
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_LG)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_SM)
                 .align(Align::Center)
@@ -531,7 +534,7 @@ pub(super) fn jump_to_bottom(
                             false,
                         ) + 2.0,
                     ),
-                    Size::Fixed(16.0),
+                    Size::Fixed(LINE_H_SMALL),
                 )),
             |s: &mut State| s.terminal_jump_to_bottom(),
         )
@@ -552,20 +555,21 @@ pub(super) fn terminal_exit_row(
         || tr("terminal.restart"),
         |agent| tr_args("terminal.resume_agent", &[("agent", Arg::Str(agent))]),
     );
-    let button_w = (text_width_px(&restart, FS_CAPTION, true) + 24.0).max(72.0);
+    let button_w = (text_width_px(&restart, FS_SMALL, true) + 24.0).max(72.0);
     let text = fit_text(
         &tr_args("terminal.process_exited", &[("how", Arg::Str(&how))]),
-        FS_CAPTION,
+        FS_SMALL,
         (budget - button_w - 8.0).max(60.0),
         false,
     );
     row()
         .size(Size::Grow(1.0), Size::Fixed(TERMINAL_EXIT_ROW_H))
         .align(Align::Center)
-        .padding(Edges::xy(SPACE_XL_PLUS, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .child(
-            fixed_label(&text, FS_CAPTION, red(), 16.0).key(format!("{key_prefix}terminal.hint")),
+            fixed_label(&text, FS_SMALL, red(), LINE_H_SMALL)
+                .key(format!("{key_prefix}terminal.hint")),
         )
         .child(spacer())
         .child(

@@ -1,6 +1,10 @@
 //! The line tokenizer that colors code.
 
 use super::*;
+use crate::view::theme::{
+    accent, code_cmt, code_control, code_fn, code_kw, code_num, code_str, code_text, green, red,
+    yellow,
+};
 
 /// Highlight a line that starts inside `carry` (a comment or string opened on an earlier line).
 pub(in crate::view) fn highlight_with_carry(

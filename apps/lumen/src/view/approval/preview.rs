@@ -1,16 +1,20 @@
 //! The preview of what would change.
 
 use super::*;
-use crate::theme_tokens::{HAIRLINE, SPACE_MD_PLUS};
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::ICON_MD;
+use crate::theme_tokens::SPACE_SM;
+use crate::theme_tokens::{HAIRLINE, SPACE_MD};
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, dim, edges,
+    fg_text, muted,
+};
+use crate::view::widgets::line_label;
 
 mod rows;
 use rows::{file_row, hunk_row, preview_header, preview_viewport};
 
-pub(super) const PREVIEW_FILE_H: f32 = 28.0;
+pub(super) const PREVIEW_FILE_H: f32 = CONTROL;
 
-pub(super) const PREVIEW_NOTE_H: f32 = 18.0;
+pub(super) const PREVIEW_NOTE_H: f32 = LINE_H_SMALL;
 
 pub(super) enum PreviewItem<'a> {
     File {
@@ -43,7 +47,7 @@ pub(super) enum PreviewItem<'a> {
     Note(String),
 }
 
-pub(super) const PREVIEW_OPEN_H: f32 = 28.0;
+pub(super) const PREVIEW_OPEN_H: f32 = CONTROL;
 
 /// The rows that stand for the content of `file` no card draws, for a card `inner_w` wide.
 /// Empty for a file shown whole.
@@ -251,7 +255,7 @@ pub(super) fn preview_announce(preview: &ApprovalPreview, split: bool) -> Vec<St
 }
 
 pub(super) fn mini_label_width(label: &str) -> f32 {
-    (text_width_px(label, FS_MICRO, true) + 12.0).ceil()
+    (text_width_px(label, FS_CAPTION, true) + 12.0).ceil()
 }
 
 pub(super) struct PreviewCard<'a> {
@@ -266,7 +270,7 @@ pub(super) struct PreviewCard<'a> {
     pub(super) badge: Option<El>,
 }
 
-/// Width of the rows inside a preview card: the card border and its 9px padding on each side.
+/// Width of the rows inside a preview card: its padding on each side.
 pub(super) fn inner_width(chat_w: f32) -> f32 {
     (chat_w - 20.0).max(160.0)
 }
@@ -295,8 +299,8 @@ pub(super) fn preview_screen(
     glance: usize,
     rows: usize,
 ) -> Option<DiffScreen> {
-    let code_w = mono_width("0", 12.0).max(1.0);
-    let micro_w = mono_width("0", FS_MICRO).max(1.0);
+    let code_w = mono_width("0", FS_SMALL).max(1.0);
+    let micro_w = mono_width("0", FS_CAPTION).max(1.0);
     let cells = |hunk: &PreviewHunk| {
         let budget = inline_budget(inner_w, micro_w, diff_preview::hunk_digits(hunk));
         ((budget / code_w).floor() as usize).max(8)
@@ -388,8 +392,8 @@ pub(super) fn preview_is_cut(
     glance: usize,
     choosing: bool,
 ) -> bool {
-    let code_w = mono_width("0", 12.0).max(1.0);
-    let micro_w = mono_width("0", FS_MICRO).max(1.0);
+    let code_w = mono_width("0", FS_SMALL).max(1.0);
+    let micro_w = mono_width("0", FS_CAPTION).max(1.0);
     // A short window draws fewer lines than the usual bound.
     let lines: usize = preview
         .files
@@ -484,9 +488,7 @@ pub(super) fn approval_card_preview(
         badge,
         cancel,
     );
-    let mut body = col()
-        .size(Size::Fixed(inner_w), Size::Fixed(items_h))
-        .gap(0.0);
+    let mut body = col().size_px(inner_w, items_h).gap(0.0);
     let mut editable = !preview.truncated;
     let (deny_w, allow_w) = file_button_widths();
     for entry in items {
@@ -524,14 +526,14 @@ pub(super) fn approval_card_preview(
             PreviewItem::Path(path) => {
                 body = body.child(
                     El::mono(path.to_owned(), FS_SMALL, fg_text())
-                        .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_NOTE_H))
+                        .size_px(inner_w, PREVIEW_NOTE_H)
                         .padding(edges(SPACE_SM, 0.0, 0.0, 0.0)),
                 );
             }
             PreviewItem::Fact(text) => {
                 body = body.child(
                     El::mono(text, FS_SMALL, fg_text())
-                        .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_NOTE_H))
+                        .size_px(inner_w, PREVIEW_NOTE_H)
                         .padding(edges(SPACE_SM, 0.0, 0.0, 0.0)),
                 );
             }
@@ -540,7 +542,7 @@ pub(super) fn approval_card_preview(
                 let path = path.to_owned();
                 body = body.child(
                     row()
-                        .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_OPEN_H))
+                        .size_px(inner_w, PREVIEW_OPEN_H)
                         .padding(edges(SPACE_SM, 0.0, 0.0, 0.0))
                         .align(Align::Center)
                         .child(
@@ -558,11 +560,11 @@ pub(super) fn approval_card_preview(
             PreviewItem::Note(text) => {
                 body = body.child(
                     El::text(
-                        fit_text(&text, FS_TINY, inner_w - 12.0, false),
-                        FS_TINY,
+                        fit_text(&text, FS_CAPTION, inner_w - 12.0, false),
+                        FS_CAPTION,
                         muted(),
                     )
-                    .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_NOTE_H))
+                    .size_px(inner_w, PREVIEW_NOTE_H)
                     .padding(edges(SPACE_SM, 0.0, 0.0, 0.0)),
                 );
             }
@@ -570,31 +572,32 @@ pub(super) fn approval_card_preview(
     }
     let viewport = preview_viewport(body, id, (inner_w, items_h), (rows_view, scrolled));
     let preview_h = rows_view + nav_h;
-    let mut body = col()
-        .size(Size::Fixed(inner_w), Size::Fixed(preview_h))
-        .gap(0.0)
-        .child(viewport);
+    let mut body = col().size_px(inner_w, preview_h).gap(0.0).child(viewport);
     if let Some(screen) = screen {
         for el in screen.nav.elements(state, FS_SMALL, t().text_body, 6.0) {
             body = body.child(el);
         }
     }
-    let body_h =
-        8.0 + 24.0 + 6.0 + preview_h + ctx.height() + if extra.is_empty() { 0.0 } else { 26.0 };
+    let extra_h = if extra.is_empty() {
+        0.0
+    } else {
+        SPACE_MD + LINE_H_BODY
+    };
+    let body_h = 2.0 * SPACE_MD + CONTROL_COMPACT + preview_h + ctx.height() + extra_h;
     let mut col_body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .gap(0.0)
-        .padding(edges(SPACE_MD_PLUS, SPACE_MD, SPACE_MD_PLUS, 0.0))
+        .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, 0.0))
         .child(header)
-        .child(blank(6.0))
+        .child(blank(SPACE_MD))
         .child(body);
     for el in ctx.rows(20.0) {
         col_body = col_body.child(el);
     }
     if !extra.is_empty() {
         col_body = col_body
-            .child(blank(6.0))
-            .child(fixed_label(extra, FS_BODY, dim(), 20.0));
+            .child(blank(SPACE_MD))
+            .child(line_label(extra, FS_BODY, dim()));
     }
     // The footer sits outside the padded column, so its divider spans the card like the others.
     card = card

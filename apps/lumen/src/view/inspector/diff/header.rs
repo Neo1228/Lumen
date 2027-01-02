@@ -1,6 +1,10 @@
 //! The diff header: file, split/inline toggle and change navigation.
 
 use super::*;
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_CAPTION, ICON_SM, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim, fg_text,
+    inspector_surface, over,
+};
 
 /// Middle-ellipsis a directory prefix so its root and its last folder stay visible.
 pub(in crate::view::inspector) fn fit_path_tail(text: &str, size: f32, max_width: f32) -> String {
@@ -70,7 +74,7 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
             .map_or(("", diff.path.as_str()), |(d, n)| (d, n))
     };
     let source = lumen_i18n::tr_source(&diff.source.label());
-    let chip_w = text_width(&source, FS_MICRO, false) + CHIP_PAD_X_PX;
+    let chip_w = text_width(&source, FS_CAPTION, false) + CHIP_PAD_X_PX;
     let name_budget = (width - 8.0 - 24.0 - 6.0 - chip_w - 12.0 - 8.0).max(40.0);
     let shown = fit_text(
         &lumen_core::visible::reveal(name),
@@ -85,8 +89,13 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
         .size(Size::Grow(1.0), Size::Fixed(TITLE_ROW_H_PX));
     let dir_budget = name_budget - name_w - HEADER_GAP_PX;
     if !dir.is_empty() && dir_budget > 30.0 {
-        let prefix = fit_path_tail(&format!("{dir}/"), FS_TINY, dir_budget);
-        title = title.child(fixed_label(&prefix, FS_TINY, muted(), SUBTITLE_LINE_H_PX));
+        let prefix = fit_path_tail(&format!("{dir}/"), FS_CAPTION, dir_budget);
+        title = title.child(fixed_label(
+            &prefix,
+            FS_CAPTION,
+            muted(),
+            SUBTITLE_LINE_H_PX,
+        ));
     }
     title = title.child(
         El::text(shown, TITLE_FS_PX, fg_text())
@@ -116,9 +125,9 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
                 .border(over(t().border, inspector_surface()), 1.0)
                 .radius(RADIUS_SM)
                 .center()
-                .child(El::text(source.clone(), FS_MICRO, muted()).size(
-                    Size::Fixed(text_width(&source, FS_MICRO, false) + 1.0),
-                    Size::Fixed(LINE_H_MICRO),
+                .child(El::text(source.clone(), FS_CAPTION, muted()).size(
+                    Size::Fixed(text_width(&source, FS_CAPTION, false) + 1.0),
+                    Size::Fixed(LINE_H_SMALL),
                 )),
         );
     let split = diff.shown_layout() == DiffLayout::Split;
@@ -165,8 +174,8 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
         .child(change_button(state, false, changes == 0))
         .child(change_button(state, true, changes == 0))
         .child({
-            let counter_w = text_width(&counter, FS_TINY, false) + COUNTER_PAD_X_PX;
-            El::text(counter, FS_TINY, muted())
+            let counter_w = text_width(&counter, FS_CAPTION, false) + COUNTER_PAD_X_PX;
+            El::text(counter, FS_CAPTION, muted())
                 .size(Size::Fixed(counter_w), Size::Fixed(LINE_H_SMALL))
                 .padding(edges(NOTE_PAD_X_PX, 0.0, 0.0, 0.0))
         })
@@ -242,7 +251,7 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
         .child(spacer());
     if notes > 0 {
         let text = notes.to_string();
-        let text_w = text_width(&text, FS_MICRO, false) + NOTE_PAD_X_PX;
+        let text_w = text_width(&text, FS_CAPTION, false) + NOTE_PAD_X_PX;
         row2 = row2
             .child(El::icon(
                 icons::svg(AppIcon::MessageSquare),
@@ -250,13 +259,13 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
                 muted(),
             ))
             .child(
-                El::text(text, FS_MICRO, muted())
-                    .size(Size::Fixed(text_w), Size::Fixed(LINE_H_MICRO)),
+                El::text(text, FS_CAPTION, muted())
+                    .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
             );
     }
     if let Some((label, key)) = file_action {
         let hovered = is_hovered(state, key);
-        let w = text_width(&label, FS_TINY, true) + 20.0;
+        let w = text_width(&label, FS_CAPTION, true) + 20.0;
         row2 = row2.child(
             crate::view::widgets::press::Pressable::new(
                 key,
@@ -272,14 +281,18 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(w), Size::Fixed(24.0))
+                    .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                     .border(over(t().border_raised, inspector_surface()), 1.0)
                     .radius(RADIUS_MD)
                     .center()
-                    .child(El::text(label.clone(), FS_TINY, fg_text()).medium().size(
-                        Size::Fixed(text_width(&label, FS_TINY, false) + 1.0),
-                        Size::Fixed(16.0),
-                    )),
+                    .child(
+                        El::text(label.clone(), FS_CAPTION, fg_text())
+                            .medium()
+                            .size(
+                                Size::Fixed(text_width(&label, FS_CAPTION, false) + 1.0),
+                                Size::Fixed(LINE_H_SMALL),
+                            ),
+                    ),
                 |s: &mut State| s.diff_toggle_stage_file(),
             ),
         );

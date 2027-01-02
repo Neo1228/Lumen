@@ -14,13 +14,15 @@ use crate::view::chat::tools::{ToolPhase, activity_row_from_note, tool_phase};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_tokens, text_width_px};
-use crate::view::theme::{FS_SMALL, control_border, dim, edges};
+use crate::view::theme::{
+    CONTROL_COMPACT, FS_SMALL, LINE_H_SMALL, SPACE_2XL, control_border, dim, edges,
+};
 use lumen_i18n::Arg;
 
 /// Height of one tool row.
-const ROW_H: f32 = 26.0;
+const ROW_H: f32 = CONTROL_COMPACT;
 /// How far a subagent's rows sit under the call that runs it.
-const INDENT: f32 = 20.0;
+const INDENT: f32 = SPACE_2XL;
 
 /// Whether `tool` ran under a subagent call of the same message.
 fn is_nested(tools: &[ToolNote], tool: &ToolNote) -> bool {
@@ -97,7 +99,7 @@ fn stop_button(state: &State, call: &str, key: &str) -> (f32, El) {
     let spec = ButtonSpec::new(&button_key, &label)
         .variant(ButtonVariant::Ghost)
         .border(control_border())
-        .height(24.0)
+        .height(CONTROL_COMPACT)
         .width(width)
         .font(FS_SMALL);
     let button = Button::new(spec)
@@ -150,7 +152,8 @@ pub(in crate::view) fn tool_rows(
             let width = text_width_px(&label, FS_SMALL, false).ceil() + 1.0;
             trailing.push((
                 width,
-                El::text(label, FS_SMALL, dim()).size(Size::Fixed(width), Size::Fixed(16.0)),
+                El::text(label, FS_SMALL, dim())
+                    .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL)),
             ));
         }
         if running && delegates(tool, false) && state.can_stop_subagent() {

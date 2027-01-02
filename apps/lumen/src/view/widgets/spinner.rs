@@ -74,11 +74,12 @@ pub(in crate::view) fn working_spinner(size: f32, color: Color) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::view::theme::FS_SMALL;
 
     #[test]
     fn a_chevron_points_right_closed_and_down_open() {
-        let closed = disclosure_chevron("c", false, 12.0, Color::rgb(1, 2, 3));
-        let open = disclosure_chevron("c", true, 12.0, Color::rgb(1, 2, 3));
+        let closed = disclosure_chevron("c", false, FS_SMALL, Color::rgb(1, 2, 3));
+        let open = disclosure_chevron("c", true, FS_SMALL, Color::rgb(1, 2, 3));
         assert_eq!(closed.style.rotation, 0.0);
         assert!((open.style.rotation - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         assert!(open.style.ease_rotation && closed.style.ease_rotation);
@@ -103,10 +104,10 @@ mod tests {
     #[test]
     fn the_marks_turn_unless_motion_is_reduced() {
         crate::theme_tokens::motion::set_reduced(false);
-        assert_ne!(working_spinner(12.0, Color::rgb(1, 2, 3)).style.spin, 0);
+        assert_ne!(working_spinner(FS_SMALL, Color::rgb(1, 2, 3)).style.spin, 0);
         assert_ne!(loading_spinner(16.0, Color::rgb(1, 2, 3)).style.spin, 0);
         crate::theme_tokens::motion::set_reduced(true);
-        assert_eq!(working_spinner(12.0, Color::rgb(1, 2, 3)).style.spin, 0);
+        assert_eq!(working_spinner(FS_SMALL, Color::rgb(1, 2, 3)).style.spin, 0);
         assert_eq!(loading_spinner(16.0, Color::rgb(1, 2, 3)).style.spin, 0);
         crate::theme_tokens::motion::set_reduced(false);
     }

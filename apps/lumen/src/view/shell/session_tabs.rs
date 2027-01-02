@@ -3,7 +3,6 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{INBOX_TAB, SETTINGS_TAB};
 use crate::tabs::TabKind;
-use crate::theme_tokens::SPACE_XS_PLUS;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::files::file_icon;
@@ -13,10 +12,9 @@ use crate::view::shell::tabs::{
     tab_pin_glyph,
 };
 use crate::view::text::{distribute_tab_widths, fit_text_weight, tab_desired_width, text_width};
-use crate::view::theme::ICON_MD;
 use crate::view::theme::{
-    FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_MD, RADIUS_SM, TAB_ACTION_W_PX, TAB_GAP_PX,
-    TAB_MIN_W_PX, edges, fg_text, muted, tab_active_for,
+    CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
+    TAB_ACTION_W_PX, TAB_GAP_PX, TAB_MIN_W_PX, edges, fg_text, muted, tab_active_for,
 };
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
@@ -151,7 +149,7 @@ pub(in crate::view) fn session_tabs(state: &State, width: f32, base: Color, orig
         .into_iter()
         .map(f32::floor)
         .collect();
-    // Tab headers: 35px of content plus a 1px bottom border; the 26px pill spans y=5..31 (centre 18).
+    // Tab headers: 35px of content plus a 1px bottom border; the 24px pill is centred.
     let mut strip = row()
         .key("tabs.primary")
         .role("tablist")
@@ -160,7 +158,7 @@ pub(in crate::view) fn session_tabs(state: &State, width: f32, base: Color, orig
             Size::Grow(1.0),
             Size::Fixed(crate::theme_tokens::APP_HEADER_H - 1.0),
         )
-        .padding(edges(0.0, SPACE_XS_PLUS, 0.0, SPACE_XS))
+        .padding(edges(0.0, SPACE_XS, 0.0, SPACE_XS))
         .gap(TAB_GAP_PX)
         .align(Align::Center);
     if hidden > 0 {
@@ -188,13 +186,13 @@ fn primary_tab_overflow(state: &State, hidden: usize) -> El {
     )
     .build(
         row()
-            .size(Size::Fixed(TAB_ACTION_W_PX), Size::Fixed(20.0))
+            .size(Size::Fixed(TAB_ACTION_W_PX), Size::Fixed(CONTROL_COMPACT))
             .radius(RADIUS_SM)
             .then_if(hovered, |el| el.fill(t().hover))
             .center()
-            .child(El::text(format!("+{hidden}"), FS_TINY, muted()).size(
-                Size::Fixed(text_width(&format!("+{hidden}"), FS_TINY, false) + 1.0),
-                Size::Fixed(LINE_H_MICRO + 1.0),
+            .child(El::text(format!("+{hidden}"), FS_CAPTION, muted()).size(
+                Size::Fixed(text_width(&format!("+{hidden}"), FS_CAPTION, false) + 1.0),
+                Size::Fixed(LINE_H_SMALL),
             )),
         |s: &mut State| s.cycle_tab(1),
     )
@@ -258,10 +256,14 @@ fn primary_tab_pill(
     let mut tab = row()
         .key(tab_key)
         .role("tab")
+        .control()
         .label(raw_title.clone())
         .selected(active)
         .focusable(true)
-        .size(Size::Fixed(tab_w), Size::Fixed(crate::theme_tokens::PILL_H))
+        .size(
+            Size::Fixed(tab_w),
+            Size::Fixed(lumen_framework::scale::CONTROL),
+        )
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
@@ -309,7 +311,7 @@ fn primary_tab_pill(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .fill(color)
-                .radius(crate::view::theme::RADIUS_CHIP),
+                .radius(crate::view::theme::RADIUS_XS),
         );
     }
     tab.child(tab_label_row_styled(leading, &title, active, preview))
@@ -324,6 +326,7 @@ fn new_tab_button(state: &State, plus_x: f32) -> El {
         .then_if(is_hovered(state, "tab.new"), |el| el.fill(t().hover))
         .center()
         .role("button")
+        .control()
         .label(tr("shell.tabs.new_tab"))
         .focusable(true)
         .access(lumen_framework::AccessInfo::default().with_expanded(state.new_tab_menu_open()))

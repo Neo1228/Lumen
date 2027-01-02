@@ -228,9 +228,7 @@ impl Renderer {
                 continue;
             }
             let font_size = safe_font_size(text.size);
-            let line_height = (font_size * lumen_ui::TEXT_LINE_HEIGHT_RATIO)
-                .ceil()
-                .max(font_size);
+            let line_height = lumen_ui::scale::line_height(font_size).max(font_size);
             let family = text.family.as_deref().or_else(|| {
                 (!text.mono)
                     .then(crate::fonts::ui_family_override)

@@ -3,14 +3,15 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{SettingsPane, SettingsSub};
-use crate::theme_tokens::SPACE_XL_PLUS;
+use crate::theme_tokens::SPACE_LG;
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::SettingsCols;
 use crate::view::text::{fit_mono_head, fit_text_weight, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ICON_LG, RADIUS_LG, RADIUS_MD};
-use crate::view::theme::{dim, fg_text, muted, over, wash};
+use crate::view::theme::{
+    ICON_LG, RADIUS_MD, dim, fg_text, muted, over, reading_height, reading_line, wash,
+};
 
 /// `color` at an alpha of `a` out of 255.
 fn with_alpha(color: Color, a: u8) -> Color {
@@ -26,8 +27,8 @@ fn tile_colors() -> (Color, Color) {
 }
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 
-/// Height of a link row: a 20px title, 2px and a 17px subtitle, 9px above and below.
-const LINK_ROW_H: f32 = 57.0;
+/// Height of a link row: a 20px title and a 16px subtitle, 8px above and below.
+const LINK_ROW_H: f32 = 56.0;
 const TILE: f32 = 32.0;
 /// How the subtitle is drawn.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -120,12 +121,12 @@ pub(in crate::view) fn link_row(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(LINK_ROW_H))
                     .align(Align::Center)
-                    .gap(SPACE_XL_PLUS)
+                    .gap(SPACE_LG)
                     .radius(RADIUS_MD)
                     .child(
                         row()
                             .size(Size::Fixed(TILE), Size::Fixed(TILE))
-                            .radius(RADIUS_LG)
+                            .radius(RADIUS_MD)
                             .fill(tile_colors().0)
                             .border(tile_colors().1, 1.0)
                             .center()
@@ -175,12 +176,13 @@ pub(in crate::view) fn link_row(
                 );
             }
             Subtitle::Text => {
-                let lines = wrap_to_width(subtitle, DESC_FS_PX, text_w, false);
-                let sub_h = DESC_LINE_H_PX * lines.len().max(1) as f32;
+                let lines = crate::view::text::wrap_help(subtitle, DESC_FS_PX, text_w);
+                let sub_h = reading_height(DESC_FS_PX, lines.len());
                 text_h += sub_h;
                 let mut sub_col = col().size(Size::Fixed(text_w), Size::Fixed(sub_h));
+                let line_h = reading_line(DESC_FS_PX, lines.len());
                 for line in &lines {
-                    sub_col = sub_col.child(fixed_label(line, DESC_FS_PX, muted(), DESC_LINE_H_PX));
+                    sub_col = sub_col.child(fixed_label(line, DESC_FS_PX, muted(), line_h));
                 }
                 text = text.child(sub_col);
             }
@@ -194,12 +196,12 @@ pub(in crate::view) fn link_row(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(row_h))
                 .align(Align::Center)
-                .gap(SPACE_XL_PLUS)
+                .gap(SPACE_LG)
                 .radius(RADIUS_MD)
                 .child(
                     row()
                         .size(Size::Fixed(TILE), Size::Fixed(TILE))
-                        .radius(RADIUS_LG)
+                        .radius(RADIUS_MD)
                         .fill(tile_colors().0)
                         .border(tile_colors().1, 1.0)
                         .center()

@@ -1,7 +1,10 @@
 //! Paging and source failures under the table.
 
 use super::*;
-use crate::view::theme::SPACE_XS;
+use crate::view::theme::{
+    CONTROL, CONTROL_LARGE, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H,
+    SPACE_XS, yellow,
+};
 
 /// The amber partial-failure row shown under the table header.
 pub(super) fn failure_row(state: &State, main_w: f32, key_prefix: &str) -> Option<El> {
@@ -16,12 +19,12 @@ pub(super) fn failure_row(state: &State, main_w: f32, key_prefix: &str) -> Optio
             .key(format!("{key_prefix}tasks.error.projects"))
             .role("status")
             .label(text.clone())
-            .size(Size::Fixed(main_w), Size::Fixed(36.0))
+            .size(Size::Fixed(main_w), Size::Fixed(CONTROL_LARGE))
             .fill(mix(amber, t().surface, 10.0))
             .border(mix(amber, t().surface, 28.0), 1.0)
             .padding(Edges::xy(GUTTER, 0.0))
             .align(Align::Center)
-            .child(text_line(text, FS_BODY - 0.5, amber, 18.0)),
+            .child(text_line(text, FS_SMALL, amber, LINE_H_BODY)),
     )
 }
 
@@ -40,7 +43,7 @@ pub(super) fn pagination_bar(
         .key(k("tasks.pagination"))
         .role("navigation")
         .label(tr("forge.tasks.pagination_aria"))
-        .size(Size::Fixed(main_w), Size::Fixed(44.0))
+        .size(Size::Fixed(main_w), Size::Fixed(ROW_DETAIL_H))
         .border(over(divider(), t().surface), 1.0)
         .align(Align::Center)
         .justify(Justify::Center)
@@ -58,7 +61,7 @@ pub(super) fn pagination_bar(
             })
             .build(
                 row()
-                    .size(Size::Fixed(btn_w), Size::Fixed(30.0))
+                    .size(Size::Fixed(btn_w), Size::Fixed(CONTROL))
                     .radius(RADIUS_MD)
                     .center()
                     .gap(SPACE_XS)
@@ -67,7 +70,7 @@ pub(super) fn pagination_bar(
                         tr("forge.tasks.pagination_prev"),
                         FS_SMALL,
                         prev_color,
-                        16.0,
+                        LINE_H_SMALL,
                     )),
                 |s: &mut State| s.tasks_prev_page(),
             ),
@@ -96,9 +99,9 @@ pub(super) fn pagination_bar(
             None => {
                 bar = bar.child(
                     row()
-                        .size(Size::Fixed(num_w), Size::Fixed(30.0))
+                        .size(Size::Fixed(num_w), Size::Fixed(CONTROL))
                         .center()
-                        .child(text_line("...", FS_SMALL, muted(), 16.0)),
+                        .child(text_line("...", FS_SMALL, muted(), LINE_H_SMALL)),
                 );
             }
             Some(page) => {
@@ -151,7 +154,7 @@ pub(super) fn pagination_bar(
             })
             .build(
                 row()
-                    .size(Size::Fixed(btn_w), Size::Fixed(30.0))
+                    .size(Size::Fixed(btn_w), Size::Fixed(CONTROL))
                     .radius(RADIUS_MD)
                     .center()
                     .gap(SPACE_XS)
@@ -159,7 +162,7 @@ pub(super) fn pagination_bar(
                         tr("forge.tasks.pagination_next"),
                         FS_SMALL,
                         next_color,
-                        16.0,
+                        LINE_H_SMALL,
                     ))
                     .child(El::icon(CHEVRON_RIGHT, ICON_MD, next_color)),
                 |s: &mut State| s.tasks_next_page(),

@@ -52,21 +52,22 @@ pub(in crate::view) fn fit_middle(text: &str, size: f32, max_width: f32, bold: b
 #[cfg(test)]
 mod tests {
     use super::{fit_middle, raw_text_width};
+    use crate::view::theme::FS_SMALL;
 
     #[test]
     fn short_text_is_untouched_and_long_text_keeps_both_ends() {
-        assert_eq!(fit_middle("lib.rs", 12.0, 200.0, false), "lib.rs");
+        assert_eq!(fit_middle("lib.rs", FS_SMALL, 200.0, false), "lib.rs");
         let long = "very_long_generated_file_name_for_the_provider_layer.rs";
-        let cut = fit_middle(long, 12.0, 120.0, false);
+        let cut = fit_middle(long, FS_SMALL, 120.0, false);
         assert!(cut.contains('…') && cut.starts_with("very") && cut.ends_with(".rs"));
         assert!(raw_text_width(&cut, 12.0, false) <= 120.0);
-        assert_eq!(fit_middle(long, 12.0, 0.5, false), "");
+        assert_eq!(fit_middle(long, FS_SMALL, 0.5, false), "");
     }
 
     #[test]
     fn wide_korean_text_fits_too() {
         let text = "아주_긴_파일_이름이_들어가는_설정_문서_초안_최종본.md";
-        let cut = fit_middle(text, 12.0, 100.0, false);
+        let cut = fit_middle(text, FS_SMALL, 100.0, false);
         assert!(raw_text_width(&cut, 12.0, false) <= 100.0);
         assert!(cut.ends_with(".md"));
     }

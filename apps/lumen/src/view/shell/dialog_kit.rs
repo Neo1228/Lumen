@@ -3,12 +3,14 @@
 //! for and passes the total to [`frame`].
 
 use crate::state::State;
-use crate::theme_tokens::{SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::{Elevation, RADIUS_CARD};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over};
+use crate::view::text::fit_text;
+use crate::view::theme::{
+    CONTROL, CONTROL_LARGE, Elevation, FS_BODY, FS_SMALL, LINE_H_BODY, RADIUS_LG, RADIUS_MD,
+    SCRIM_ALPHA, edges, fg_text, muted, over,
+};
 use crate::view::widgets::controls::{
     ButtonVariant, DIALOG_TITLE_LINE, DIALOG_TITLE_PX, footer_button,
 };
@@ -16,25 +18,27 @@ use crate::view::widgets::feedback::error_box;
 use crate::view::widgets::{dialog_surface, elevate, modal_overlay, scrim};
 
 pub(in crate::view) use crate::view::widgets::controls::{DIALOG_GAP as GAP, DIALOG_PAD as PAD};
-/// Height of a field block: 16px label, 2px gap, 30px input.
+/// Height of a field block: 16px label, gap, 32px input.
 pub(in crate::view) const FIELD_BLOCK_H: f32 = 48.0;
 /// Button height.
-pub(in crate::view) const BUTTON_H: f32 = 32.0;
+pub(in crate::view) const BUTTON_H: f32 = CONTROL_LARGE;
 
 /// Rows `text` takes when wrapped to `width`, between 1 and `max`.
 pub(in crate::view) fn lines(text: &str, size: f32, width: f32, max: usize) -> usize {
-    wrap_to_width(text, size, width, false).len().clamp(1, max)
+    crate::view::text::wrap_help(text, size, width)
+        .len()
+        .clamp(1, max)
 }
 
 /// Total height of a panel whose blocks have the heights `blocks`.
 pub(in crate::view) fn panel_height(blocks: &[f32]) -> f32 {
-    2.0 * PAD + blocks.iter().sum::<f32>() + GAP * blocks.len().saturating_sub(1) as f32 + 2.0
+    2.0 * PAD + blocks.iter().sum::<f32>() + GAP * blocks.len().saturating_sub(1) as f32
 }
 
 /// Pre-broken lines, so no line starts with the space it was broken at. Text past `rows` lines
 /// ends the last one with an ellipsis.
 fn wrapped(text: &str, size: f32, color: Color, width: f32, line_h: f32, rows: usize) -> El {
-    let mut lines = wrap_to_width(text, size, width, false);
+    let mut lines = crate::view::text::wrap_help(text, size, width);
     if lines.len() > rows {
         let rest = lines.split_off(rows.saturating_sub(1)).join(" ");
         lines.push(fit_text(&rest, size, width, false));
@@ -67,15 +71,14 @@ pub(in crate::view) fn title_block(title: &str, description: &str, inner: f32) -
     );
     let mut height = DIALOG_TITLE_LINE;
     if rows > 0 {
-        // One line of 12px text shapes to 17px (ceil(12 * 1.35)).
-        let line_h = (FS_BODY * 1.35).ceil();
+        let line_h = LINE_H_BODY;
         block = block.child(wrapped(description, FS_BODY, muted(), inner, line_h, rows));
         height += 4.0 + line_h * rows as f32;
     }
     (block.size(Size::Fixed(inner), Size::Fixed(height)), height)
 }
 
-/// A labelled single-line input: 11px muted label above a 30px bordered field.
+/// A labelled single-line input: 11px muted label above a 32px bordered field.
 #[allow(
     clippy::too_many_arguments,
     reason = "key, label, value, hint and the width"
@@ -101,7 +104,7 @@ pub(in crate::view) fn field(
         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .on_input(move |s: &mut State, text: &str| on_input(s, text))
         .on_submit(move |s: &mut State, _: &str| on_submit(s))
-        .size(Size::Fixed(inner), Size::Fixed(30.0));
+        .size(Size::Fixed(inner), Size::Fixed(CONTROL));
     crate::view::widgets::forms::Field::new(label, inner)
         .build(input, 30.0)
         .0
@@ -109,10 +112,10 @@ pub(in crate::view) fn field(
 
 /// The shared error banner, cut to three lines so a long message cannot outgrow its dialog.
 pub(in crate::view) fn capped_dialog_error(message: &str, inner: f32) -> (El, f32) {
-    let mut shown = wrap_to_width(message, FS_SMALL, inner - 2.0 * SPACE_XL, false);
+    let mut shown = crate::view::text::wrap_help(message, FS_SMALL, inner - 2.0 * SPACE_LG);
     if shown.len() > 3 {
         let rest = shown.split_off(2).join(" ");
-        shown.push(fit_text(&rest, FS_SMALL, inner - 2.0 * SPACE_XL, false));
+        shown.push(fit_text(&rest, FS_SMALL, inner - 2.0 * SPACE_LG, false));
     }
     error_box(&shown, inner)
 }
@@ -205,7 +208,7 @@ pub(in crate::view) fn frame_role(
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .absolute(left, top);
     let mut overlay = modal_overlay(width, height, scrim_el, panel);
-    let shadow = elevate(Elevation::Floating, left, top, panel_w, panel_h, 10.0);
+    let shadow = elevate(Elevation::Floating, left, top, panel_w, panel_h, RADIUS_MD);
     let at = overlay.children.len().saturating_sub(1);
     for (offset, layer) in shadow.into_iter().enumerate() {
         overlay.children.insert(at + offset, layer);
@@ -238,7 +241,7 @@ pub(in crate::view) fn menu_frame(
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .absolute(left, top);
     let mut overlay = modal_overlay(width, height, scrim_el, panel);
-    let layers = elevate(Elevation::Popover, left, top, panel_w, panel_h, RADIUS_CARD);
+    let layers = elevate(Elevation::Popover, left, top, panel_w, panel_h, RADIUS_LG);
     let at = overlay.children.len().saturating_sub(1);
     for (offset, layer) in layers.into_iter().enumerate() {
         overlay.children.insert(at + offset, layer);

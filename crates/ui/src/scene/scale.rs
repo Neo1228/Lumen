@@ -191,6 +191,7 @@ impl Scene {
                 access: item.access.clone(),
                 access_tree: item.access_tree,
                 modeless: item.modeless,
+                control: item.control,
             });
         }
         out.inputs.clear();

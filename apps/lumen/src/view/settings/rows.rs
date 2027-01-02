@@ -8,12 +8,13 @@ use crate::view::settings::metrics::{
     GROUP_HEADING_H_PX, GROUP_SPACING_PX, LABEL_H_PX, ROW_H_PX, ROW_MIN_H_PX, TITLE_FS_PX,
     TITLE_LINE_H_PX,
 };
-use crate::view::settings::select::{self, FS_TITLE};
+use crate::view::settings::select;
 use crate::view::text::{slug, text_width_px, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{
-    ALPHA_SOFT, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XS, divider, fg_text, muted,
+    ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_EMPHASIS, HAIRLINE,
+    ICON_LG, LINE_H_SMALL, PROSE_MAX_W, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, divider,
+    fg_text, help_measure, muted, reading_height, reading_line,
 };
-use crate::view::theme::{HAIRLINE, ICON_LG};
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_semibold, hairline, segment_group_height, segment_group_locked,
     segment_group_natural_width, switch_control, switch_control_disabled,
@@ -53,7 +54,7 @@ impl SettingsCtx {
     }
 
     pub(in crate::view) fn pad_y(self) -> f32 {
-        ((self.row_h() - self.label_h()) / 2.0).max(9.0)
+        ((self.row_h() - self.label_h()) / 2.0).max(SPACE_MD)
     }
 }
 
@@ -82,11 +83,11 @@ fn row_h() -> f32 {
 pub(in crate::view) struct SettingsCols {
     pub(in crate::view) stacked: bool,
     pub(in crate::view) content_w: f32,
-    /// Small segmented control: 12px labels, 10px sides.
+    /// Small segmented control: 12px labels, 8px sides.
     pub(in crate::view) small: bool,
 }
 
-/// Vertical padding of a row whose label block is `label_h()` tall (59 row, 41 label).
+/// Vertical padding of a row whose label block is `label_h()` tall .
 fn pad_y() -> f32 {
     SettingsCtx::current().pad_y()
 }
@@ -97,23 +98,36 @@ fn single_line_h() -> f32 {
 }
 
 /// A row title over its wrapped description: the title is a 14px medium line, the description
-/// wraps at `width` onto as many 12.5px muted lines as it needs. Returns the block and its height.
+/// wraps at `width` onto as many 12px muted lines as it needs. Returns the block and its height.
 pub(in crate::view) fn label_block(
     title: &str,
     description: &str,
     width: f32,
     grow: bool,
 ) -> (El, f32) {
+    label_block_within(title, description, width, grow, None)
+}
+
+/// [`label_block`] whose description may run `measure` px instead of the width of help text.
+fn label_block_within(
+    title: &str,
+    description: &str,
+    width: f32,
+    grow: bool,
+    measure: Option<f32>,
+) -> (El, f32) {
     let lines: Vec<String> = if description.trim().is_empty() {
         Vec::new()
     } else {
-        wrap_to_width(description, DESC_FS_PX, width.max(60.0), false)
+        let measure = measure.unwrap_or_else(|| help_measure(DESC_FS_PX));
+        crate::view::text::wrap_settled(description, DESC_FS_PX, width.clamp(60.0, measure))
     };
     // The title wraps too: a saved host or command label is the user's own text and can be long.
     let title_lines = wrap_to_width(title, TITLE_FS_PX, width.max(60.0), true);
+    let desc_h = reading_height(DESC_FS_PX, lines.len());
     let mut height = TITLE_LINE_H_PX * title_lines.len().max(1) as f32;
     if !lines.is_empty() {
-        height += 4.0 + DESC_LINE_H_PX * lines.len() as f32;
+        height += SPACE_XS + desc_h;
     }
     let mut block = col()
         .size(
@@ -130,10 +144,8 @@ pub(in crate::view) fn label_block(
         Size::Fixed(width),
         Size::Fixed(TITLE_LINE_H_PX * title_lines.len().max(1) as f32),
     );
-    let mut desc_col = col().size(
-        Size::Fixed(width),
-        Size::Fixed(DESC_LINE_H_PX * lines.len() as f32),
-    );
+    let line_h = reading_line(DESC_FS_PX, lines.len());
+    let mut desc_col = col().size(Size::Fixed(width), Size::Fixed(desc_h));
     // `fit_content` estimates a Latin cell at 0.58 em, which runs a little short of the shaped
     // run: measure the lines instead (the widest weight, so a medium title always fits).
     for line in title_lines {
@@ -146,9 +158,8 @@ pub(in crate::view) fn label_block(
     }
     for line in lines {
         let w = text_width_px(&line, DESC_FS_PX, false) + 1.0;
-        desc_col = desc_col.child(
-            El::text(line, DESC_FS_PX, muted()).size(Size::Fixed(w), Size::Fixed(DESC_LINE_H_PX)),
-        );
+        desc_col = desc_col
+            .child(El::text(line, DESC_FS_PX, muted()).size(Size::Fixed(w), Size::Fixed(line_h)));
     }
     block = block.child(title_col);
     if !description.trim().is_empty() {
@@ -161,7 +172,7 @@ pub(in crate::view) fn label_block(
 /// control under the label.
 const MIN_LABEL_W_PX: f32 = 128.0;
 /// Gap between the label column and the control.
-const LABEL_CONTROL_GAP_PX: f32 = 16.0;
+const LABEL_CONTROL_GAP_PX: f32 = SPACE_XL;
 
 /// The shared row frame: a wrapping label (title over its description) at the left and a control
 /// of its own natural size at the right. The label takes the width the control leaves; when
@@ -239,19 +250,19 @@ pub(in crate::view) fn list_entry_row(
             .size(Size::Grow(1.0), Size::Fixed(row_h))
             .align(Align::Center)
             .gap(SPACE_SM)
-            .padding(Edges::xy(SPACE_3XL, 0.0))
+            .padding(Edges::xy(SPACE_2XL, 0.0))
             .child(text(side))
             .children(trailing);
     }
     col()
         .size(Size::Grow(1.0), Size::Fixed(text_h + 6.0 + 28.0 + 16.0))
         .justify(Justify::Center)
-        .gap(SPACE_SM)
-        .padding(Edges::xy(SPACE_3XL, 0.0))
+        .gap(SPACE_XS)
+        .padding(Edges::xy(SPACE_2XL, 0.0))
         .child(text(inner))
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(28.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL))
                 .align(Align::Center)
                 .justify(Justify::End)
                 .gap(SPACE_SM)
@@ -364,7 +375,7 @@ pub(in crate::view) fn settings_select_row<T: Copy + Send + Sync + 'static>(
     // The box follows the current value.
     let selected_w = text_width_px_weight(
         &selected_label,
-        FS_TITLE,
+        FS_EMPHASIS,
         lumen_framework::FontWeight::Medium,
     );
     let max_w = (cols.content_w - 8.0).max(select::TRIGGER_CHROME_W + 12.0);
@@ -429,7 +440,7 @@ pub(in crate::view) fn settings_picker_row(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let (title, description) = (tr(title), tr(description));
-    let width = (text_width_px_weight(label, FS_TITLE, lumen_framework::FontWeight::Medium)
+    let width = (text_width_px_weight(label, FS_EMPHASIS, lumen_framework::FontWeight::Medium)
         + select::TRIGGER_CHROME_W)
         .max(128.0)
         .min((cols.content_w - 8.0).max(120.0))
@@ -457,11 +468,11 @@ pub(in crate::view) fn settings_switch_row(
     let (title, description) = (tr(title), tr(description));
     let control = switch_control(state, key, &title, on, action)
         .access(lumen_framework::AccessInfo::default().with_description(description.clone()));
-    // The switch sits in a 25px line box, 2.5px above the row's centre, level with the label.
+    // The switch keeps its full pointer target and sits on the row's centre.
     let control = col()
-        .size(Size::Fixed(36.0), Size::Fixed(25.0))
+        .size(Size::Fixed(36.0), Size::Fixed(CONTROL_COMPACT))
         .child(control);
-    settings_control_row(cols, &title, &description, control, 36.0, 25.0)
+    settings_control_row(cols, &title, &description, control, 36.0, CONTROL_COMPACT)
 }
 
 /// A switch row with an optional 16px leading icon and a disabled (dimmed, inert) control.
@@ -486,7 +497,7 @@ pub(in crate::view) fn settings_switch_row_ex(
     }
     .access(lumen_framework::AccessInfo::default().with_description(description.clone()));
     let control = col()
-        .size(Size::Fixed(36.0), Size::Fixed(25.0))
+        .size(Size::Fixed(36.0), Size::Fixed(CONTROL_COMPACT))
         .child(control);
     let content_w = cols.content_w;
     let beside_w = content_w - 36.0 - LABEL_CONTROL_GAP_PX;
@@ -504,12 +515,12 @@ pub(in crate::view) fn settings_switch_row_ex(
         let lines: Vec<String> = if description.trim().is_empty() {
             Vec::new()
         } else {
-            wrap_to_width(&description, DESC_FS_PX, width.max(60.0), false)
+            crate::view::text::wrap_help(&description, DESC_FS_PX, width.max(60.0))
         };
         let title_h = TITLE_LINE_H_PX * title_lines.len().max(1) as f32;
         let mut height = title_h;
         if !lines.is_empty() {
-            height += 4.0 + DESC_LINE_H_PX * lines.len() as f32;
+            height += 4.0 + reading_height(DESC_FS_PX, lines.len());
         }
         let mut title_col = col().size(Size::Fixed(title_w), Size::Fixed(title_h));
         for line in &title_lines {
@@ -521,7 +532,7 @@ pub(in crate::view) fn settings_switch_row_ex(
             );
         }
         let icon_el = El::icon(crate::icons::svg(icon), ICON_LG, muted())
-            .size(Size::Fixed(16.0), Size::Fixed(16.0));
+            .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL));
         let title_row = row()
             .size(Size::Fixed(width), Size::Fixed(title_h.max(20.0)))
             .align(Align::Center)
@@ -541,15 +552,13 @@ pub(in crate::view) fn settings_switch_row_ex(
             .gap(SPACE_XS)
             .child(title_row);
         if !lines.is_empty() {
-            let mut desc_col = col().size(
-                Size::Fixed(width),
-                Size::Fixed(DESC_LINE_H_PX * lines.len() as f32),
-            );
+            let desc_h = reading_height(DESC_FS_PX, lines.len());
+            let line_h = reading_line(DESC_FS_PX, lines.len());
+            let mut desc_col = col().size(Size::Fixed(width), Size::Fixed(desc_h));
             for line in lines {
                 let w = (text_width_px(&line, DESC_FS_PX, false) + 1.0).min(width);
                 desc_col = desc_col.child(
-                    El::text(line, DESC_FS_PX, muted())
-                        .size(Size::Fixed(w), Size::Fixed(DESC_LINE_H_PX)),
+                    El::text(line, DESC_FS_PX, muted()).size(Size::Fixed(w), Size::Fixed(line_h)),
                 );
             }
             block = block.child(desc_col);
@@ -559,7 +568,7 @@ pub(in crate::view) fn settings_switch_row_ex(
     let pad = pad_y();
     if cols.stacked || beside_w < MIN_LABEL_W_PX {
         let (label, label_height) = label_for(content_w, true);
-        let height = (label_height + 8.0 + 25.0 + 2.0 * pad).max(row_h());
+        let height = (label_height + SPACE_MD + CONTROL_COMPACT + 2.0 * pad).max(row_h());
         return col()
             .size(Size::Grow(1.0), Size::Fixed(height))
             .align(Align::Start)
@@ -569,7 +578,7 @@ pub(in crate::view) fn settings_switch_row_ex(
             .child(control);
     }
     let (label, label_height) = label_for(beside_w, true);
-    let height = min_h.max(label_height + 2.0 * pad).max(25.0 + 16.0);
+    let height = min_h.max(label_height + 2.0 * pad).max(ROW_MIN_H_PX);
     row()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .align(Align::Center)
@@ -578,7 +587,7 @@ pub(in crate::view) fn settings_switch_row_ex(
         .child(control)
 }
 
-/// The label column of a settings row: a 14px medium title over a 12.5px muted description.
+/// The label column of a settings row: a 14px medium title over a 12px muted description.
 pub(in crate::view) fn settings_label_col(
     title: &str,
     description: String,
@@ -602,11 +611,13 @@ pub(in crate::view) fn settings_label_col(
         )
 }
 
-/// A standard Settings row with a 14px medium label over a wrapping 12.5px muted description and no
+/// A standard Settings row with a 14px medium label over a wrapping 12px muted description and no
 /// control.
 pub(in crate::view) fn settings_info_row(title: &str, description: String) -> El {
     let description = tr(&description);
-    let (block, label_height) = label_block(&tr(title), &description, content_w(), true);
+    // The value is a name, a path or a prompt, not help text: it may run as long as chat text.
+    let (title, wide) = (tr(title), Some(PROSE_MAX_W));
+    let (block, label_height) = label_block_within(&title, &description, content_w(), true, wide);
     let min_h = if description.trim().is_empty() {
         single_line_h()
     } else {
@@ -650,7 +661,7 @@ pub(in crate::view) fn settings_bare_group_marker_desc(title: &str, description:
     row().key(key).size(Size::Grow(1.0), Size::Fixed(0.0))
 }
 
-/// Wrap each run of settings rows under a marker in a group card: a semibold title (15px on a 21px
+/// Wrap each run of settings rows under a marker in a group card: a semibold title (14px on a 20px
 /// line), 12px, then a bordered card with 20px sides whose rows are split by hairlines. The shadow
 /// is drawn behind the card by `widgets::shadow_card`. Groups sit 40px apart.
 pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_prefix: &str) -> El {
@@ -735,17 +746,18 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
             if let Some(description) = description {
                 out.push(blank(4.0));
                 // Wrap to the card width: a long description never runs past its column.
-                let lines = wrap_to_width(&tr(&description), DESC_FS_PX, outer_w, false);
+                let lines = crate::view::text::wrap_help(&tr(&description), DESC_FS_PX, outer_w);
                 let mut desc_col = col().size(
                     Size::Grow(1.0),
-                    Size::Fixed(DESC_LINE_H_PX * lines.len().max(1) as f32),
+                    Size::Fixed(reading_height(DESC_FS_PX, lines.len())),
                 );
+                let line_h = reading_line(DESC_FS_PX, lines.len());
                 for line in &lines {
                     desc_col = desc_col.child(
                         row()
                             .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX))
                             .align(Align::Center)
-                            .child(fixed_label(line, DESC_FS_PX, muted(), DESC_LINE_H_PX)),
+                            .child(fixed_label(line, DESC_FS_PX, muted(), line_h)),
                     );
                 }
                 out.push(desc_col);
@@ -822,17 +834,18 @@ fn push_bare_group(out: &mut Vec<El>, key_prefix: &str, title: &str, rows: Vec<E
     );
     if let Some(description) = description {
         out.push(blank(4.0));
-        let lines = wrap_to_width(&tr(&description), DESC_FS_PX, outer_w, false);
+        let lines = crate::view::text::wrap_help(&tr(&description), DESC_FS_PX, outer_w);
         let mut desc_col = col().size(
             Size::Grow(1.0),
-            Size::Fixed(DESC_LINE_H_PX * lines.len().max(1) as f32),
+            Size::Fixed(reading_height(DESC_FS_PX, lines.len())),
         );
+        let line_h = reading_line(DESC_FS_PX, lines.len());
         for line in &lines {
             desc_col = desc_col.child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX))
                     .align(Align::Center)
-                    .child(fixed_label(line, DESC_FS_PX, muted(), DESC_LINE_H_PX)),
+                    .child(fixed_label(line, DESC_FS_PX, muted(), line_h)),
             );
         }
         out.push(desc_col);
@@ -920,7 +933,7 @@ pub(in crate::view) fn disclosure_row(
         .access(lumen_framework::AccessInfo::default().with_expanded(open))
         .build(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(36.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .then_if(hovered, |el| {
@@ -929,7 +942,7 @@ pub(in crate::view) fn disclosure_row(
                 .child(
                     El::text(label, crate::view::theme::FS_BODY, fg_text())
                         .medium()
-                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER)),
                 )
                 .child(crate::view::widgets::disclosure_chevron(
                     format!("{key}.chevron"),
@@ -987,7 +1000,7 @@ mod tests {
         assert!(lines.len() >= 4, "{lines:?}");
         assert!(lines.iter().all(|line| !line.contains('…')), "{lines:?}");
         assert_eq!(lines[1..].join(" "), description);
-        let expected = TITLE_LINE_H_PX + 4.0 + DESC_LINE_H_PX * (lines.len() - 1) as f32;
+        let expected = TITLE_LINE_H_PX + 4.0 + 18.0 * (lines.len() - 1) as f32;
         assert_eq!(height, expected);
     }
 

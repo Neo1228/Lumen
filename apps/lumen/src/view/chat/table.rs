@@ -13,7 +13,7 @@ use crate::view::chat::select::{self, Aligner, LineMeta};
 use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, WHOLE_ROWS, memo};
 use crate::view::prelude::*;
 use crate::view::text::{distribute_table_widths, text_width};
-use crate::view::theme::{FS_SMALL, RADIUS_MD, fg_body, fg_text, over, wash};
+use crate::view::theme::{FS_SMALL, LINE_H_BODY, RADIUS_MD, fg_body, fg_text, over, wash};
 use crate::view::widgets::{blank, hairline};
 use std::rc::Rc;
 
@@ -21,7 +21,7 @@ use std::rc::Rc;
 pub(super) const CELL_PAD_X: f32 = SPACE_MD;
 /// Slack added to the measured text (rounding of the shaped width).
 pub(super) const CELL_SLACK: f32 = 2.0;
-pub(super) const LINE_H: f32 = 20.0;
+pub(super) const LINE_H: f32 = LINE_H_BODY;
 /// `min-width: calc(var(--spacing) * 18)` on every `th`/`td`.
 pub(super) const CELL_MIN_W: f32 = 72.0;
 pub(super) const CELL_PAD_Y: f32 = SPACE_SM;

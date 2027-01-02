@@ -1,7 +1,11 @@
 //! The address row, its suggestions and buttons.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_HOVER_STRONG, ALPHA_ROW_HOVER, CONTROL, CONTROL_COMPACT, CONTROL_LARGE,
+    FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_SM,
+    SPACE_XS, accent, dim, edges, green, muted, red, yellow,
+};
 
 /// Right-click menu of the reload button: normal, hard and cache-clearing reload.
 pub(super) fn browser_reload_menu(state: &State, width: f32, height: f32) -> El {
@@ -10,7 +14,10 @@ pub(super) fn browser_reload_menu(state: &State, width: f32, height: f32) -> El 
         .key("browser.reload.menu")
         .role("menu")
         .label(tr("terminal_browser.reload.menu"))
-        .size(Size::Fixed(menu_w), Size::Fixed(3.0 * 26.0 + 12.0 + 2.0))
+        .size(
+            Size::Fixed(menu_w),
+            Size::Fixed(3.0 * CONTROL_COMPACT + 2.0 * SPACE_SM),
+        )
         .absolute(64.0, HEADER_H + ADDRESS_H - 4.0)
         .fill(over(t().surface_side, canvas()))
         .border(over(t().border, canvas()), 1.0)
@@ -97,6 +104,7 @@ pub(super) fn browser_suggestions(
             row()
                 .key(key.clone())
                 .role("option")
+                .control()
                 .label(entry.url.clone())
                 .focusable(true)
                 .size(Size::Fixed(inner), Size::Fixed(row_h))
@@ -121,11 +129,15 @@ pub(super) fn browser_suggestions(
                 ))
                 .child(
                     El::text(title, FS_SMALL, fg_text())
-                        .size(Size::Fixed(title_w), Size::Fixed(16.0)),
+                        .size(Size::Fixed(title_w), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(
-                    El::text(fit_middle(&entry.url, FS_TINY, url_w), FS_TINY, muted())
-                        .size(Size::Fixed(url_w), Size::Fixed(16.0)),
+                    El::text(
+                        fit_middle(&entry.url, FS_CAPTION, url_w),
+                        FS_CAPTION,
+                        muted(),
+                    )
+                    .size(Size::Fixed(url_w), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }
@@ -222,7 +234,7 @@ pub(super) fn browser_address_row(state: &State, panel_w: f32) -> El {
         .child(
             row()
                 .key("browser.address.pill")
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .fill(input_fill)
                 // The outline appears while the field has focus.
                 .border(
@@ -233,12 +245,12 @@ pub(super) fn browser_address_row(state: &State, panel_w: f32) -> El {
                     },
                     1.0,
                 )
-                .radius(RADIUS_LG)
+                .radius(RADIUS_MD)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(El::icon(icons::svg(AppIcon::Globe), ICON_MD, muted()))
-                .child(input.size(Size::Grow(1.0), Size::Fixed(28.0))),
+                .child(input.size(Size::Grow(1.0), Size::Fixed(CONTROL))),
         )
         .child(spacer().size(Size::Fixed(0.0), Size::Fixed(1.0)))
         .child(browser_bookmark_button(state))
@@ -291,7 +303,7 @@ pub(super) fn browser_address_row(state: &State, panel_w: f32) -> El {
                         .key("browser.header.status")
                         .role("status")
                         .label(crate::state::browser_status_text(&ui.status))
-                        .size(Size::Fixed(16.0), Size::Fixed(24.0))
+                        .size(Size::Fixed(16.0), Size::Fixed(CONTROL_COMPACT))
                         .center()
                         .child(dot(status_color(state))),
                 )

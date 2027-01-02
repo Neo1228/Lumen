@@ -16,8 +16,6 @@ use crate::view::settings::rows::{
     settings_group_marker_desc, settings_info_row, settings_select_row, settings_switch_row,
     settings_toggle_row,
 };
-use crate::view::theme::{ALPHA_ROW_HOVER, FS_BODY, FS_MD, ICON_SM};
-use crate::view::theme::{fg_text, muted};
 use crate::view::widgets::disclosure_chevron;
 use lumen_i18n::Arg;
 

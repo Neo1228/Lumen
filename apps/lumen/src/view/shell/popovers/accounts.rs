@@ -2,18 +2,23 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_MD;
+use crate::view::theme::{
+    ALPHA_TINT, CONTROL_LARGE, FS_BODY, FS_CAPTION, ICON_MD, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H,
+    TEXT_PAIR_H, fg_text, muted,
+};
 use crate::view::widgets::inline_empty;
+use crate::view::widgets::line_label_medium;
 
 pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 296.0;
     let rows = state.accounts_view();
-    let inner = PANEL_W - 2.0 * (PAD + 1.0);
+    let inner = PANEL_W - 2.0 * PAD;
     let mut children = Vec::new();
     if rows.is_empty() {
         children.push(
             row()
                 .key("accounts.empty")
-                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                 .child(inline_empty(&tr("shell.popovers.no_accounts"), "", inner)),
         );
     }
@@ -21,13 +26,14 @@ pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
         let id = account.id.clone();
         let detail = fit_text(
             &format!("{} · {}", account.base_host, account.default_model),
-            FS_TINY,
+            FS_CAPTION,
             (inner - 16.0 - 14.0 - 8.0).max(40.0),
             false,
         );
         let el = row()
             .key(format!("accounts.row.{}", account.id))
             .role("menuitemradio")
+            .control()
             .label(tr_args(
                 "shell.popovers.name_detail",
                 &[
@@ -37,7 +43,7 @@ pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
             ))
             .checked(account.active)
             .focusable(true)
-            .size(Size::Fixed(inner), Size::Fixed(40.0))
+            .size(Size::Fixed(inner), Size::Fixed(ROW_DETAIL_H))
             .radius(RADIUS_MD)
             .padding(Edges::xy(SPACE_MD, 0.0))
             .gap(SPACE_MD)
@@ -58,11 +64,11 @@ pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
             })
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(32.0))
+                    .size(Size::Grow(1.0), Size::Fixed(TEXT_PAIR_H))
                     .gap(0.0)
                     .justify(Justify::Center)
-                    .child(fixed_label_medium(&account.name, FS_BODY, fg_text(), 17.0))
-                    .child(fixed_label(&detail, FS_TINY, muted(), 15.0)),
+                    .child(line_label_medium(&account.name, FS_BODY, fg_text()))
+                    .child(fixed_label(&detail, FS_CAPTION, muted(), LINE_H_SMALL)),
             );
         children.push(el);
     }

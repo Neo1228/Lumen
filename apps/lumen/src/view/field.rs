@@ -2,7 +2,7 @@
 //! IME preedit scrolled into the visible width, and reports its text geometry so pointer presses
 //! place the caret with the same text measure.
 
-use crate::view::theme::RADIUS_XXS;
+use crate::view::theme::{LINE_H_BODY, RADIUS_XS, dim, fg_text};
 use lumen_core::textfield::{Lines, TextField};
 
 use lumen_framework::{Direction, Position};
@@ -10,7 +10,6 @@ use lumen_framework::{Direction, Position};
 use crate::state::{FieldBox, field_display, line_scroll};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{dim, fg_text};
 
 /// Look of one single-line field.
 #[derive(Clone, Copy)]
@@ -28,7 +27,7 @@ impl FieldLook {
             font,
             color,
             placeholder_color: dim(),
-            height: font + 5.0,
+            height: lumen_framework::scale::line_height(font),
         }
     }
 
@@ -37,7 +36,7 @@ impl FieldLook {
             font: crate::view::theme::FS_SMALL,
             color: fg_text(),
             placeholder_color: dim(),
-            height: 16.0,
+            height: LINE_H_BODY,
         }
     }
 }
@@ -207,7 +206,7 @@ fn caret(key: &str, height: f32, caret_flash: Option<lumen_framework::Flash>) ->
     let base = row()
         .size(Size::Fixed(1.5), Size::Fixed((height - 2.0).max(10.0)))
         .fill(fg_text())
-        .radius(RADIUS_XXS);
+        .radius(RADIUS_XS);
     match caret_flash {
         Some(flash) => base.key(format!("{key}.caret")).flash(flash),
         None => base.blink(),

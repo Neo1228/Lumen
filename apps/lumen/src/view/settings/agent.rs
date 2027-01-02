@@ -1,10 +1,6 @@
 //! Chat & agent, Editor and Terminal panes.
 
 use crate::icons::{self, AppIcon};
-use crate::view::theme::ALPHA_TINT;
-use crate::view::theme::{
-    ALPHA_ROW_HOVER, ALPHA_SOFT, FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_SM,
-};
 
 use crate::keepawake::KeepAwakeMode;
 use crate::state::{
@@ -21,7 +17,6 @@ use crate::view::settings::rows::{
     settings_info_row, settings_picker_row, settings_select_row, settings_switch_row,
     settings_toggle_row, settings_toggle_row_locked, taller,
 };
-use crate::view::theme::{fg_text, wash};
 use crate::view::widgets::bare_segments::bare_segment_row;
 use lumen_i18n::Arg;
 use lumen_terminal::terminal::TerminalPalette;

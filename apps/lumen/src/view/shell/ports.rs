@@ -14,7 +14,7 @@ use crate::view::shell::dialog_kit::{
     title_block,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_SMALL, fg_text, muted};
+use crate::view::theme::{FS_SMALL, LINE_H_SMALL, SPACE_LG, fg_text, muted};
 use lumen_i18n::Arg;
 
 /// The dialog width, border included.
@@ -22,7 +22,7 @@ pub(in crate::view) const W: f32 = 340.0;
 const INNER: f32 = W - 2.0 * PAD - 2.0;
 /// Width of the term column of the details list.
 const TERM_W: f32 = 88.0;
-const TERM_GAP: f32 = 12.0;
+const TERM_GAP: f32 = SPACE_LG;
 
 /// The dialog and its scrim, centred in the window.
 pub(in crate::view) fn overlay(state: &State, dialog: &PortsDialog, width: f32, height: f32) -> El {
@@ -102,10 +102,10 @@ fn details_panel(state: &State, view: &PortView) -> (El, f32) {
         list = list.child(
             row()
                 .gap(TERM_GAP)
-                .size(Size::Fixed(INNER), Size::Fixed(16.0))
+                .size(Size::Fixed(INNER), Size::Fixed(LINE_H_SMALL))
                 .child(
                     El::text(fit_text(&term, FS_SMALL, TERM_W, false), FS_SMALL, muted())
-                        .size(Size::Fixed(TERM_W), Size::Fixed(16.0)),
+                        .size(Size::Fixed(TERM_W), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(
                     El::text(
@@ -113,7 +113,7 @@ fn details_panel(state: &State, view: &PortView) -> (El, f32) {
                         FS_SMALL,
                         fg_text(),
                     )
-                    .size(Size::Fixed(value_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(value_w), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }

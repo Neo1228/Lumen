@@ -2,28 +2,31 @@
 //! failed, the effort slider and, for an agent with a speed option, the fast switch.
 
 use crate::state::AgentOptionsLine;
-use crate::theme_tokens::{SPACE_MD, SPACE_XL};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_XXS, edges, fg_text, wash, yellow};
+use crate::view::theme::{
+    CONTROL, CONTROL_INNER, CONTROL_LARGE, FS_EMPHASIS, FS_SMALL, LINE_H_SMALL, RADIUS_PILL,
+    RADIUS_XS, edges, fg_text, wash, yellow,
+};
 use crate::view::widgets::{fixed_label, hairline, is_hovered, loading_row, switch_control};
 use lumen_framework::AccessInfo;
 use lumen_i18n::Arg;
 use lumen_provider::Effort;
 
-pub(super) const FOOTER_H: f32 = 37.0;
-/// Effort slider: 28px hit area, 16px track, 22px thumb.
-const SLIDER_H: f32 = 28.0;
-const TRACK_H: f32 = 16.0;
-const THUMB: f32 = 22.0;
-const STOP_GAP: f32 = 48.0;
-const LINE_H: f32 = 28.0;
+pub(super) const FOOTER_H: f32 = CONTROL_LARGE;
+/// Effort slider: 28px hit area, 16px track, 20px thumb.
+const SLIDER_H: f32 = CONTROL;
+const TRACK_H: f32 = LINE_H_SMALL;
+const THUMB: f32 = CONTROL_INNER;
+const STOP_PITCH: f32 = 48.0;
+const OPTIONS_H: f32 = CONTROL;
 
 /// The footer's height, its top rules included.
 pub(super) fn height(state: &State, stops: &[Effort]) -> f32 {
     let rows = u8::from(stops.len() > 1) + u8::from(state.fast_switch().is_some());
-    let line = state.agent_options_line().map_or(0.0, |_| LINE_H);
+    let line = state.agent_options_line().map_or(0.0, |_| OPTIONS_H);
     f32::from(rows) * FOOTER_H + line
 }
 
@@ -33,7 +36,7 @@ pub(super) fn append(mut panel: El, state: &State, stops: &[Effort], w: f32) -> 
     if let Some(line) = state.agent_options_line() {
         panel = panel
             .child(rule())
-            .child(options_line(&line, w, LINE_H - 1.0));
+            .child(options_line(&line, w, OPTIONS_H - 1.0));
     }
     if stops.len() > 1 {
         panel = panel
@@ -57,13 +60,13 @@ fn options_line(line: &AgentOptionsLine, w: f32, h: f32) -> El {
         }
         AgentOptionsLine::Failed(agent) => named("ui_polish.agent_models_failed", agent),
     };
-    let text = fit_text(&line, FS_SMALL, w - 2.0 * SPACE_XL, false);
+    let text = fit_text(&line, FS_SMALL, w - 2.0 * SPACE_LG, false);
     row()
         .key("agent.options.failed")
         .size(Size::Fixed(w), Size::Fixed(h))
-        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .align(Align::Center)
-        .child(fixed_label(&text, FS_SMALL, yellow(), 16.0))
+        .child(fixed_label(&text, FS_SMALL, yellow(), LINE_H_SMALL))
 }
 
 /// Label column, then the switch.
@@ -75,13 +78,13 @@ fn fast_footer(state: &State, fast: bool, w: f32, h: f32) -> El {
     row()
         .key("fast.footer")
         .size(Size::Fixed(w), Size::Fixed(h))
-        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(
-            El::text(label, FS_BODY + 1.0, fg_text())
+            El::text(label, FS_EMPHASIS, fg_text())
                 .medium()
-                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER)),
         )
         .child(switch)
 }
@@ -98,23 +101,23 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
     };
     let label_w = stops
         .iter()
-        .map(|&e| text_width_px(&named(e), FS_BODY + 1.0, true))
+        .map(|&e| text_width_px(&named(e), FS_EMPHASIS, true))
         .fold(0.0_f32, f32::max)
         .ceil()
         + 1.0;
     let room = (w - 12.0 - label_w - 8.0 - 12.0).max(THUMB * 2.0);
-    let spacing = STOP_GAP.min((room - THUMB) / (stops.len() - 1).max(1) as f32);
+    let spacing = STOP_PITCH.min((room - THUMB) / (stops.len() - 1).max(1) as f32);
     let track_w = THUMB + spacing * (stops.len() - 1) as f32;
     row()
         .key("effort.footer")
         .size(Size::Fixed(w), Size::Fixed(h))
-        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(
-            El::text(named(current), FS_BODY + 1.0, fg_text())
+            El::text(named(current), FS_EMPHASIS, fg_text())
                 .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(CONTROL_INNER)),
         )
         .child(slider(state, stops, current, track_w, spacing))
 }
@@ -170,7 +173,7 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
         slider = slider.child(
             row()
                 .size(Size::Fixed(4.0), Size::Fixed(4.0))
-                .radius(RADIUS_XXS)
+                .radius(RADIUS_XS)
                 .fill(dot)
                 .absolute(
                     spacing * index as f32 + THUMB / 2.0 - 2.0,
@@ -181,7 +184,7 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
     slider = slider.child(
         row()
             .size(Size::Fixed(THUMB), Size::Fixed(THUMB))
-            .radius(THUMB / 2.0)
+            .radius(RADIUS_PILL)
             .fill(t().on_accent)
             .border(a(0.40), 1.0)
             .absolute(thumb_x, (SLIDER_H - THUMB) / 2.0),
@@ -196,6 +199,7 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
             row()
                 .key(format!("effort.{effort:?}"))
                 .role("radio")
+                .control()
                 .label(lumen_i18n::tr_source(effort.label()))
                 .checked(effort == current)
                 .size(Size::Fixed(right - left), Size::Fixed(SLIDER_H))

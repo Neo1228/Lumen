@@ -37,7 +37,7 @@ use crate::view::chat::metrics::{
 };
 use crate::view::chat::table::{CELL_PAD_X, CELL_PAD_Y, CELL_SLACK, LINE_H as TABLE_ROW_LINE_H};
 use crate::view::text::{distribute_table_widths, text_width, wrap_code_line_count};
-use crate::view::theme::{FS_BODY as BODY, FS_LABEL as LABEL, FS_SMALL as SMALL};
+use crate::view::theme::LINE_H_BODY;
 use crate::view::widgets::META_TOGGLE_H;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -69,7 +69,7 @@ const MONO_WIDE_12: f32 = 12.0;
 /// Inline `code` chip padding (`span_width`).
 const CHIP_PAD: f32 = INLINE_CODE_EXTRA_W_PX;
 
-const LINE_H: f32 = 20.0;
+const LINE_H: f32 = LINE_H_BODY;
 const CODE_ROW_H: f32 = CODE_ROW_H_PX;
 const TABLE_LINE_H: f32 = TABLE_ROW_LINE_H;
 const TABLE_PAD_Y: f32 = CELL_PAD_Y;
@@ -287,6 +287,8 @@ pub(in crate::view) fn warm_shape(
 mod tests {
     use super::*;
     use crate::view::text::{mono_width, text_width};
+    use crate::view::theme::FS_BODY as BODY;
+    use crate::view::theme::{FS_BODY, FS_SMALL};
 
     #[test]
     fn the_glyph_table_matches_the_embedded_font() {
@@ -294,9 +296,9 @@ mod tests {
         let advance = |ch: char, mono: bool| {
             let run = ch.to_string().repeat(40);
             if mono {
-                mono_width(&run, 12.0) / 40.0
+                mono_width(&run, FS_SMALL) / 40.0
             } else {
-                text_width(&run, 13.0, false) / 40.0
+                text_width(&run, FS_BODY, false) / 40.0
             }
         };
         for code in 0x20_u8..=0x7e {
@@ -416,17 +418,17 @@ mod tests {
         let shape = Shape::of(&msg, false, false);
         let parts = shape.parts(760.0, false, &|_| false);
         assert_eq!(parts.wrapped, 0.0, "a code block never wraps");
-        // 12 top margin + (2 border + 30 header + 14 padding + 2 rows) + 12 + 22 spacer.
+        // 12 top margin + (2 border + 28 header + 14 padding + 2 rows) + 12 + 24 spacer.
         assert_eq!(
             parts.fixed,
-            12.0 + 2.0 + 30.0 + 14.0 + 2.0 * 16.0 + 12.0 + 22.0
+            12.0 + 2.0 + 28.0 + 14.0 + 2.0 * 16.0 + 12.0 + 24.0
         );
         // A row wider than the lane reserves the 12 px scroll track.
         let wide = Msg::assistant(format!("```rust\n{}\n```", "x".repeat(400)));
         let shape = Shape::of(&wide, false, false);
         assert_eq!(
             shape.parts(760.0, false, &|_| false).fixed,
-            12.0 + 2.0 + 30.0 + 14.0 + CODE_ROW_H + TRACK + 12.0 + 22.0
+            12.0 + 2.0 + 28.0 + 14.0 + CODE_ROW_H + TRACK + 12.0 + 24.0
         );
     }
 

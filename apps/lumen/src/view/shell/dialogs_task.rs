@@ -2,7 +2,7 @@
 //! a shared commit message, and commit, push, pull request and removal for all of them.
 
 use crate::state::{FieldBox, TaskAction, TaskGroupView, TaskMemberView};
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -10,28 +10,34 @@ use crate::view::shell::dialogs::{
     ButtonVariant, DIALOG_PAD, dialog_frame, field_text, footer_button, nav_error, panel, stack,
 };
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::ICON_MD;
 use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_SMALL, FS_XL, RADIUS_MD, dim, fg_body, fg_text, green, muted, over,
-    red, yellow,
+    CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_SMALL, FS_TITLE, HAIRLINE, ICON_MD,
+    LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_XS, dim, fg_body, fg_text, green, muted, over,
+    reading_height, reading_line, red, yellow,
 };
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, fixed_label_semibold, hairline, spacer,
+    fixed_label, fixed_label_medium, fixed_label_semibold, hairline, line_label,
+    line_label_semibold, spacer,
 };
 use lumen_i18n::Arg;
 
 const TASK_W: f32 = 640.0;
 /// A card's title, summary and action rows.
-const TITLE_H: f32 = 22.0;
-const SUMMARY_H: f32 = 18.0;
-const FILE_H: f32 = 18.0;
+const TITLE_H: f32 = LINE_H_BODY;
+const SUMMARY_H: f32 = LINE_H_SMALL;
+const FILE_H: f32 = LINE_H_SMALL;
 /// Line box of the caption size.
-const CAPTION_LINE_H: f32 = 16.0;
-const ACTIONS_H: f32 = 32.0;
-const CARD_PAD: f32 = 12.0;
-const CARD_GAP: f32 = 4.0;
-const FIELD_H: f32 = 36.0;
-const LABEL_H: f32 = 16.0;
+const CAPTION_LINE_H: f32 = LINE_H_SMALL;
+const ACTIONS_H: f32 = CONTROL_LARGE;
+const CARD_PAD: f32 = SPACE_LG;
+const CARD_GAP: f32 = SPACE_XS;
+const FIELD_H: f32 = CONTROL_LARGE;
+const LABEL_H: f32 = LINE_H_SMALL;
+
+/// One of the `count` lines of the dialog's description.
+fn description_line(line: &str, count: usize) -> El {
+    fixed_label(line, FS_SMALL, muted(), reading_line(FS_SMALL, count))
+}
 
 /// Lines of `text` that fit `width`, at most `max`.
 fn lines(text: &str, width: f32, max: usize) -> Vec<String> {
@@ -57,7 +63,7 @@ fn member_card(
     let current = member.current.then(|| tr("task.row.current"));
     let current_w = current
         .as_ref()
-        .map_or(0.0, |text| text_width_px(text, FS_CAPTION, false) + 9.0);
+        .map_or(0.0, |text| text_width_px(text, FS_SMALL, false) + 9.0);
     let branch = fit_text(
         &member.branch,
         FS_SMALL,
@@ -68,11 +74,11 @@ fn member_card(
         .size(Size::Grow(1.0), Size::Fixed(TITLE_H))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(&label, FS_BODY, fg_text(), 18.0))
-        .child(fixed_label(&branch, FS_SMALL, muted(), 16.0))
+        .child(line_label_semibold(&label, FS_BODY, fg_text()))
+        .child(line_label(&branch, FS_SMALL, muted()))
         .child(spacer());
     if let Some(current) = current {
-        title = title.child(fixed_label(&current, FS_CAPTION, green(), CAPTION_LINE_H));
+        title = title.child(fixed_label(&current, FS_SMALL, green(), CAPTION_LINE_H));
     }
     blocks.push((title, TITLE_H));
     let tone = if member.failed { yellow() } else { fg_body() };
@@ -81,7 +87,7 @@ fn member_card(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(SUMMARY_H))
                 .align(Align::Center)
-                .child(fixed_label(&line, FS_SMALL, tone, 16.0)),
+                .child(line_label(&line, FS_SMALL, tone)),
             SUMMARY_H,
         ));
     }
@@ -90,8 +96,8 @@ fn member_card(
             .size(Size::Grow(1.0), Size::Fixed(FILE_H))
             .align(Align::Center)
             .child(fixed_label(
-                &fit_text(&member.path, FS_CAPTION, inner, false),
-                FS_CAPTION,
+                &fit_text(&member.path, FS_SMALL, inner, false),
+                FS_SMALL,
                 dim(),
                 CAPTION_LINE_H,
             )),
@@ -103,14 +109,15 @@ fn member_card(
                 .size(Size::Grow(1.0), Size::Fixed(FILE_H))
                 .gap(SPACE_MD)
                 .align(Align::Center)
-                .child(
-                    row()
-                        .size(Size::Fixed(20.0), Size::Fixed(CAPTION_LINE_H))
-                        .child(fixed_label(code, FS_CAPTION, muted(), CAPTION_LINE_H)),
-                )
+                .child(row().size_px(20.0, CAPTION_LINE_H).child(fixed_label(
+                    code,
+                    FS_SMALL,
+                    muted(),
+                    CAPTION_LINE_H,
+                )))
                 .child(fixed_label(
-                    &fit_text(path, FS_CAPTION, inner - 28.0, false),
-                    FS_CAPTION,
+                    &fit_text(path, FS_SMALL, inner - 28.0, false),
+                    FS_SMALL,
                     fg_body(),
                     CAPTION_LINE_H,
                 )),
@@ -126,7 +133,7 @@ fn member_card(
                     left: 28.0,
                     ..Edges::all(0.0)
                 })
-                .child(fixed_label(&text, FS_CAPTION, muted(), CAPTION_LINE_H)),
+                .child(fixed_label(&text, FS_SMALL, muted(), CAPTION_LINE_H)),
             FILE_H,
         ));
     }
@@ -136,11 +143,10 @@ fn member_card(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(SUMMARY_H))
                     .align(Align::Center)
-                    .child(fixed_label(
+                    .child(line_label(
                         &line,
                         FS_SMALL,
                         if note.ok { green() } else { red() },
-                        16.0,
                     )),
                 SUMMARY_H,
             ));
@@ -216,7 +222,7 @@ fn member_card(
     let mut card = col()
         .key(format!("task.member.{index}"))
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(Edges::all(CARD_PAD + 1.0))
+        .padding(Edges::all(CARD_PAD + HAIRLINE))
         .gap(CARD_GAP)
         .radius(RADIUS_MD)
         .border(over(t().border, t().surface_raised), 1.0);
@@ -234,9 +240,14 @@ fn confirm_blocks(state: &State, view: &TaskGroupView, inner: f32) -> Vec<(El, f
     let title = fit_text(&tr("task.confirm.title"), FS_BODY, inner, true);
     blocks.push((
         row()
-            .size(Size::Grow(1.0), Size::Fixed(18.0))
-            .child(fixed_label_semibold(&title, FS_BODY, fg_text(), 18.0)),
-        18.0,
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
+            .child(fixed_label_semibold(
+                &title,
+                FS_BODY,
+                fg_text(),
+                LINE_H_SMALL,
+            )),
+        LINE_H_BODY,
     ));
     let mut said: Vec<(String, Color)> = Vec::new();
     if confirm.destructive {
@@ -248,8 +259,8 @@ fn confirm_blocks(state: &State, view: &TaskGroupView, inner: f32) -> Vec<(El, f
         for line in lines(&text, inner, 3) {
             blocks.push((
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(16.0))
-                    .child(fixed_label(&line, FS_SMALL, color, 16.0)),
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
+                    .child(fixed_label(&line, FS_SMALL, color, LINE_H_SMALL)),
                 16.0,
             ));
         }
@@ -296,21 +307,18 @@ pub(super) fn task_group_dialog(
     let inner = panel_w - 2.0 * DIALOG_PAD - 2.0;
     let busy = view.busy.is_some();
     let title = tr_args("task.view.title", &[("name", Arg::Str(&view.name))]);
-    let title = fit_text(&title, FS_XL, inner - 36.0, true);
+    let title = fit_text(&title, FS_TITLE, inner - 36.0, true);
     let mut blocks: Vec<(El, f32)> = Vec::new();
     let desc = tr_args("task.view.desc", &[("n", Arg::Usize(view.members.len()))]);
     let desc_lines = lines(&desc, inner, 2);
-    let head_h = 26.0 + 4.0 + 16.0 * desc_lines.len() as f32;
+    let head_h = CONTROL_COMPACT + SPACE_XS + reading_height(FS_SMALL, desc_lines.len());
     let mut head = col()
         .size(Size::Grow(1.0), Size::Fixed(head_h))
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(26.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
-                .child(El::text(title.clone(), FS_XL, fg_text()).semibold().size(
-                    Size::Fixed(text_width_px(&title, FS_XL, true) + 1.0),
-                    Size::Fixed(26.0),
-                ))
+                .child(line_label_semibold(&title, FS_TITLE, fg_text()))
                 .child(spacer())
                 .child(crate::view::widgets::controls::dialog_close(
                     state,
@@ -321,7 +329,7 @@ pub(super) fn task_group_dialog(
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(4.0)));
     for line in &desc_lines {
-        head = head.child(fixed_label(line, FS_SMALL, muted(), 16.0));
+        head = head.child(description_line(line, desc_lines.len()));
     }
     blocks.push((head, head_h));
     for (index, member) in view.members.iter().enumerate() {
@@ -337,7 +345,7 @@ pub(super) fn task_group_dialog(
             .radius(RADIUS_MD)
             .fill(t().surface)
             .border(over(t().border_strong, t().surface), 1.0)
-            .padding(Edges::xy(SPACE_XL, 0.0))
+            .padding(Edges::xy(SPACE_LG, 0.0))
             .align(Align::Center)
             .on_press(|_: &mut State| {})
             .child(field_text(
@@ -349,8 +357,8 @@ pub(super) fn task_group_dialog(
             ));
     blocks.push((
         col()
-            .size(Size::Grow(1.0), Size::Fixed(LABEL_H + 6.0 + FIELD_H))
-            .gap(SPACE_SM)
+            .size(Size::Grow(1.0), Size::Fixed(LABEL_H + SPACE_XS + FIELD_H))
+            .gap(SPACE_XS)
             .child(fixed_label_medium(
                 &tr("task.message.label"),
                 FS_SMALL,
@@ -358,16 +366,16 @@ pub(super) fn task_group_dialog(
                 LABEL_H,
             ))
             .child(field),
-        LABEL_H + 6.0 + FIELD_H,
+        LABEL_H + SPACE_XS + FIELD_H,
     ));
     if let Some(label) = &view.busy {
         blocks.push((
             row()
-                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(crate::view::widgets::loading_spinner(ICON_MD, muted()))
-                .child(fixed_label(label, FS_SMALL, fg_body(), 16.0)),
+                .child(line_label(label, FS_SMALL, fg_body())),
             20.0,
         ));
     }
@@ -440,7 +448,7 @@ pub(super) fn task_group_dialog(
     let above: f32 = blocks.iter().take(field_index).map(|(_, h)| *h).sum();
     let footer = if view.confirm.is_some() { 0 } else { 2 };
     let gap = crate::view::shell::dialogs::DIALOG_GAP;
-    let field_top = DIALOG_PAD + 1.0 + above + gap * field_index as f32 + LABEL_H + 6.0;
+    let field_top = DIALOG_PAD + above + gap * field_index as f32 + LABEL_H + SPACE_XS;
     let (body, panel_h) = stack(panel("task.panel"), blocks);
     let Fitted {
         panel: body,
@@ -452,10 +460,10 @@ pub(super) fn task_group_dialog(
     state.report_field_box(
         "task.message",
         FieldBox {
-            x: left + DIALOG_PAD + 1.0 + 13.0,
-            y: top + field_top - offset + (FIELD_H - 18.0) / 2.0,
+            x: left + DIALOG_PAD + SPACE_LG,
+            y: top + field_top - offset + (FIELD_H - LINE_H_BODY) / 2.0,
             w: inner - 26.0,
-            h: 18.0,
+            h: LINE_H_BODY,
             font: FS_BODY,
         },
     );

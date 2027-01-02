@@ -1,7 +1,10 @@
 //! Picker rows and their heights.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XL, SPACE_SM};
+use crate::theme_tokens::{SPACE_SM, SPACE_XL};
+use crate::view::theme::{
+    COMPOSER_H, FS_BODY, PICKER_CHROME_H, PICKER_ROW_GAP, PICKER_ROW_H, divider, edges, muted,
+};
 
 /// Height of the centered empty/loading state: one 14px line with 24px above and below.
 pub(in super::super) const PICKER_EMPTY_H: f32 = 68.0;
@@ -10,7 +13,7 @@ pub(in super::super) fn picker_empty(message: &str, width: f32) -> El {
     row()
         .size(Size::Grow(1.0), Size::Fixed(PICKER_EMPTY_H))
         .center()
-        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .child(
             El::text(
                 fit_text(message, FS_BODY, (width - 32.0).max(40.0), false),

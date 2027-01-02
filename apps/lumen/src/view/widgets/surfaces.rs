@@ -2,13 +2,14 @@
 #![allow(clippy::type_complexity, reason = "boxed press handlers")]
 
 use crate::view::prelude::*;
-use crate::view::theme::{Elevation, FS_SMALL, SPACE_MD, SPACE_XL, over, wash};
+use crate::view::theme::{
+    CONTROL_COMPACT, Elevation, FS_SMALL, SPACE_LG, SPACE_MD, over, reading_height, reading_line,
+    wash,
+};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 
-/// Line height of a wrapped banner.
-const BANNER_LINE_H: f32 = 17.0;
 /// Height of a banner's action button.
-const BANNER_ACTION_H: f32 = 24.0;
+const BANNER_ACTION_H: f32 = CONTROL_COMPACT;
 
 /// A standard settings group card: `radius 14`, 1px `border/over card`, `card` fill, clipped.
 /// Callers add their own padding, rows and fixed size.
@@ -205,10 +206,8 @@ impl<'a> Banner<'a> {
         let text = crate::view::text::fit_text(self.message, FS_SMALL, self.width - 24.0, false);
         self.surface()
             .size(Size::Fixed(self.width), Size::Fixed(self.height))
-            .padding(Edges::xy(SPACE_XL, 0.0))
-            .child(crate::view::widgets::fixed_label(
-                &text, FS_SMALL, color, 16.0,
-            ))
+            .padding(Edges::xy(SPACE_LG, 0.0))
+            .child(crate::view::widgets::line_label(&text, FS_SMALL, color))
     }
 
     /// The whole message wrapped, with the action on the right. Returns the banner and its
@@ -223,7 +222,7 @@ impl<'a> Banner<'a> {
             (width, Button::new(spec).on_press(action.press).build(state))
         });
         let taken = action.as_ref().map_or(0.0, |(width, _)| width + SPACE_MD);
-        let (lines, height) = self.text_lines((self.width - 2.0 * SPACE_XL - taken).max(40.0));
+        let (lines, height) = self.text_lines((self.width - 2.0 * SPACE_LG - taken).max(40.0));
         let height = if action.is_some() {
             height.max(BANNER_ACTION_H + 2.0 * SPACE_MD)
         } else {
@@ -232,7 +231,7 @@ impl<'a> Banner<'a> {
         let banner = self
             .surface()
             .size(Size::Fixed(self.width), Size::Fixed(height))
-            .padding(Edges::xy(SPACE_XL, SPACE_MD))
+            .padding(Edges::xy(SPACE_LG, SPACE_MD))
             .child(lines)
             .children(action.map(|(_, button)| button));
         (banner, height)
@@ -240,25 +239,26 @@ impl<'a> Banner<'a> {
 
     /// [`Banner::wrapped`] without an action, for callers that hold no `State`.
     pub(in crate::view) fn plain(self) -> (El, f32) {
-        let (lines, height) = self.text_lines((self.width - 2.0 * SPACE_XL).max(40.0));
+        let (lines, height) = self.text_lines((self.width - 2.0 * SPACE_LG).max(40.0));
         let banner = self
             .surface()
             .size(Size::Fixed(self.width), Size::Fixed(height))
-            .padding(Edges::xy(SPACE_XL, SPACE_MD))
+            .padding(Edges::xy(SPACE_LG, SPACE_MD))
             .child(lines);
         (banner, height)
     }
 
     fn text_lines(&self, inner: f32) -> (El, f32) {
         let wrapped = crate::view::text::wrap_to_width(self.message, FS_SMALL, inner, false);
-        let rows = wrapped.len().max(1) as f32;
-        let height = rows * BANNER_LINE_H + 2.0 * SPACE_MD;
-        let mut block = col().size(Size::Fixed(inner), Size::Fixed(rows * BANNER_LINE_H));
+        let words_h = reading_height(FS_SMALL, wrapped.len());
+        let height = words_h + 2.0 * SPACE_MD;
+        let mut block = col().size(Size::Fixed(inner), Size::Fixed(words_h));
+        let line_h = reading_line(FS_SMALL, wrapped.len());
         for text in wrapped {
             block = block.child(
                 El::text(text, FS_SMALL, t().danger)
                     .fit_content()
-                    .height(Size::Fixed(BANNER_LINE_H)),
+                    .height(Size::Fixed(line_h)),
             );
         }
         (block, height)
@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn a_wrapped_banner_grows_with_its_message_and_keeps_one_alert_role() {
         let (short, one) = Banner::unkeyed("short", 400.0).plain();
-        assert_eq!(one, BANNER_LINE_H + 2.0 * SPACE_MD);
+        assert_eq!(one, 16.0 + 2.0 * SPACE_MD);
         assert_eq!(short.role.as_deref(), Some("alert"));
         let long = "word ".repeat(80);
         let (_, many) = Banner::unkeyed(&long, 240.0).plain();

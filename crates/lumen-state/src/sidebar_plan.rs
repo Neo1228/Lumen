@@ -27,8 +27,8 @@ const SESSIONS_HEAD_H: f32 = 36.0;
 /// One task row of the Tasks section.
 pub const TASK_SIDEBAR_ROW_H: f32 = 28.0;
 /// Height of the search field and of the checklist row, and the gap between them.
-const NAV_ROW_H: f32 = 31.5;
-const NAV_ROW_GAP: f32 = 1.0;
+const NAV_ROW_H: f32 = 32.0;
+const NAV_ROW_GAP: f32 = 0.0;
 
 /// Dense windows trim the agent and activity lists; as many session rows as fit are kept
 /// (the rest scroll behind a "more" row).
@@ -57,8 +57,8 @@ impl State {
     /// usage]`. The four fixed buttons (sessions, inbox, more, settings) always stay; the rest
     /// fold into the More menu from the end, so the column never runs under the status bar.
     pub fn rail_shown(&self, height: f32) -> [bool; 7] {
-        // Rail padding 8 + 4, 28px buttons 14px apart (the spacer adds one gap).
-        let slots = (((height - 12.0) / 42.0).floor().max(0.0)) as usize;
+        // Rail padding 8 + 4, 28px buttons 12px apart (the spacer adds one gap).
+        let slots = (((height - 12.0) / layout::RAIL_PITCH).floor().max(0.0)) as usize;
         let mut extras = slots.saturating_sub(5);
         let prefs = self.pane_prefs();
         let wanted = [

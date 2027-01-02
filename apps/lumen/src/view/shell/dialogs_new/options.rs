@@ -1,8 +1,12 @@
 //! The options and the create button.
 
 use super::*;
-use crate::theme_tokens::SPACE_2XS_PLUS;
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
+use crate::view::theme::{
+    FS_BODY, FS_CAPTION, FS_SMALL, ICON_MD, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H,
+    TEXT_PAIR_H, edges, red,
+};
+use crate::view::widgets::{line_label, line_label_medium};
 
 /// One `PROPERTY_ROW`: 107px key, then the value, below a 1px rule.
 pub(super) fn property_row(key: &str, value: El) -> El {
@@ -11,9 +15,9 @@ pub(super) fn property_row(key: &str, value: El) -> El {
         .align(Align::Center)
         .child(
             row()
-                .size(Size::Fixed(KEY_W), Size::Fixed(18.0))
+                .size(Size::Fixed(KEY_W), Size::Fixed(LINE_H_BODY))
                 .align(Align::Center)
-                .child(fixed_label(key, FS_BODY, muted(), 18.0)),
+                .child(fixed_label(key, FS_BODY, muted(), LINE_H_BODY)),
         )
         .child(value)
 }
@@ -43,7 +47,7 @@ pub(super) fn disclosure(
                 .padding(edges(0.0, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_MD)
-                .child(fixed_label_medium(
+                .child(line_label_medium(
                     label,
                     FS_BODY,
                     if strong || hovered {
@@ -51,7 +55,6 @@ pub(super) fn disclosure(
                     } else {
                         muted()
                     },
-                    18.0,
                 ))
                 .child(
                     El::icon(
@@ -125,7 +128,7 @@ pub(super) fn also_section(state: &State, view: &NewWorkspaceView, inner: f32, s
     let label = fit_text(&label, FS_BODY, inner - 40.0, false);
     stack.push(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(40.0))
+            .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
             .align(Align::Center)
             .child(disclosure(
                 state,
@@ -142,11 +145,11 @@ pub(super) fn also_section(state: &State, view: &NewWorkspaceView, inner: f32, s
         return;
     }
     let note = |stack: &mut Stack, text: &str| {
-        for line in wrap_to_width(text, FS_TINY, inner, false) {
+        for line in wrap_to_width(text, FS_CAPTION, inner, false) {
             stack.push(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(16.0))
-                    .child(fixed_label(&line, FS_TINY, muted(), 16.0)),
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
+                    .child(fixed_label(&line, FS_CAPTION, muted(), LINE_H_SMALL)),
                 16.0,
             );
         }
@@ -157,32 +160,30 @@ pub(super) fn also_section(state: &State, view: &NewWorkspaceView, inner: f32, s
         let root = project.root.clone();
         let text_w = (inner - 16.0 - 10.0 - 4.0).max(40.0);
         let name = fit_text(&project.name, FS_BODY, text_w, false);
-        let detail = fit_text(&project.detail, FS_TINY, text_w, false);
+        let detail = fit_text(&project.detail, FS_CAPTION, text_w, false);
         let body = row()
             .key(format!("newws.also.{index}.row"))
             .checked(project.selected)
             .size(Size::Grow(1.0), Size::Fixed(ALSO_ROW_H))
-            .gap(SPACE_LG)
+            .gap(SPACE_MD)
             .align(Align::Center)
             .child(checkbox(project.selected, !project.git))
             .child(
                 col()
-                    .size(Size::Fixed(text_w), Size::Fixed(34.0))
-                    .child(fixed_label(
+                    .size(Size::Fixed(text_w), Size::Fixed(TEXT_PAIR_H))
+                    .child(line_label(
                         &name,
                         FS_BODY,
                         if project.git { fg_text() } else { dim() },
-                        18.0,
                     ))
-                    .child(fixed_label(
+                    .child(line_label(
                         &detail,
-                        FS_TINY,
+                        FS_CAPTION,
                         if project.failed && project.git {
                             red()
                         } else {
                             dim()
                         },
-                        16.0,
                     )),
             );
         stack.push(
@@ -234,11 +235,14 @@ pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
     let hint_color = fade(crate::view::theme::wash(fore, 150));
     let hint = if mac {
         row()
-            .size(Size::Fixed(hint_w), Size::Fixed(16.0))
-            .gap(SPACE_2XS_PLUS)
+            .size(Size::Fixed(hint_w), Size::Fixed(LINE_H_SMALL))
+            .gap(SPACE_XS)
             .justify(Justify::Center)
             .align(Align::Center)
-            .child(El::text("⌘", FS_TINY, hint_color).size(Size::Fixed(12.0), Size::Fixed(16.0)))
+            .child(
+                El::text("⌘", FS_CAPTION, hint_color)
+                    .size(Size::Fixed(12.0), Size::Fixed(LINE_H_SMALL)),
+            )
             .child(El::icon(
                 include_str!("../../../../../../assets/icons/corner-down-left.svg"),
                 ICON_MD,
@@ -246,10 +250,13 @@ pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
             ))
     } else {
         row()
-            .size(Size::Fixed(hint_w), Size::Fixed(16.0))
+            .size(Size::Fixed(hint_w), Size::Fixed(LINE_H_SMALL))
             .gap(SPACE_XS)
             .align(Align::Center)
-            .child(El::text("Ctrl", FS_TINY, hint_color).size(Size::Fixed(22.0), Size::Fixed(16.0)))
+            .child(
+                El::text("Ctrl", FS_CAPTION, hint_color)
+                    .size(Size::Fixed(22.0), Size::Fixed(LINE_H_SMALL)),
+            )
             .child(El::icon(
                 include_str!("../../../../../../assets/icons/corner-down-left.svg"),
                 ICON_MD,
@@ -262,11 +269,11 @@ pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
         .radius(RADIUS_MD)
         .fill(fade(fill))
         .center()
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .child(
             El::text(label, FS_SMALL, fade(fore))
                 .medium()
-                .size(Size::Fixed(text_w + 1.0), Size::Fixed(16.0)),
+                .size(Size::Fixed(text_w + 1.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(hint);
     if enabled {

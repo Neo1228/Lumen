@@ -4,9 +4,9 @@ use super::composer_replaced;
 use crate::icons::{self, AppIcon};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::ICON_LG;
-use crate::view::theme::RADIUS_2XL;
-use crate::view::theme::{accent, accent_ink, composer_fill, fg_text, muted};
+use crate::view::theme::{
+    CONTROL_LARGE, ICON_LG, RADIUS_PILL, accent, accent_ink, composer_fill, fg_text, muted,
+};
 use crate::view::widgets::is_hovered;
 use lumen_framework::AccessInfo;
 
@@ -65,11 +65,12 @@ pub(super) fn send_button(state: &State) -> El {
         .key("ctrl.send")
         .focusable(!send_disabled)
         .access(AccessInfo::default().with_disabled(send_disabled))
-        .size(Size::Fixed(32.0), Size::Fixed(32.0))
+        .size(Size::Fixed(CONTROL_LARGE), Size::Fixed(CONTROL_LARGE))
         .fill(send_bg)
-        .radius(RADIUS_2XL)
+        .radius(RADIUS_PILL)
         .center()
         .role("button")
+        .control()
         .label(label);
     if !send_disabled {
         button = button.on_press(|s: &mut State| {

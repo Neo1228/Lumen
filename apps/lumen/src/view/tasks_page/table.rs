@@ -2,7 +2,11 @@
 
 use super::*;
 use crate::view::text::monogram;
-use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{
+    CONTROL_COMPACT, CONTROL_INNER, FS_BODY, FS_CAPTION, FS_SMALL, ICON_LG, LINE_H_BODY,
+    LINE_H_SMALL, RADIUS_MD, RADIUS_SM, ROW_DETAIL_H, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS,
+    fg_body, red, yellow,
+};
 
 /// The brand mark of a source.
 pub(super) fn provider_icon(source: TaskSourceFilter) -> &'static str {
@@ -54,14 +58,14 @@ pub(super) fn pill(label: &str, glyph: Option<&'static str>, tone: Tone, max_w: 
     let g = glyph.map(|key| (key, tone.fg));
     crate::view::widgets::badge_pill_glyph(
         label,
-        FS_TINY - 1.0,
+        FS_CAPTION,
         g,
         tone.fg,
         tone.fill,
         Some((tone.border, 1.0)),
         8.0,
         20.0,
-        10.0,
+        RADIUS_MD,
         max_w,
     )
 }
@@ -82,24 +86,24 @@ pub(super) fn avatar(login: &str) -> El {
         .fold(7usize, |h, b| h.wrapping_mul(31) ^ usize::from(b));
     let color = palette[hash % palette.len()];
     let initials = monogram(login);
-    let w = text_width_px(&initials, 10.0, true).ceil() + 1.0;
+    let w = text_width_px(&initials, FS_CAPTION, true).ceil() + 1.0;
     row()
-        .size(Size::Fixed(20.0), Size::Fixed(20.0))
+        .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
         .fill(mix(color, t().surface, 22.0))
         .border(t().surface, 2.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .center()
         .child(
-            El::text(initials, FS_3XS, mix(t().text, color, 45.0))
+            El::text(initials, FS_CAPTION, mix(t().text, color, 45.0))
                 .semibold()
-                .size(Size::Fixed(w), Size::Fixed(14.0)),
+                .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
         )
 }
 
 /// Overlapping avatars (up to three) and a `+n` for the rest.
 pub(super) fn avatar_stack(people: &[String], empty: &str, width: f32) -> El {
     if people.is_empty() {
-        return text_line(empty, FS_SMALL, dim(), 16.0);
+        return text_line(empty, FS_SMALL, dim(), LINE_H_SMALL);
     }
     let shown = people.iter().take(3);
     let count = people.len().min(3) as f32;
@@ -114,16 +118,16 @@ pub(super) fn avatar_stack(people: &[String], empty: &str, width: f32) -> El {
         stack = stack.child(avatar(login));
     }
     let mut out = row()
-        .size(Size::Fixed(width), Size::Fixed(20.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_INNER))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(stack);
     if people.len() > 3 {
         out = out.child(text_line(
             format!("+{}", people.len() - 3),
-            FS_TINY,
+            FS_CAPTION,
             muted(),
-            14.0,
+            LINE_H_SMALL,
         ));
     }
     out
@@ -341,7 +345,7 @@ pub(super) fn task_row(
     };
     let id_shown = {
         let mut text = id;
-        while mono_width(&text, FS_TINY) > ID_W - 12.0 - 20.0 && text.chars().count() > 3 {
+        while mono_width(&text, FS_CAPTION) > ID_W - 12.0 - 20.0 && text.chars().count() > 3 {
             text.pop();
         }
         text
@@ -352,11 +356,11 @@ pub(super) fn task_row(
         TaskKind::PullRequest => (PULL_REQUEST, glyph_tone.fg),
         TaskKind::Issue => (icons::svg(AppIcon::CircleDot), glyph_tone.fg),
     };
-    let id_shown_w = (mono_width(&id_shown, FS_TINY) + 1.0).ceil();
+    let id_shown_w = (mono_width(&id_shown, FS_CAPTION) + 1.0).ceil();
     let id_pill = row()
-        .size(
-            Size::Fixed((id_shown_w + 12.0 + 20.0 + 1.0).ceil().min(ID_W)),
-            Size::Fixed(22.0),
+        .size_px(
+            (id_shown_w + 12.0 + 20.0 + 1.0).ceil().min(ID_W),
+            CONTROL_INNER,
         )
         .border(over(divider(), t().surface), 1.0)
         .radius(RADIUS_SM)
@@ -364,12 +368,10 @@ pub(super) fn task_row(
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(El::icon(glyph, ICON_LG, glyph_color))
-        .child(
-            El::mono(id_shown, FS_TINY, muted()).size(Size::Fixed(id_shown_w), Size::Fixed(15.0)),
-        );
+        .child(El::mono(id_shown, FS_CAPTION, muted()).size_px(id_shown_w, LINE_H_SMALL));
     // Title and the meta line: author, draft marker, up to three labels.
     let title = fit_text(&task.title, FS_BODY, title_w, true);
-    let mut meta = row().gap(SPACE_LG).align(Align::Center);
+    let mut meta = row().gap(SPACE_MD).align(Align::Center);
     let author = if task.author.is_empty() {
         tr("forge.tasks.unknown_author")
     } else {
@@ -378,26 +380,21 @@ pub(super) fn task_row(
     let mut meta_used = 0.0;
     let author_shown = fit_text(&author, FS_SMALL, (title_w * 0.4).max(60.0), false);
     let author_w = text_width_px(&author_shown, FS_SMALL, false).ceil() + 1.0;
-    meta = meta.child(
-        El::text(author_shown, FS_SMALL, muted()).size(Size::Fixed(author_w), Size::Fixed(18.0)),
-    );
+    meta = meta.child(El::text(author_shown, FS_SMALL, muted()).size_px(author_w, LINE_H_SMALL));
     meta_used += author_w;
     if !task.repo.is_empty() {
-        let shown = fit_text(&task.repo, FS_TINY - 1.0, 110.0, false);
-        let w = text_width_px(&shown, FS_TINY - 1.0, false).ceil() + 1.0 + 12.0;
+        let shown = fit_text(&task.repo, FS_CAPTION, 110.0, false);
+        let w = text_width_px(&shown, FS_CAPTION, false).ceil() + 1.0 + 12.0;
         if meta_used + 10.0 + w <= title_w {
             meta_used += 10.0 + w;
             meta = meta.child(
                 row()
-                    .size(Size::Fixed(w), Size::Fixed(16.0))
+                    .size_px(w, LINE_H_SMALL)
                     .fill(mix(t().selected, t().surface, 18.0))
                     .border(mix(t().selected, t().surface, 30.0), 1.0)
                     .radius(RADIUS_MD)
                     .center()
-                    .child(
-                        El::text(shown, FS_TINY - 1.0, fg_body())
-                            .size(Size::Fixed(w - 12.0), Size::Fixed(13.0)),
-                    ),
+                    .child(El::text(shown, FS_CAPTION, fg_body()).size_px(w - 12.0, LINE_H_SMALL)),
             );
         }
     }
@@ -405,29 +402,25 @@ pub(super) fn task_row(
         let word = tr("forge.tasks.draft");
         let w = text_width_px(&word, FS_SMALL, false).ceil() + 1.0;
         if meta_used + 10.0 + w <= title_w {
-            meta = meta
-                .child(El::text(word, FS_SMALL, muted()).size(Size::Fixed(w), Size::Fixed(18.0)));
+            meta = meta.child(El::text(word, FS_SMALL, muted()).size_px(w, LINE_H_SMALL));
             meta_used += 10.0 + w;
         }
     }
     for label in task.labels.iter().take(3) {
-        let shown = fit_text(label, FS_TINY - 1.0, 120.0, false);
-        let w = text_width_px(&shown, FS_TINY - 1.0, false).ceil() + 1.0 + 12.0;
+        let shown = fit_text(label, FS_CAPTION, 120.0, false);
+        let w = text_width_px(&shown, FS_CAPTION, false).ceil() + 1.0 + 12.0;
         if meta_used + 10.0 + w > title_w {
             break;
         }
         meta_used += 10.0 + w;
         meta = meta.child(
             row()
-                .size(Size::Fixed(w), Size::Fixed(16.0))
+                .size_px(w, LINE_H_SMALL)
                 .fill(mix(muted(), t().surface, 12.0))
                 .border(over(divider(), t().surface), 1.0)
                 .radius(RADIUS_MD)
                 .center()
-                .child(
-                    El::text(shown, FS_TINY - 1.0, muted())
-                        .size(Size::Fixed(w - 12.0), Size::Fixed(13.0)),
-                ),
+                .child(El::text(shown, FS_CAPTION, muted()).size_px(w - 12.0, LINE_H_SMALL)),
         );
     }
     let mut row_el = crate::view::widgets::press::Pressable::new(
@@ -448,27 +441,27 @@ pub(super) fn task_row(
     .build(
         row()
             .role("listitem")
-            .size(Size::Fixed(width), Size::Fixed(ROW_H))
+            .size_px(width, ROW_H)
             .padding(Edges::xy(GUTTER, 0.0))
             .gap(GAP)
             .align(Align::Center)
             .child(
                 row()
-                    .size(Size::Fixed(ID_W), Size::Fixed(22.0))
+                    .size_px(ID_W, CONTROL_COMPACT)
                     .align(Align::Center)
                     .child(id_pill),
             )
             .child(
                 col()
-                    .size(Size::Fixed(title_w), Size::Fixed(40.0))
-                    .gap(SPACE_2XS)
+                    .size_px(title_w, ROW_DETAIL_H)
+                    .gap(SPACE_XS)
                     .justify(Justify::Center)
                     .child(
                         El::text(title, FS_BODY, fg_text())
                             .medium()
-                            .size(Size::Fixed(title_w), Size::Fixed(20.0)),
+                            .size_px(title_w, LINE_H_BODY),
                     )
-                    .child(meta.size(Size::Fixed(title_w), Size::Fixed(18.0))),
+                    .child(meta.size_px(title_w, LINE_H_SMALL)),
             ),
         move |s: &mut State| s.open_forge_task(index),
     );
@@ -489,14 +482,14 @@ pub(super) fn task_row(
             Col::Status => pill(&state_label(&task.state), None, state_tone(&task.state), w),
             Col::Updated => {
                 let label = state.task_updated_label(task);
-                El::text(fit_text(&label, FS_TINY, w, false), FS_TINY, muted())
-                    .size(Size::Fixed(w), Size::Fixed(16.0))
+                El::text(fit_text(&label, FS_CAPTION, w, false), FS_CAPTION, muted())
+                    .size_px(w, LINE_H_SMALL)
             }
-            _ => row().size(Size::Fixed(w), Size::Fixed(1.0)),
+            _ => row().size_px(w, 1.0),
         };
         row_el = row_el.child(
             row()
-                .size(Size::Fixed(w), Size::Fixed(24.0))
+                .size_px(w, CONTROL_COMPACT)
                 .align(Align::Center)
                 .child(cell),
         );

@@ -5,12 +5,13 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{
-    FS_TINY, RADIUS_MD, SPACE_MD, SPACE_XL, divider_strong, edges, fg_text, muted, over,
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, LINE_H_SMALL, RADIUS_MD, SPACE_LG, SPACE_MD,
+    divider_strong, edges, fg_text, muted, over,
 };
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
 
 /// Height of a text pill.
-pub(super) const PILL_H: f32 = 24.0;
+pub(super) const PILL_H: f32 = CONTROL_COMPACT;
 
 /// Look of a text pill.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,7 +23,7 @@ pub(super) enum PillTone {
 
 /// Width a pill with `label` needs.
 pub(super) fn pill_w(label: &str) -> f32 {
-    crate::view::widgets::badge_pill_width(label, FS_TINY, true, 10.0, false)
+    crate::view::widgets::badge_pill_width(label, FS_CAPTION, true, 10.0, false)
 }
 
 /// A bordered text pill, 24px high with a 12px medium label.
@@ -67,7 +68,7 @@ pub(super) fn pill(
     let color = if disabled { muted() } else { color };
     let el = crate::view::widgets::badge_pill(
         label,
-        FS_TINY,
+        FS_CAPTION,
         true,
         color,
         fill,
@@ -85,17 +86,17 @@ pub(super) fn pill(
 /// A muted section label row (`Local`, `Remote`, `Changed files`).
 pub(super) fn section_label(width: f32, text: &str) -> El {
     row()
-        .size(Size::Fixed(width), Size::Fixed(28.0))
-        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, 0.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, 0.0))
         .align(Align::Center)
         .child(
             El::text(
-                fit_text(text, FS_TINY, width - 24.0, true),
-                FS_TINY,
+                fit_text(text, FS_CAPTION, width - 24.0, true),
+                FS_CAPTION,
                 muted(),
             )
             .semibold()
-            .size(Size::Fixed(width - 24.0), Size::Fixed(16.0)),
+            .size(Size::Fixed(width - 24.0), Size::Fixed(LINE_H_SMALL)),
         )
 }
 

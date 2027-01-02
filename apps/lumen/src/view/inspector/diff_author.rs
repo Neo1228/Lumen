@@ -6,16 +6,16 @@ use crate::icons::{self, AppIcon};
 use crate::state::{AuthorFilter, DiffView, LINE_H, LineAuthor};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::ICON_MD;
 use crate::view::theme::{
-    FS_MICRO, ICON_XS, LINE_H_MICRO, SPACE_SM, SPACE_XL, SPACE_XS, dim, edges, muted,
+    FS_CAPTION, ICON_MD, ICON_SM, LINE_H_SMALL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges,
+    muted,
 };
 use crate::view::widgets::{segment_group, segment_group_height};
 
 /// Width of the marker column, when the diff has authorship to show.
 pub(super) const MARK_W: f32 = ICON_MD;
-const LEGEND_H: f32 = 18.0;
-const PAD_X: f32 = 8.0;
+const LEGEND_H: f32 = LINE_H_SMALL;
+const PAD_X: f32 = SPACE_MD;
 
 fn options(filter: AuthorFilter) -> [(String, &'static str, bool, AuthorFilter); 3] {
     [
@@ -54,12 +54,12 @@ fn name(author: LineAuthor) -> String {
 
 fn glyph(author: LineAuthor) -> El {
     match author {
-        LineAuthor::Agent => El::icon(icons::svg(AppIcon::Bot), ICON_XS, muted()),
-        LineAuthor::Human => El::icon(icons::svg(AppIcon::UserRound), ICON_XS, muted()),
+        LineAuthor::Agent => El::icon(icons::svg(AppIcon::Bot), ICON_SM, muted()),
+        LineAuthor::Human => El::icon(icons::svg(AppIcon::UserRound), ICON_SM, muted()),
         LineAuthor::Unknown => row()
-            .size(Size::Fixed(ICON_XS), Size::Fixed(LINE_H_MICRO))
+            .size(Size::Fixed(ICON_SM), Size::Fixed(LINE_H_SMALL))
             .center()
-            .child(El::mono("?", 10.0, dim()).size(Size::Auto, Size::Fixed(LINE_H_MICRO))),
+            .child(El::mono("?", FS_CAPTION, dim()).size(Size::Auto, Size::Fixed(LINE_H_SMALL))),
     }
 }
 
@@ -128,7 +128,7 @@ pub(super) fn bar(state: &State, diff: &DiffView, width: f32) -> Option<El> {
     let (agent, mine, unknown) = diff.author_counts();
     let mut legend = row()
         .size(Size::Fixed(inner), Size::Fixed(LEGEND_H))
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .align(Align::Center)
         .clip();
     for (author, id, count) in [
@@ -143,7 +143,7 @@ pub(super) fn bar(state: &State, diff: &DiffView, width: f32) -> Option<El> {
                 .align(Align::Center)
                 .size(Size::Auto, Size::Fixed(LEGEND_H))
                 .child(glyph(author))
-                .child(El::text(text, FS_MICRO, muted()).fit_content()),
+                .child(El::text(text, FS_CAPTION, muted()).fit_content()),
         );
     }
     let segment_h = segment_group_height(&borrowed, inner, true);

@@ -2,20 +2,20 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{AgentRun, RunState};
-use crate::theme_tokens::SPACE_XL_PLUS;
+use crate::theme_tokens::SPACE_LG;
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{HAIRLINE, SPACE_2XL_PLUS};
-use crate::theme_tokens::{SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::theme_tokens::{HAIRLINE, SPACE_XL};
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::agents::run_state_color;
 use crate::view::text::{fit_text, fit_text_owned, format_duration, format_tokens, text_width_px};
 use crate::view::theme::{
-    ALPHA_ROW_HOVER, FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_SM, SHEET_SCRIM_ALPHA, dim,
-    edges, fg_body, fg_text, muted, over,
+    ALPHA_ROW_HOVER, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL, ICON_LG,
+    ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_SM, SHEET_SCRIM_ALPHA, dim, edges,
+    fg_body, fg_text, muted, over,
 };
-use crate::view::theme::{ICON_LG, ICON_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ScrollThumb, dot, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
@@ -64,7 +64,7 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
         .absolute(0.0, top)
         .fill(sheet_fill)
         .border(over(t().border_strong, sheet_fill), 1.0)
-        .radius_top(14.0)
+        .radius_top(RADIUS_LG)
         .clip_rounded()
         .padding(Edges::all(HAIRLINE))
         .gap(0.0)
@@ -125,20 +125,20 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
     );
     col()
         .size(Size::Grow(1.0), Size::Fixed(56.0))
-        .padding(edges(SPACE_2XL, SPACE_MD, SPACE_MD, SPACE_MD))
+        .padding(edges(SPACE_XL, SPACE_MD, SPACE_MD, SPACE_MD))
         .gap(0.0)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
                 .gap(SPACE_SM)
                 .child(
                     row()
-                        .size(Size::Fixed(10.0), Size::Fixed(24.0))
+                        .size(Size::Fixed(10.0), Size::Fixed(CONTROL_COMPACT))
                         .center()
                         .child(dot(status_color)),
                 )
-                .child(fixed_label_semibold(&title, FS_BODY, t().text, 20.0))
+                .child(fixed_label_semibold(&title, FS_BODY, t().text, LINE_H_BODY))
                 .child(spacer())
                 .then_if(active, |row_el| {
                     row_el.child(
@@ -179,9 +179,9 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
         )
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(16.0))
-                .padding(edges(SPACE_2XL_PLUS, 0.0, 0.0, 0.0))
-                .child(fixed_label(&meta, FS_SMALL, dim(), 16.0)),
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
+                .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
+                .child(fixed_label(&meta, FS_SMALL, dim(), LINE_H_SMALL)),
         )
 }
 
@@ -195,7 +195,7 @@ fn worker_sheet_output(state: &State, output: &str, card_w: f32, sheet_h: f32) -
         state,
         &blocks,
         (card_w - 48.0).max(80.0),
-        FS_LABEL,
+        FS_SMALL,
         fg_body(),
     );
     let output_total: f32 = items.iter().map(|(h, _)| *h).sum();
@@ -233,7 +233,7 @@ fn worker_sheet_output(state: &State, output: &str, card_w: f32, sheet_h: f32) -
     }
     row()
         .size(Size::Grow(1.0), Size::Fixed(output_h + 8.0))
-        .padding(edges(SPACE_XL_PLUS + HAIRLINE, SPACE_MD, 0.0, 0.0))
+        .padding(edges(SPACE_LG, SPACE_MD, 0.0, 0.0))
         .child(output_view)
 }
 
@@ -244,7 +244,7 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
     let status_color = run_state_color(run.status);
     let role = lumen_i18n::tr_source(run.role.label());
     let role = role.as_str();
-    let role_w = text_width_px(role, FS_TINY, false) + 1.0;
+    let role_w = text_width_px(role, FS_CAPTION, false) + 1.0;
     let stop_w = if active { 24.0 } else { 0.0 };
     let gaps = if active { 40.0 } else { 32.0 };
     let available = (chat_w - 12.0 - 6.0 - role_w - stop_w - gaps).max(60.0);
@@ -259,17 +259,17 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
         ],
     );
     // `fit_text` keeps a 3 % margin, so ask for that much more than the text measures.
-    let meta_nat = (text_width_px(&meta, FS_TINY, false) / 0.97).ceil() + 1.0;
+    let meta_nat = (text_width_px(&meta, FS_CAPTION, false) / 0.97).ceil() + 1.0;
     let meta_budget = (available - 60.0).max(24.0).min(meta_nat);
-    let meta_fit = fit_text_owned(meta, FS_TINY, meta_budget, false);
-    let meta_w = text_width_px(&meta_fit, FS_TINY, false) + 1.0;
+    let meta_fit = fit_text_owned(meta, FS_CAPTION, meta_budget, false);
+    let meta_w = text_width_px(&meta_fit, FS_CAPTION, false) + 1.0;
     let title = fit_text(&run.title, FS_SMALL, (available - meta_w).max(40.0), false);
     let stop_key = format!("worker.stop.{}", run.id);
     let id = run.id;
     let mut row_el =
         crate::view::widgets::press::Pressable::new(key, format!("{} {}", role, run.title)).build(
             row()
-                .size(Size::Fixed(chat_w), Size::Fixed(34.0))
+                .size(Size::Fixed(chat_w), Size::Fixed(CONTROL_LARGE))
                 .radius(RADIUS_SM)
                 .padding(Edges::xy(SPACE_SM, SPACE_XS))
                 .gap(SPACE_MD)
@@ -281,10 +281,10 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
         row_el = row_el.fill(fg_u8(ALPHA_ROW_HOVER));
     }
     row_el = row_el
-        .child(fixed_label_medium(role, FS_TINY, muted(), 15.0))
-        .child(fixed_label(&title, FS_SMALL, fg_text(), 17.0))
+        .child(fixed_label_medium(role, FS_CAPTION, muted(), LINE_H_SMALL))
+        .child(fixed_label(&title, FS_SMALL, fg_text(), LINE_H_SMALL))
         .child(spacer())
-        .child(fixed_label(&meta_fit, FS_TINY, dim(), 15.0));
+        .child(fixed_label(&meta_fit, FS_CAPTION, dim(), LINE_H_SMALL));
     if active {
         row_el = row_el.child(crate::view::widgets::controls::icon_button(
             state,
@@ -293,7 +293,7 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
                 &tr("chat.worker.stop_subagent"),
                 icons::svg(AppIcon::Stop),
             )
-            .icon_size(ICON_XS)
+            .icon_size(ICON_SM)
             .ink(muted())
             .radius(RADIUS_SM),
             move |s: &mut State| {

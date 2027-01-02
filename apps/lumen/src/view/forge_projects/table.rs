@@ -1,9 +1,11 @@
 //! The editable project table.
 
 use super::*;
-use crate::theme_tokens::SPACE_XS_PLUS;
-use crate::view::theme::ICON_SM_PLUS;
-use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM};
+use crate::theme_tokens::SPACE_XS;
+use crate::view::theme::{
+    CONTROL, CONTROL_COMPACT, FS_CAPTION, FS_SMALL, ICON_MD, ICON_SM, LINE_H_SMALL, RADIUS_SM,
+    SPACE_2XS, SPACE_MD, SPACE_SM, fg_body,
+};
 use crate::view::widgets::empty_state;
 
 pub(super) fn col_width(field: &ProjectField) -> f32 {
@@ -150,12 +152,12 @@ pub(super) fn table_view(
         } else {
             *width
         };
-        let label = fit_text(&field.name.to_uppercase(), FS_TINY, w, true);
+        let label = fit_text(&field.name.to_uppercase(), FS_CAPTION, w, true);
         header = header.child(
-            El::text(label, FS_TINY, muted())
+            El::text(label, FS_CAPTION, muted())
                 .semibold()
                 .fit_content()
-                .height(Size::Fixed(14.0)),
+                .height(Size::Fixed(LINE_H_SMALL)),
         );
     }
     header = header.child(row().size(Size::Fixed(ACTION_W), Size::Fixed(1.0)));
@@ -213,7 +215,7 @@ pub(super) fn table_view(
                         .role("text")
                         .label(format!("{} {}", field.name, project_row.title))
                         .focusable(true)
-                        .size(Size::Fixed(w), Size::Fixed(28.0))
+                        .size(Size::Fixed(w), Size::Fixed(CONTROL))
                         .border(t().ring, 1.0)
                         .fill(mix(fg_text(), t().surface, 2.0))
                         .radius(RADIUS_SM)
@@ -248,7 +250,7 @@ pub(super) fn table_view(
         row_el
             .child(
                 row()
-                    .size(Size::Fixed(ACTION_W), Size::Fixed(24.0))
+                    .size(Size::Fixed(ACTION_W), Size::Fixed(CONTROL_COMPACT))
                     .align(Align::Center)
                     .justify(Justify::End)
                     .child(crate::view::widgets::controls::icon_button(
@@ -258,7 +260,7 @@ pub(super) fn table_view(
                             &tr("forge.projects.open_item"),
                             EXTERNAL_LINK,
                         )
-                        .icon_size(ICON_SM_PLUS)
+                        .icon_size(ICON_MD)
                         .ink(if ext_hover { fg_text() } else { muted() })
                         .fill(if ext_hover {
                             fg_u8(ALPHA_SOFT)
@@ -275,7 +277,7 @@ pub(super) fn table_view(
     if let Some(field) = group_field {
         let groups = group_rows(&rows, field);
         for (gi, (label, bucket)) in groups.into_iter().enumerate() {
-            let shown = fit_text(&label, FS_TINY, inner - 48.0, true);
+            let shown = fit_text(&label, FS_CAPTION, inner - 48.0, true);
             let count = format!("{}", bucket.len());
             content = content.child(
                 row()
@@ -289,12 +291,12 @@ pub(super) fn table_view(
                     .fill(mix(muted(), t().surface, 7.0))
                     .border(over(divider(), t().surface), 1.0)
                     .child(
-                        El::text(shown, FS_TINY, fg_body())
+                        El::text(shown, FS_CAPTION, fg_body())
                             .semibold()
                             .fit_content()
-                            .height(Size::Fixed(14.0)),
+                            .height(Size::Fixed(LINE_H_SMALL)),
                     )
-                    .child(text_line(count, FS_TINY, muted(), 14.0)),
+                    .child(text_line(count, FS_CAPTION, muted(), LINE_H_SMALL)),
             );
             content_h += GROUP_H;
             for (index, project_row) in &bucket {
@@ -344,8 +346,8 @@ pub(super) fn cell_value(
         );
         crate::view::widgets::press::Pressable::new(key.clone(), project_row.title.clone())
             .frame(row())
-            .size(Size::Fixed(width), Size::Fixed(24.0))
-            .gap(SPACE_XS_PLUS)
+            .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
+            .gap(SPACE_XS)
             .align(Align::Center)
             .on_press(move |s: &mut State| s.projects_open_row(row_index))
             .child(El::icon(
@@ -369,10 +371,10 @@ pub(super) fn cell_value(
             _ => project_row.assignees.clone(),
         };
         if people.is_empty() {
-            text_line("", FS_SMALL, dim(), 16.0)
+            text_line("", FS_SMALL, dim(), LINE_H_SMALL)
         } else {
             let mut stack = row()
-                .size(Size::Fixed(width), Size::Fixed(22.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
                 .gap(SPACE_2XS)
                 .align(Align::Center);
             for login in people.iter().take(3) {
@@ -381,9 +383,9 @@ pub(super) fn cell_value(
             if people.len() > 3 {
                 stack = stack.child(text_line(
                     format!("+{}", people.len() - 3),
-                    FS_TINY,
+                    FS_CAPTION,
                     muted(),
-                    14.0,
+                    LINE_H_SMALL,
                 ));
             }
             stack
@@ -410,14 +412,14 @@ pub(super) fn cell_value(
             _ => (String::new(), muted()),
         };
         if label.is_empty() {
-            text_line("-", FS_SMALL, dim(), 16.0)
+            text_line("-", FS_SMALL, dim(), LINE_H_SMALL)
         } else {
             option_chip(&label, color, inner_w)
         }
     } else {
         let text = field_text(project_row, field);
         if text.is_empty() {
-            text_line("-", FS_SMALL, dim(), 16.0)
+            text_line("-", FS_SMALL, dim(), LINE_H_SMALL)
         } else {
             let shown = fit_text(&text, FS_SMALL, inner_w, false);
             El::text(shown, FS_SMALL, fg_body())
@@ -439,7 +441,7 @@ pub(super) fn cell_value(
         )
         .frame(row())
         .checked(editing)
-        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .fill(fill)
         .radius(RADIUS_SM)
         .padding(edges(SPACE_2XS, 0.0, SPACE_2XS, 0.0))
@@ -448,7 +450,7 @@ pub(super) fn cell_value(
         .child(content)
     } else {
         row()
-            .size(Size::Fixed(width), Size::Fixed(28.0))
+            .size(Size::Fixed(width), Size::Fixed(CONTROL))
             .align(Align::Center)
             .child(content)
     }

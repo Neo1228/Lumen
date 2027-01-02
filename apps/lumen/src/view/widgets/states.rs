@@ -6,15 +6,15 @@
 
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::ICON_LG;
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_XS, TextRole, dim, edges,
-    fg_text, muted,
+    CONTROL_COMPACT, FS_BODY, FS_CAPTION, FS_SMALL, ICON_LG, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
+    SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TextRole, dim, edges, fg_text, muted,
+    reading_height, reading_line,
 };
 
 /// Skeleton row height and gap.
 pub(in crate::view) const SKELETON_ROW_H: f32 = 12.0;
-pub(in crate::view) const SKELETON_GAP: f32 = 10.0;
+pub(in crate::view) const SKELETON_GAP: f32 = SPACE_MD;
 /// Loading mark size.
 const SPINNER_SIZE: f32 = ICON_LG;
 
@@ -31,7 +31,7 @@ pub(in crate::view) fn loading_row(label: &str, width: f32, height: f32) -> El {
         .label(label)
         .size(Size::Fixed(width), Size::Fixed(height))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(spinner())
         .child(
             El::text(label, FS_SMALL, muted())
@@ -48,7 +48,7 @@ pub(in crate::view) fn inline_empty(title: &str, hint: &str, width: f32) -> El {
     let hint_lines: Vec<String> = if hint.is_empty() {
         Vec::new()
     } else {
-        wrap_to_width(hint, small.size, (width - 2.0 * SPACE_MD).max(80.0), false)
+        crate::view::text::wrap_help(hint, small.size, (width - 2.0 * SPACE_MD).max(80.0))
     };
     let title_w = (width - 2.0 * SPACE_MD).max(80.0);
     let mut title_lines = wrap_to_width(title, line.size, title_w, false);
@@ -60,7 +60,7 @@ pub(in crate::view) fn inline_empty(title: &str, hint: &str, width: f32) -> El {
     let hint_h = if hint_lines.is_empty() {
         0.0
     } else {
-        SPACE_XS + small.line * hint_lines.len() as f32
+        SPACE_XS + reading_height(small.size, hint_lines.len())
     };
     let mut body = col()
         .key("empty.inline")
@@ -86,13 +86,14 @@ pub(in crate::view) fn inline_empty(title: &str, hint: &str, width: f32) -> El {
     if !hint_lines.is_empty() {
         let mut block = col().align(Align::Center).size(
             Size::Fixed(width - 2.0 * SPACE_MD),
-            Size::Fixed(small.line * hint_lines.len() as f32),
+            Size::Fixed(reading_height(small.size, hint_lines.len())),
         );
+        let line_h = reading_line(small.size, hint_lines.len());
         for text in hint_lines {
             block = block.child(
                 El::text(text, small.size, dim())
                     .fit_content()
-                    .height(Size::Fixed(small.line)),
+                    .height(Size::Fixed(line_h)),
             );
         }
         body = body.gap(SPACE_XS).child(block);
@@ -109,7 +110,7 @@ pub(in crate::view) fn loading_pane(label: &str, width: f32, height: f32) -> El 
         .label(label)
         .size(Size::Fixed(width), Size::Fixed(height))
         .center()
-        .gap(10.0)
+        .gap(SPACE_MD)
         .child(spinner())
         .child(
             El::text(label, FS_SMALL, muted())
@@ -133,7 +134,7 @@ fn skeleton_rows(count: usize, width: f32) -> El {
     let mut block = col()
         .key("loading.skeleton")
         .size(Size::Fixed(width), Size::Auto)
-        .padding(edges(12.0, 8.0, 12.0, 8.0))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .gap(SKELETON_GAP);
     let inner = (width - 24.0).max(40.0);
     for index in 0..count {
@@ -169,18 +170,18 @@ pub(in crate::view) fn empty_state(
         .enter(super::enter::state_swap(&format!("empty.state:{title}")))
         .size(Size::Fixed(width), Size::Fixed(height))
         .center()
-        .gap(6.0);
+        .gap(SPACE_XS);
     body = body.child(
         El::text(title, FS_BODY, muted())
             .fit_content()
             .height(Size::Fixed(20.0)),
     );
-    for line in wrap_to_width(hint, FS_TINY, (width - 32.0).max(80.0), false)
+    for line in crate::view::text::wrap_help(hint, FS_CAPTION, (width - 32.0).max(80.0))
         .into_iter()
         .take(4)
     {
         body = body.child(
-            El::text(line, FS_TINY, dim())
+            El::text(line, FS_CAPTION, dim())
                 .fit_content()
                 .height(Size::Fixed(16.0)),
         );
@@ -189,8 +190,8 @@ pub(in crate::view) fn empty_state(
         body = body.child(
             row()
                 .button(key, label)
-                .size(Size::Auto, Size::Fixed(24.0))
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .size(Size::Auto, Size::Fixed(CONTROL_COMPACT))
+                .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                 .fill(Color::TRANSPARENT)
                 .fade_fill()
                 .radius(RADIUS_MD)
@@ -220,30 +221,35 @@ pub(in crate::view) fn panel_note(
 ) -> El {
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(16.0, 24.0, 16.0, 0.0))
-        .gap(6.0)
+        .padding(edges(SPACE_XL, SPACE_3XL, SPACE_XL, 0.0))
+        .gap(SPACE_XS)
         .child(
             El::text(title, FS_SMALL, fg_text())
                 .medium()
-                .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         );
-    for line in wrap_to_width(detail, FS_TINY, (width - 32.0).max(80.0), false)
+    for line in crate::view::text::wrap_help(detail, FS_CAPTION, (width - 32.0).max(80.0))
         .into_iter()
         .take(8)
     {
-        body =
-            body.child(El::text(line, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)));
+        body = body.child(
+            El::text(line, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+        );
     }
     if let Some((key, label, press)) = action {
         body = body.child(
             crate::view::widgets::press::Pressable::new(key, label)
                 .frame(row())
-                .size(Size::Fixed(64.0), Size::Fixed(24.0))
+                .size(Size::Fixed(64.0), Size::Fixed(CONTROL_COMPACT))
                 .border(t().border, 1.0)
                 .radius(RADIUS_MD)
                 .center()
                 .on_press(move |s: &mut State| press(s))
-                .child(El::text(label, FS_TINY, fg_text()).medium().fit_content()),
+                .child(
+                    El::text(label, FS_CAPTION, fg_text())
+                        .medium()
+                        .fit_content(),
+                ),
         );
     }
     body
