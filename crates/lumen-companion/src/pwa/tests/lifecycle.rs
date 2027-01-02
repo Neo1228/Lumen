@@ -36,6 +36,34 @@ fn slow_trickle_hits_total_request_deadline() -> Result<(), String> {
     }
 }
 
+/// A signal makes a read with a time limit fail with "interrupted"; the bytes still come.
+#[test]
+fn a_read_that_a_signal_interrupts_is_read_again() {
+    struct Interrupted {
+        once: bool,
+        rest: &'static [u8],
+    }
+    impl std::io::Read for Interrupted {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if std::mem::take(&mut self.once) {
+                return Err(std::io::ErrorKind::Interrupted.into());
+            }
+            self.rest.read(buf)
+        }
+    }
+    impl crate::pwa::http::HttpIo for Interrupted {
+        fn set_read_timeout(&self, _timeout: Option<Duration>) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut stream = Interrupted {
+        once: true,
+        rest: b"GET / HTTP/1.1\r\nHost: x\r\n\r\n",
+    };
+    let read = read_request_within(&mut stream, Duration::from_secs(5));
+    assert_eq!(read.map(drop).map_err(|err| err.status), Ok(()));
+}
+
 #[test]
 fn stop_wakes_blocking_accept_and_closes_listener() -> Result<(), String> {
     let (_dir, server) = start_test_server("stop-wake")?;

@@ -200,21 +200,27 @@ fn read_before<S: HttpIo>(
     buf: &mut [u8],
     deadline: Instant,
 ) -> Result<usize, HttpError> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err(timeout());
-    }
-    let _ = stream.set_read_timeout(Some(remaining));
-    stream.read(buf).map_err(|err| {
-        if matches!(
-            err.kind(),
-            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-        ) {
-            timeout()
-        } else {
-            HttpError::bad_request("read failed")
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(timeout());
         }
-    })
+        let _ = stream.set_read_timeout(Some(remaining));
+        match stream.read(buf) {
+            Ok(read) => return Ok(read),
+            // A signal: a read with a time limit is not taken up again by the system.
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Err(timeout());
+            }
+            Err(_) => return Err(HttpError::bad_request("read failed")),
+        }
+    }
 }
 
 pub(crate) fn read_request<S: HttpIo>(stream: &mut S) -> Result<Request, HttpError> {
