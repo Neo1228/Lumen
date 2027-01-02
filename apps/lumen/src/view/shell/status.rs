@@ -152,7 +152,11 @@ fn icon_button(
     let hovered = is_hovered(state, key);
     let lit = hovered || active;
     row()
-        .button(key, label)
+        .key(key)
+        .role("button")
+        .control()
+        .label(label)
+        .focusable(true)
         .size(Size::Fixed(ICON_BTN), Size::Fixed(ICON_BTN))
         .center()
         .on_press(press)
@@ -195,7 +199,11 @@ fn segment_toggle(
         0.0
     });
     let mut el = row()
-        .button(key, label)
+        .key(key)
+        .role("button")
+        .control()
+        .label(label)
+        .focusable(true)
         .size(Size::Fixed(w), Size::Fixed(CHIP_H))
         .radius(RADIUS_SM)
         .padding(edges(CHIP_PAD, 0.0, CHIP_PAD, 0.0))
@@ -275,7 +283,11 @@ fn attention_pill(state: &State) -> Option<El> {
         );
     Some(
         row()
-            .button(key, label)
+            .key(key)
+            .role("button")
+            .control()
+            .label(label)
+            .focusable(true)
             .size(
                 Size::Fixed(2.0 * 6.0 + 12.0 + 4.0 + count_w),
                 Size::Fixed(CHIP_H),
@@ -410,6 +422,20 @@ fn plugin_chips(state: &State, mut bar: El, right: bool) -> El {
     bar
 }
 
+/// A status glyph in its 20 px box, with a wash while the button around it is hovered.
+fn glyph_box(glyph: &'static str, hovered: bool, ink: Color) -> El {
+    row()
+        .size(Size::Fixed(20.0), Size::Fixed(LINE_H_SMALL))
+        .radius(RADIUS_SM)
+        .fill(if hovered {
+            fg_u8(ALPHA_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .center()
+        .child(El::icon(glyph, SEG_ICON, ink))
+}
+
 pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
     let hovered_files = is_hovered(state, "status.files");
     let cwd = state.cwd_display();
@@ -423,26 +449,19 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
     // Left: cwd folder button, then the usage segment.
     bar = bar.child(
         row()
-            .button("status.files", cwd_label)
+            .key("status.files")
+            .role("button")
+            .control()
+            .label(cwd_label)
+            .focusable(true)
             .size(Size::Fixed(ICON_BTN), Size::Fixed(ICON_BTN))
             .center()
             .on_press(|s: &mut State| s.show_files())
-            .child(
-                row()
-                    .size(Size::Fixed(20.0), Size::Fixed(LINE_H_SMALL))
-                    .radius(RADIUS_SM)
-                    .fill(if hovered_files {
-                        fg_u8(ALPHA_HOVER)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .center()
-                    .child(El::icon(
-                        icons::svg(AppIcon::FolderOpen),
-                        SEG_ICON,
-                        if hovered_files { fg_text() } else { muted() },
-                    )),
-            ),
+            .child(glyph_box(
+                icons::svg(AppIcon::FolderOpen),
+                hovered_files,
+                if hovered_files { fg_text() } else { muted() },
+            )),
     );
     let providers = provider_usage(state);
     if state.pane_prefs().status_show_usage && !providers.is_empty() {
@@ -576,22 +595,11 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
                 .size(Size::Fixed(ICON_BTN), Size::Fixed(ICON_BTN))
                 .center()
                 .on_press(|s: &mut State| s.toggle_pet_visible())
-                .child(
-                    row()
-                        .size(Size::Fixed(20.0), Size::Fixed(LINE_H_SMALL))
-                        .radius(RADIUS_SM)
-                        .fill(if hovered {
-                            fg_u8(ALPHA_HOVER)
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .center()
-                        .child(El::icon(
-                            icons::svg(AppIcon::Bot),
-                            SEG_ICON,
-                            if visible || hovered { fg_text() } else { dim() },
-                        )),
-                ),
+                .child(glyph_box(
+                    icons::svg(AppIcon::Bot),
+                    hovered,
+                    if visible || hovered { fg_text() } else { dim() },
+                )),
         );
     }
     if state.pane_prefs().status_show_resources {

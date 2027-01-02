@@ -5,7 +5,6 @@ use crate::theme_tokens::{SPACE_2XS, SPACE_SM};
 use crate::view::theme::{
     CONTROL_INNER, FS_BODY, FS_SMALL, ICON_MD, ICON_SM, LINE_H_BODY, LINE_H_SMALL,
 };
-use crate::view::widgets::ElExt as _;
 use crate::view::widgets::line_label;
 
 /// The seconds a settled turn's process folds under, `None` while it runs or without tool calls.
@@ -128,14 +127,18 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         }
         return (META_TOGGLE_H, toggle);
     }
+    let color = if hovered { fg_text() } else { dim() };
     if single_line {
-        let color = if hovered { fg_text() } else { dim() };
         let budget = (line_w - if succeeded { 18.0 } else { 0.0 } - latest_w - 4.0).max(40.0);
         let label = fit_text(sentence, FS_BODY, budget, false);
         let label_w = (text_width_px(&label, FS_BODY, false) + 1.0).ceil();
         let mut toggle = row()
-            .button(toggle_key, sentence)
+            .key(toggle_key)
+            .role("button")
+            .control()
+            .label(sentence)
             .checked(expanded)
+            .focusable(true)
             .size(Size::Grow(1.0), Size::Fixed(META_TOGGLE_H))
             .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
             .gap(SPACE_SM)
@@ -156,7 +159,6 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         return (META_TOGGLE_H, toggle);
     }
     let height = META_TOGGLE_H + (lines.len().saturating_sub(1)) as f32 * 20.0;
-    let color = if hovered { fg_text() } else { dim() };
     let mut text = col()
         .size(Size::Grow(1.0), Size::Fixed(height - 4.0))
         .gap(0.0);
@@ -164,8 +166,12 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         text = text.child(line_label(line, FS_BODY, color));
     }
     let mut toggle = row()
-        .button(toggle_key, sentence)
+        .key(toggle_key)
+        .role("button")
+        .control()
+        .label(sentence)
         .checked(expanded)
+        .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(height))
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
         .gap(SPACE_SM)
