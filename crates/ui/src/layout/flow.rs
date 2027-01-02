@@ -5,6 +5,7 @@ use super::{Inherit, LayoutCx, layout_node};
 use crate::el::{El, NodeKind};
 use crate::geometry::{Align, Direction, Justify, Position, Rect, Size};
 use crate::style::TextSpec;
+use lumen_input::spans::{self, Count};
 
 pub(super) fn layout_children(
     el: &El,
@@ -398,6 +399,7 @@ pub(crate) fn intrinsic_width(el: &El) -> f32 {
 
 /// Natural width of `el`; a wrapping text is no wider than a known `width_hint`.
 fn intrinsic_width_in(el: &El, width_hint: Option<f32>) -> f32 {
+    spans::count(Count::Sized);
     match &el.kind {
         NodeKind::Text(spec) => {
             let natural = natural_width(spec);
@@ -419,6 +421,7 @@ fn intrinsic_width_in(el: &El, width_hint: Option<f32>) -> f32 {
 /// Natural height of `el`. A wrapping text with a known `width_hint` is as high
 /// as its wrapped lines.
 fn intrinsic_height(el: &El, width_hint: Option<f32>) -> f32 {
+    spans::count(Count::Sized);
     match &el.kind {
         NodeKind::Text(spec) => {
             let line_height = crate::scale::line_height(spec.size);

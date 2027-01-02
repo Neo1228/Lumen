@@ -3,7 +3,10 @@
 
 use std::time::{Duration, Instant};
 
+use lumen_input::spans::{Count, Span, Spans};
 use serde_json::{Value, json};
+
+const COUNT: usize = 16;
 
 /// One measured part of a frame, in report order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,8 +15,18 @@ pub(crate) enum Stage {
     Input,
     /// Tick, state sync and building the view tree.
     Update,
+    /// `Runtime::commit`: the view function and the walk over its tree (inside `update`).
+    View,
     /// Motion steps, layout and scene building.
+    Scene,
+    /// Placing and sizing elements, without paint list and text shaping.
     Layout,
+    /// Pushing the scene's primitives and hit targets.
+    PaintList,
+    /// Shaping text: measure-cache misses and new renderer buffers.
+    Shaping,
+    /// `Layout` plus `Shaping`: what layout reuse could remove at most.
+    LayoutShaping,
     /// Hover, cursor, input-method and accessibility sync after the scene.
     Sync,
     /// Hashing and scaling the scene, shaping text, filling buffers, encoding passes.
@@ -28,13 +41,20 @@ pub(crate) enum Stage {
     Total,
     /// A key press to the return of `present` of the first frame drawn after it.
     KeyToFrame,
+    /// `Input` plus `Total` less `Acquire`: the processor's own time for one frame.
+    Work,
 }
 
 impl Stage {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; COUNT] = [
         Self::Input,
         Self::Update,
+        Self::View,
+        Self::Scene,
         Self::Layout,
+        Self::PaintList,
+        Self::Shaping,
+        Self::LayoutShaping,
         Self::Sync,
         Self::Prepare,
         Self::Acquire,
@@ -42,13 +62,19 @@ impl Stage {
         Self::Present,
         Self::Total,
         Self::KeyToFrame,
+        Self::Work,
     ];
 
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Input => "input",
             Self::Update => "update",
+            Self::View => "view",
+            Self::Scene => "scene",
             Self::Layout => "layout",
+            Self::PaintList => "paint_list",
+            Self::Shaping => "shaping",
+            Self::LayoutShaping => "layout+shaping",
             Self::Sync => "sync",
             Self::Prepare => "prepare",
             Self::Acquire => "acquire",
@@ -56,6 +82,7 @@ impl Stage {
             Self::Present => "present",
             Self::Total => "total",
             Self::KeyToFrame => "key_to_frame",
+            Self::Work => "work",
         }
     }
 }
@@ -101,12 +128,20 @@ impl Marks {
         presented: Instant,
         input: Duration,
         key: Option<Instant>,
-    ) -> [Option<Duration>; 10] {
+        spans: Spans,
+    ) -> [Option<Duration>; COUNT] {
         let span = |from: Instant, to: Instant| to.saturating_duration_since(from);
         Stage::ALL.map(|stage| match stage {
             Stage::Input => (!input.is_zero()).then_some(input),
             Stage::Update => Some(span(self.start, self.committed)),
-            Stage::Layout => Some(span(self.committed, self.built)),
+            Stage::View => Some(spans.time[Span::View as usize]),
+            Stage::Scene => Some(span(self.committed, self.built)),
+            Stage::Layout => Some(spans.time[Span::Layout as usize]),
+            Stage::PaintList => Some(spans.time[Span::Paint as usize]),
+            Stage::Shaping => Some(spans.time[Span::Shape as usize]),
+            Stage::LayoutShaping => {
+                Some(spans.time[Span::Layout as usize] + spans.time[Span::Shape as usize])
+            }
             Stage::Sync => Some(span(self.built, self.advanced)),
             Stage::Prepare => {
                 Some(span(self.advanced, self.acquiring) + span(self.acquired, self.encoded))
@@ -116,6 +151,10 @@ impl Marks {
             Stage::Present => Some(span(self.rendered, presented)),
             Stage::Total => Some(span(self.start, presented)),
             Stage::KeyToFrame => key.map(|at| span(at, presented)),
+            Stage::Work => Some(
+                (input + span(self.start, presented))
+                    .saturating_sub(span(self.acquiring, self.acquired)),
+            ),
         })
     }
 }
@@ -128,6 +167,8 @@ pub(crate) struct Summary {
     pub(crate) p95: f64,
     pub(crate) p99: f64,
     pub(crate) worst: f64,
+    /// All samples added up.
+    pub(crate) sum: f64,
     pub(crate) buckets: [usize; BUCKETS_MS.len() + 1],
 }
 
@@ -159,6 +200,7 @@ pub(crate) fn summarize(samples: &[u32]) -> Option<Summary> {
         p95: percentile(&sorted, 95),
         p99: percentile(&sorted, 99),
         worst: percentile(&sorted, 100),
+        sum: sorted.iter().map(|&us| f64::from(us) / 1000.0).sum(),
         buckets,
     })
 }
@@ -167,13 +209,15 @@ pub(crate) fn summarize(samples: &[u32]) -> Option<Summary> {
 #[derive(Debug, Default)]
 pub(crate) struct Section {
     pub(crate) name: String,
-    samples: [Vec<u32>; 10],
+    samples: [Vec<u32>; COUNT],
     pub(crate) frames: u64,
     /// Redraws that ran the frame but had nothing new to present.
     pub(crate) unchanged: u64,
     /// Redraws the system gave no image for (occluded window or timeout).
     pub(crate) missed: u64,
     pub(crate) seconds: f64,
+    /// Work counted over all frames, indexed by `lumen_input::spans::Count`.
+    pub(crate) counts: [u64; 3],
 }
 
 impl Section {
@@ -184,8 +228,11 @@ impl Section {
         }
     }
 
-    pub(crate) fn add(&mut self, stages: [Option<Duration>; 10]) {
+    pub(crate) fn add(&mut self, stages: [Option<Duration>; COUNT], counts: [u64; 3]) {
         self.frames += 1;
+        for (total, count) in self.counts.iter_mut().zip(counts) {
+            *total += count;
+        }
         for (samples, value) in self.samples.iter_mut().zip(stages) {
             if let Some(value) = value {
                 samples.push(u32::try_from(value.as_micros()).unwrap_or(u32::MAX));
@@ -207,9 +254,14 @@ impl Section {
             "\n[{}] {:.1} s, {} frames, {} unchanged, {} missed",
             self.name, self.seconds, self.frames, self.unchanged, self.missed
         );
+        let [nodes, sized, shaped] = self.counts;
+        let _ = writeln!(
+            out,
+            "counted: {nodes} nodes laid out, {sized} sizes computed, {shaped} texts shaped"
+        );
         let _ = write!(
             out,
-            "{:<13}{:>7}{:>9}{:>9}{:>9}{:>9}  ",
+            "{:<15}{:>7}{:>9}{:>9}{:>9}{:>9}  ",
             "stage (ms)", "n", "median", "p95", "p99", "worst"
         );
         for bound in BUCKETS_MS {
@@ -219,7 +271,7 @@ impl Section {
         for (stage, s) in self.summaries() {
             let _ = write!(
                 out,
-                "{:<13}{:>7}{:>9.3}{:>9.3}{:>9.3}{:>9.3}  ",
+                "{:<15}{:>7}{:>9.3}{:>9.3}{:>9.3}{:>9.3}  ",
                 stage.name(),
                 s.count,
                 s.median,
@@ -244,6 +296,7 @@ impl Section {
                     "p95_ms": s.p95,
                     "p99_ms": s.p99,
                     "worst_ms": s.worst,
+                    "sum_ms": s.sum,
                     "histogram": s.buckets,
                 });
                 (stage.name().to_owned(), value)
@@ -255,6 +308,11 @@ impl Section {
             "frames": self.frames,
             "unchanged": self.unchanged,
             "missed": self.missed,
+            "counts": {
+                "nodes": self.counts[Count::Nodes as usize],
+                "sized": self.counts[Count::Sized as usize],
+                "shaped": self.counts[Count::Shaped as usize],
+            },
             "stages": stages,
         })
     }
@@ -317,15 +375,37 @@ mod tests {
             encoded: at(12),
             rendered: at(13),
         };
-        let stages = marks.stages(at(14), Duration::from_millis(2), Some(at(0)));
+        let mut spans = Spans::default();
+        spans.time[Span::View as usize] = Duration::from_millis(1);
+        spans.time[Span::Layout as usize] = Duration::from_millis(1);
+        spans.time[Span::Shape as usize] = Duration::from_millis(1);
+        let stages = marks.stages(at(14), Duration::from_millis(2), Some(at(0)), spans);
         let ms: Vec<_> = stages.iter().map(|s| s.map(|d| d.as_millis())).collect();
-        let expected = [2, 1, 2, 1, 4, 4, 1, 1, 14, 14].map(Some);
+        let expected = [2, 1, 1, 2, 1, 0, 1, 2, 1, 4, 4, 1, 1, 14, 14, 12].map(Some);
         assert_eq!(ms, expected);
         // Every stage inside the redraw adds up to the total.
-        let inside: u128 = ms[1..8].iter().flatten().sum();
-        assert_eq!(Some(inside), ms[8]);
-        let idle = marks.stages(at(14), Duration::ZERO, None);
-        assert_eq!((idle[0], idle[9]), (None, None));
+        let at_stage = |stage: Stage| ms[stage as usize];
+        let inside: u128 = [
+            Stage::Update,
+            Stage::Scene,
+            Stage::Sync,
+            Stage::Prepare,
+            Stage::Acquire,
+            Stage::Submit,
+            Stage::Present,
+        ]
+        .into_iter()
+        .filter_map(at_stage)
+        .sum();
+        assert_eq!(Some(inside), at_stage(Stage::Total));
+        let idle = marks.stages(at(14), Duration::ZERO, None, Spans::default());
+        assert_eq!(
+            (
+                idle[Stage::Input as usize],
+                idle[Stage::KeyToFrame as usize]
+            ),
+            (None, None)
+        );
     }
 
     #[test]
@@ -333,11 +413,13 @@ mod tests {
         let mut section = Section::new("typing");
         let start = Instant::now();
         let presented = start + Duration::from_millis(3);
-        section.add(Marks::at(start).stages(presented, Duration::ZERO, Some(start)));
+        let stages =
+            Marks::at(start).stages(presented, Duration::ZERO, Some(start), Spans::default());
+        section.add(stages, [4, 5, 6]);
         section.unchanged = 2;
         let text = text_report("test", std::slice::from_ref(&section));
         assert!(text.contains("[typing] 0.0 s, 1 frames, 2 unchanged, 0 missed"));
-        assert!(text.contains("key_to_frame       1    3.000"), "{text}");
+        assert!(text.contains("key_to_frame         1    3.000"), "{text}");
         assert!(
             !text.contains("\ninput "),
             "a stage with no sample has no row"
@@ -347,5 +429,6 @@ mod tests {
         assert_eq!(stages["key_to_frame"]["median_ms"], 3.0);
         assert_eq!(stages["total"]["count"], 1);
         assert!(stages["input"].is_null());
+        assert_eq!(json["sections"][0]["counts"]["shaped"], 6);
     }
 }

@@ -5,6 +5,8 @@ use std::iter::Rev;
 use std::slice::IterMut;
 use std::sync::Arc;
 
+use lumen_input::spans::{self, Span};
+
 use crate::el::{El, MAX_TREE_DEPTH, NodeKind};
 use crate::geometry::{Color, Rect};
 use crate::layout::LayoutCx;
@@ -17,6 +19,7 @@ use crate::scene::{HitTarget, RectPrimitive, build_scene_into};
 
 impl<S: 'static> Runtime<S> {
     pub(super) fn commit(&mut self) {
+        let _span = spans::span(Span::View);
         self.sync_text_measure_context();
         let mut cx = Cx::<S>::new(self.theme);
         let mut tree = (self.view)(&self.state, &mut cx);
@@ -82,6 +85,7 @@ impl<S: 'static> Runtime<S> {
             }
         }
 
+        let _span = spans::span(Span::Paint);
         self.paint_hover_overlay();
         self.paint_focus_ring();
         self.paint_scrollbars();

@@ -3,6 +3,7 @@ use std::time::Instant;
 use glyphon::{
     Attrs, Buffer, Color as TextColor, Metrics, Resolution, Shaping, Style, TextArea, Weight,
 };
+use lumen_input::spans::{self, Count, Span};
 
 use crate::error::{RenderError, Result};
 use crate::fonts::font_system;
@@ -227,6 +228,8 @@ impl Renderer {
                 cached.generation = generation;
                 continue;
             }
+            let _span = spans::span(Span::Shape);
+            spans::count(Count::Shaped);
             let font_size = safe_font_size(text.size);
             let line_height = lumen_ui::scale::line_height(font_size).max(font_size);
             let family = text.family.as_deref().or_else(|| {

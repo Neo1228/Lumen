@@ -3,6 +3,8 @@ use glyphon::{Attrs, Buffer, Metrics, Shaping, TextBounds, Weight};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use lumen_input::spans::{self, Count, Span};
+
 use crate::fonts::{family_for, font_system, ui_family_override};
 use crate::hash::{KeyState, fnv_bytes};
 use lumen_ui::{Color, FontWeight, RoundedClip, Scene, TextPrimitive};
@@ -87,6 +89,8 @@ thread_local! {
 }
 
 fn shape_width(text: &str, size: f32, mono: bool, weight: u16, family: Option<&str>) -> f32 {
+    let _span = spans::span(Span::Shape);
+    spans::count(Count::Shaped);
     MEASURE.with(|state| state.borrow_mut().width(text, size, mono, weight, family))
 }
 

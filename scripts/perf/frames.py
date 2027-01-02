@@ -28,13 +28,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = "frame-stats-model"
 STAGES = [
-    "input", "update", "layout", "sync", "prepare", "acquire", "submit", "present",
-    "total", "key_to_frame",
+    "input", "update", "view", "scene", "layout", "paint_list", "shaping", "layout+shaping",
+    "sync", "prepare", "acquire", "submit", "present", "total", "key_to_frame", "work",
 ]
 TRANSCRIPT_TURNS = 8
 STREAM_DELTAS = 500
 STREAM_PAUSE_S = 0.02
 FILE_LINES = 30_000
+LONG_CHAT_MESSAGES = 500
+CHANGED_FILES = 2_000
 RUN_TIMEOUT_S = 240
 # GPU settings the app can try while it is being measured (`window/gpu.rs`).
 TRIALS = ("latency1", "memory", "adapter")
@@ -125,6 +127,12 @@ def scenario():
     steps.append({"repeat": 10, "steps": [
         {"key": "OpenSettings"}, {"wait_ms": 700}, {"key": "Escape"}, {"wait_ms": 700},
     ]})
+    # The window grown and shrunk, one size a frame.
+    steps += [{"section": "resize"}]
+    for _ in range(4):
+        for at in list(range(0, 20)) + list(range(20, 0, -1)):
+            steps.append({"resize": [1100 + at * 16, 760 + at * 6], "every_ms": 16})
+    steps += [{"wait_ms": 500}]
     steps += [{"section": ""}, {"key": "QuickOpen"}, {"wait_ms": 1500}]
     steps += [{"type": "large.rs", "every_ms": 30}, {"wait_ms": 1000}, enter, {"wait_ms": 2000}]
     steps += [{"section": "scroll_file"}]
@@ -132,6 +140,53 @@ def scenario():
         steps.append({"wheel": {"at": [0.5, 0.5], "dy": dy}, "count": 180, "every_ms": 16})
     steps += [{"wait_ms": 1000}, {"section": ""}, {"quit": True}]
     return {"steps": steps}
+
+
+def wheel(x, y, dy, count=180):
+    return {"wheel": {"at": [x, y], "dy": dy}, "count": count, "every_ms": 16}
+
+
+def long_chat_scenario():
+    """A stored chat of many messages: scrolled, then typed into."""
+    steps = [{"wait_ms": 4000}, {"click": "composer"}, {"wait_ms": 1000}]
+    steps += [{"section": "scroll_500"}]
+    steps += [wheel(0.5, 0.4, 40), wheel(0.5, 0.4, -40), {"wait_ms": 1000}, {"section": ""}]
+    steps += [wheel(0.5, 0.4, -4000, 10), {"wait_ms": 500}, {"click": "composer"}]
+    steps += [{"section": "typing_500"}]
+    steps += [{"type": "the quick brown fox jumps over the lazy dog " * 3, "every_ms": 83}]
+    steps += [{"wait_ms": 1000}, {"section": ""}, {"quit": True}]
+    return {"steps": steps}
+
+
+def source_control_scenario():
+    """A repository with many changed files: the panel opened, scrolled, and typed beside."""
+    steps = [{"wait_ms": 4000}, {"section": "scm_open"}]
+    steps += [{"click": "inspector.tab.source-control"}, {"wait_ms": 4000}]
+    steps += [{"section": "scm_scroll"}]
+    steps += [wheel(0.88, 0.6, -40), wheel(0.88, 0.6, 40), {"wait_ms": 1000}]
+    steps += [{"section": ""}, {"click": "composer"}, {"section": "scm_typing"}]
+    steps += [{"type": "the quick brown fox jumps over the lazy dog " * 3, "every_ms": 83}]
+    steps += [{"wait_ms": 1000}, {"section": ""}, {"quit": True}]
+    return {"steps": steps}
+
+
+def write_repository(folder):
+    folder.mkdir()
+    for i in range(CHANGED_FILES):
+        (folder / f"file_{i:04}.rs").write_text(f"pub const VALUE_{i}: u64 = {i};\n")
+    git = ["git", "-C", str(folder), "-c", "user.name=frames", "-c", "user.email=f@localhost"]
+    for command in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "files"]):
+        subprocess.run(git + command, check=True)
+    for i in range(CHANGED_FILES):
+        (folder / f"file_{i:04}.rs").write_text(f"pub const VALUE_{i}: u64 = {i + 1};\n")
+
+
+def long_chat():
+    messages = []
+    for i in range(LONG_CHAT_MESSAGES // 2):
+        messages.append({"role": "user", "text": f"question {i} about the window"})
+        messages.append({"role": "assistant", "text": paragraph(i)})
+    return messages
 
 
 def write_workspace(folder):
@@ -149,13 +204,13 @@ def write_workspace(folder):
     (folder / "large.rs").write_text("\n".join(lines))
 
 
-def choose_model(data):
+def choose_model(data, messages=()):
     """Make this script's server the picked model. Left to itself the app picks an agent CLI
     it finds on the machine, which answers (or fails to) in its own time."""
     gateway = {"opengateway": {"models": [{"id": MODEL, "label": MODEL}]}}
     (data / "provider.json").write_text(json.dumps(gateway))
     # A store with no session is ignored, so it holds one empty chat.
-    chat = {"id": "s1", "title": "New session", "badge": "A", "messages": []}
+    chat = {"id": "s1", "title": "New session", "badge": "A", "messages": list(messages)}
     store = {"version": 4, "sessions": [chat], "provider": "opengateway", "model": MODEL}
     (data / "sessions.json").write_text(json.dumps(store))
 
@@ -171,18 +226,21 @@ def wait_for_load(limit, seconds):
         time.sleep(10)
 
 
-def run_once(binary, url, out, index, extra_env):
+def run_once(binary, url, out, index, extra_env, kind="base"):
     """One launch of the app through the scenario; returns its report and what surrounded it."""
     base = Path(tempfile.mkdtemp(prefix="lumen-frames-"))
     try:
         home, data, workspace = base / "home", base / "data", base / "workspace"
         home.mkdir()
         data.mkdir()
-        write_workspace(workspace)
+        if kind == "source-control":
+            write_repository(workspace)
+        else:
+            write_workspace(workspace)
         (data / "onboarding.json").write_text('{"seen":true}')
-        choose_model(data)
+        choose_model(data, long_chat() if kind == "long-chat" else ())
         script = base / "script.json"
-        script.write_text(json.dumps(scenario()))
+        script.write_text(json.dumps(SCENARIOS[kind]()))
         stats = out / f"run-{index}"
         env = {
             "HOME": str(home),
@@ -227,6 +285,13 @@ def run_once(binary, url, out, index, extra_env):
         shutil.rmtree(base, ignore_errors=True)
 
 
+SCENARIOS = {
+    "base": scenario,
+    "long-chat": long_chat_scenario,
+    "source-control": source_control_scenario,
+}
+
+
 def heaviest(run):
     return max(run["load_before"], run["load_after"])
 
@@ -241,7 +306,7 @@ def one_round(args, binary, url, out, index, configs):
         for name in order:
             folder = out / name if len(configs) > 1 else out
             folder.mkdir(parents=True, exist_ok=True)
-            runs[name] = run = run_once(binary, url, folder, index, configs[name])
+            runs[name] = run = run_once(binary, url, folder, index, configs[name], args.set)
             print(
                 f"run {index}/{args.runs} {name}: "
                 f"load {run['load_before']:.1f} -> {run['load_after']:.1f}",
@@ -352,6 +417,7 @@ def build():
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--binary", type=Path, help="a built release app (default: build one)")
+    parser.add_argument("--set", choices=SCENARIOS, default="base", help="which scenarios")
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--out", type=Path, help="where the reports go (default: a new folder)")
     parser.add_argument("--max-load", type=float, default=8.0)
