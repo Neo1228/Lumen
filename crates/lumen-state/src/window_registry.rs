@@ -184,20 +184,20 @@ impl State {
 mod tests {
     use super::*;
     use lumen_companion::window_registry::read_registry;
+    use std::cell::{Cell, RefCell};
     use std::collections::HashSet;
-    use std::sync::Mutex;
-    use std::sync::atomic::Ordering;
 
-    static LAUNCHED: Mutex<Vec<Option<PathBuf>>> = Mutex::new(Vec::new());
-    static LAUNCH_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    // One per test: tests run as threads of one process under `cargo test`.
+    thread_local! {
+        static LAUNCHED: RefCell<Vec<Option<PathBuf>>> = const { RefCell::new(Vec::new()) };
+        static LAUNCH_OK: Cell<bool> = const { Cell::new(true) };
+    }
 
     fn record_launch(workspace: Option<&Path>) -> Result<u32, String> {
-        if !LAUNCH_OK.load(Ordering::Relaxed) {
+        if !LAUNCH_OK.get() {
             return Err("spawn refused".into());
         }
-        if let Ok(mut log) = LAUNCHED.lock() {
-            log.push(workspace.map(Path::to_path_buf));
-        }
+        LAUNCHED.with_borrow_mut(|log| log.push(workspace.map(Path::to_path_buf)));
         Ok(4242)
     }
 
@@ -286,18 +286,16 @@ mod tests {
         let mut state = state(&data, &sibling.join(".."));
         state.set_workspace(&first);
         state.ws.windows.set_launcher(record_launch);
-        if let Ok(mut log) = LAUNCHED.lock() {
-            log.clear();
-        }
-        LAUNCH_OK.store(true, Ordering::Relaxed);
+        LAUNCHED.with_borrow_mut(Vec::clear);
+        LAUNCH_OK.set(true);
         state.ws.recent_workspaces = vec![sibling.to_string_lossy().into_owned()];
         state.new_window();
-        let launched = LAUNCHED.lock().map(|log| log.clone()).unwrap_or_default();
+        let launched = LAUNCHED.with_borrow(Clone::clone);
         assert_eq!(launched, vec![Some(sibling)]);
-        LAUNCH_OK.store(false, Ordering::Relaxed);
+        LAUNCH_OK.set(false);
         state.new_window();
         assert!(state.status.text().contains("Could not open a new window"));
-        LAUNCH_OK.store(true, Ordering::Relaxed);
+        LAUNCH_OK.set(true);
     }
 
     #[test]
@@ -307,11 +305,9 @@ mod tests {
         let first = scratch.dir("one");
         let mut state = state(&data, &first);
         state.ws.windows.set_launcher(record_launch);
-        if let Ok(mut log) = LAUNCHED.lock() {
-            log.clear();
-        }
+        LAUNCHED.with_borrow_mut(Vec::clear);
         state.move_workspace_to_new_window();
-        let launched = LAUNCHED.lock().map(|log| log.clone()).unwrap_or_default();
+        let launched = LAUNCHED.with_borrow(Clone::clone);
         assert_eq!(launched, vec![Some(first.clone())]);
         assert!(
             state
