@@ -423,16 +423,18 @@ pub(super) fn frames_sweep(names: &[&str]) -> BTreeSet<String> {
             found.extend(focus_violations(hits, root, focused.as_deref()));
         }
         if !STAYS.contains(&key.as_str()) {
-            // Each key check starts from the dialog as it opens.
-            let mut fresh = scene_runtime(name, &dir);
+            // Each key check starts from the dialog as it opens, on data of its own: a scene
+            // that types a saved command would run it the second time.
+            let dirs: [_; 4] = std::array::from_fn(|_| temp_dir("frames"));
+            let mut fresh = scene_runtime(name, &dirs[0]);
             found.extend(escape_violations(&spec, &mut fresh, &key));
-            let mut fresh = scene_runtime(name, &dir);
+            let mut fresh = scene_runtime(name, &dirs[1]);
             found.extend(trap_violations(&spec, &mut fresh, &key));
-            let mut fresh = scene_runtime(name, &dir);
+            let mut fresh = scene_runtime(name, &dirs[2]);
             if !popover {
                 found.extend(enter_violations(&spec, &mut fresh, &key));
             }
-            let mut home = runtime_for(scene_state(name, &dir), (1512.0, 948.0));
+            let mut home = runtime_for(scene_state(name, &dirs[3]), (1512.0, 948.0));
             found.extend(return_violations(&spec, &mut home, &key, |state| {
                 state.apply_scene(name);
             }));
