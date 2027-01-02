@@ -181,7 +181,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
             row()
                 .heading(1)
                 .label(title.clone())
-                .child(line_label_semibold(&title, FS_TITLE, fg_text()).key("frame.title")),
+                .child(line_label_semibold(&title, FS_TITLE, fg_text()).key("frame.page_title")),
         )
         .child(spacer())
         .then_if(kind == PageKind::Skills, |el| {

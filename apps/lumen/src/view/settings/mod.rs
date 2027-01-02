@@ -58,7 +58,8 @@ use crate::view::settings::nav::{
 };
 use crate::view::settings::rows::{SettingsCols, settings_group_cards};
 use crate::view::theme::{
-    FS_BODY, FS_EMPHASIS, FS_TITLE, LINE_H_BODY, SPACE_3XL, SPACE_XL, edges, fg_text, muted,
+    FS_BODY, FS_EMPHASIS, FS_TITLE, LINE_H_BODY, LINE_H_TITLE, SPACE_3XL, SPACE_XL, edges, fg_text,
+    muted,
 };
 use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, spacer};
 
@@ -263,7 +264,7 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
                 &title,
                 FS_TITLE,
                 fg_text(),
-                PAGE_TITLE_H_PX,
+                LINE_H_TITLE,
             )),
     };
     // Under the title: a 14px muted line, then 24px to the first group. A sub-page has none.

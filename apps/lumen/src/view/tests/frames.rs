@@ -153,8 +153,8 @@ fn page_violations(hits: &[HitTarget], root: usize) -> Vec<String> {
     let panel = &hits[root];
     let mut out = Vec::new();
     let inside: Vec<&HitTarget> = hits.iter().filter(|h| under(hits, h, root)).collect();
-    if !inside.iter().any(|h| key_of(h) == "frame.title") {
-        out.push("no frame.title".to_owned());
+    if !inside.iter().any(|h| key_of(h) == "frame.page_title") {
+        out.push("no frame.page_title".to_owned());
     }
     match inside.iter().find(|h| key_of(h).starts_with("page.close.")) {
         Some(close) => {

@@ -234,18 +234,6 @@ pub(super) fn cleanup_review_panel(
             dim(),
         ))
         .child(spacer())
-        .child(
-            crate::view::widgets::press::Pressable::new(all_key, tr("cleanup.select_all"))
-                .build(
-                    row()
-                        .checked(view.all_selected)
-                        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
-                        .center()
-                        .child(checkbox(view.all_selected, view.total == 0)),
-                    |s: &mut State| s.cleanup_toggle_all(),
-                )
-                .hover_wash(state),
-        )
         .child(fixed_label(&shown, FS_SMALL, muted(), LINE_H_SMALL))
         .child(cleanup_refresh_button(state, view.scanning))
         .child(crate::view::widgets::controls::dialog_close(
@@ -259,6 +247,19 @@ pub(super) fn cleanup_review_panel(
         .padding(Edges::xy(SPACE_XL, SPACE_MD))
         .gap(SPACE_SM)
         .align(Align::Center);
+    // Select all heads the rows' checkboxes.
+    pills = pills.child(
+        crate::view::widgets::press::Pressable::new(all_key, tr("cleanup.select_all"))
+            .build(
+                row()
+                    .checked(view.all_selected)
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
+                    .center()
+                    .child(checkbox(view.all_selected, view.total == 0)),
+                |s: &mut State| s.cleanup_toggle_all(),
+            )
+            .hover_wash(state),
+    );
     for (index, filter) in CleanupFilter::ALL.into_iter().enumerate() {
         pills = pills.child(cleanup_pill(
             state,

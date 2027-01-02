@@ -64,7 +64,7 @@ pub(in crate::view) fn agents_catalog_overlay(
 }
 
 fn catalog_dialog(state: &State, width: f32, height: f32) -> El {
-    let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Workbench.fit(width);
     let panel_h = (height - 48.0).clamp(320.0, PANEL_MAX_H);
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(12.0);

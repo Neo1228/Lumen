@@ -18,8 +18,8 @@ use crate::view::settings::metrics::{
 use crate::view::settings::rows::SettingsCols;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    CONTROL, CONTROL_LARGE, FS_SMALL, FS_TITLE, ICON_MD, RADIUS_MD, SPACE_MD, fg_text, muted,
-    reading_height, reading_line,
+    CONTROL, CONTROL_LARGE, FS_SMALL, FS_TITLE, ICON_MD, LINE_H_TITLE, RADIUS_MD, SPACE_MD,
+    fg_text, muted, reading_height, reading_line,
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
@@ -57,7 +57,7 @@ pub(super) fn sub_title(kp: &str, sub: SettingsSub) -> El {
                     &title,
                     FS_TITLE,
                     fg_text(),
-                    PAGE_TITLE_H_PX,
+                    LINE_H_TITLE,
                 )),
         )
 }
