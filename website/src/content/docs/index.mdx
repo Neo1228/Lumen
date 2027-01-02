@@ -87,7 +87,7 @@ import Shot from '../../components/Shot.astro';
 
 ## Install
 
-Lumen builds from source with Rust 1.100 or newer.
+There is no release yet, so you build Lumen from source with Rust 1.100 or newer.
 
 ```sh
 git clone https://github.com/Neo1228/Lumen.git
@@ -95,12 +95,13 @@ cd Lumen
 cargo run -p lumen
 ```
 
-On first launch a three-step setup asks for a provider, a project folder and a permission. Linux needs a few development packages first; see [Install and build](docs/getting-started/install/).
+On first launch a three-step setup asks for a provider, a project folder and when agents should ask you. Linux needs a few development packages first; see [Install and build](docs/getting-started/install/).
 
 ## Safe by default
 
 - New profiles start with the permission **Ask first**: edits and commands wait for your decision.
 - Workspace hooks and MCP servers do not run until you trust their content.
+- On macOS, and on Linux where `bwrap` works, a new installation runs the shell commands Lumen starts for agents in a [command sandbox](docs/guide/agent-chat/#command-sandbox). Claude Code and Codex CLI run their own commands, outside it.
 - The file viewer, editor and agent tools block `.env`, `.git`, `.ssh`, key files and credential files.
 - Remote and companion servers bind to loopback by default.
 - Telemetry and crash reporting are local-first and opt-in.

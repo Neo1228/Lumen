@@ -3,55 +3,99 @@ title: 설치와 빌드
 description: Lumen을 소스에서 빌드하는 방법
 editUrl: https://github.com/Neo1228/Lumen/edit/main/website/src/content/docs/ko/docs/getting-started/install.mdx
 translationOf: docs/getting-started/install.md
-sourceSha256: e55ca0a1ec59
+sourceSha256: ae67d5402c2a
 sidebar:
   order: 1
 ---
 
-Lumen은 소스에서 빌드합니다. 아직 배포한 릴리스는 없습니다. 바이너리 하나로 데스크톱 앱, 헤드리스 렌더러, CLI를 모두 실행합니다.
+아직 릴리스가 없습니다. 내려받을 파일도, Homebrew cask나 winget 패키지도 없으므로 소스에서 직접 빌드합니다.
 
 ## 요구 사항
 
 | 항목 | 요구 사항 |
 | --- | --- |
-| Rust | `1.100` 이상, edition 2024 (소스 빌드에만 필요) |
-| 플랫폼 | macOS, Linux, Windows (대화형 사용을 검증한 곳은 macOS) |
-| 그래픽 | wgpu를 지원하는 GPU. 헤드리스 스냅샷도 오프스크린 wgpu를 씁니다 |
-| 선택 도구 | `git`, `rg`(ripgrep, 워크스페이스 검색을 빠르게 함), `gh` 또는 `glab`, 언어 서버, 디버그 어댑터, Chrome 또는 Chromium |
+| Rust | 1.100.1. `rust-toolchain.toml`에 고정되어 있고, 첫 빌드 때 [rustup](https://rustup.rs)이 내려받습니다 |
+| Git | 소스를 받고 앱에서 소스 관리를 할 때 씁니다 |
+| 운영체제 | macOS(평소에 쓰는 환경), Linux, Windows. Linux와 Windows의 창은 아직 사람이 직접 확인하지 않았습니다. [지원 플랫폼](../../development/platforms/)(영문)을 보세요 |
+| macOS | Xcode Command Line Tools: `xcode-select --install` |
+| Windows | Visual Studio C++ 빌드 도구 |
+| 그래픽 | wgpu를 지원하는 GPU |
+| 에이전트 | 로그인한 Claude Code나 Codex CLI, API 키, 실행 중인 Ollama 서버 중 하나 |
 
-Linux에서 실행하려면 `.deb`가 선언한 런타임 라이브러리가 필요합니다. AppImage에는 이 라이브러리가 들어 있지 않으므로, 기본 설치 상태의 시스템이라면 Vulkan/EGL/Mesa, X11/XCB/Wayland, xkbcommon, fontconfig, ALSA 라이브러리를 먼저 설치하세요.
-
-소스에서 빌드하는 Linux에는 다음 개발 패키지가 필요합니다.
+Debian이나 Ubuntu에서는 개발 패키지를 먼저 설치하세요.
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y pkg-config libx11-dev libxkbcommon-dev \
-  libwayland-dev libxcb1-dev libasound2-dev
+sudo apt-get install -y pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev \
+  libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
 ```
 
-## 소스에서 빌드
+Linux에서 명령 샌드박스를 쓰려면 `bubblewrap`도 설치하세요.
 
-저장소를 로컬 폴더에 받은 뒤 빌드합니다.
+## 빌드하고 실행하기
+
+1. 소스를 받습니다.
+
+   ```sh
+   git clone https://github.com/Neo1228/Lumen.git
+   cd Lumen
+   ```
+
+2. 빌드합니다.
+
+   ```sh
+   cargo build --release -p lumen
+   ```
+
+3. Lumen을 실행합니다.
+
+   ```sh
+   ./target/release/lumen
+   ```
+
+   Windows에서는 `.\target\release\lumen.exe`를 실행합니다.
+
+이어서 [첫 실행](../first-run/)이나 [튜토리얼](../../guide/first-agent-task/)을 따라 하세요.
+
+## 업데이트
+
+소스에서 빌드한 앱은 스스로 업데이트를 설치하지 않습니다. Lumen을 끝낸 뒤 소스 폴더에서 다음을 실행하세요.
 
 ```sh
-cd lumen
-cargo build -p lumen
+git pull
+cargo build --release -p lumen
 ```
+
+릴리스로 설치한 앱의 업데이트 방식은 [업데이트](../../guide/updates/)(영문)에서 설명합니다.
+
+## 데이터가 저장되는 곳
+
+| 운영체제 | 폴더 |
+| --- | --- |
+| macOS | `~/.lumen` |
+| Linux | `~/.local/share/lumen/lumen` |
+| Windows | `%APPDATA%\lumen\lumen` |
+
+`LUMEN_HOME`이나 `XDG_DATA_HOME`을 지정하면 위치가 바뀝니다. [설정과 데이터 디렉터리](../configuration/)를 보세요.
+
+### 이전 빌드를 쓰던 macOS 사용자
+
+이전 빌드는 데이터를 `~/.hearth/lumen`에 두었습니다. 지금의 Lumen은 이 폴더를 읽지 않습니다. Lumen을 끝내고 폴더를 옮기세요.
+
+```sh
+test ! -e ~/.lumen && mv ~/.hearth/lumen ~/.lumen
+```
+
+`~/.lumen`이 이미 있으면 아무 일도 하지 않습니다. 예전 데이터를 쓰려면 `~/.lumen`의 이름을 먼저 바꾸세요.
+
+## 빌드 명령
 
 | 작업 | 명령 |
 | --- | --- |
 | 디버그 빌드 | `cargo build -p lumen` |
-| 릴리스 빌드 | `cargo build -p lumen --release` |
-| 데스크톱 앱 실행 | `cargo run -p lumen` |
+| 디버그 빌드 실행 | `cargo run -p lumen` |
 | CLI 도움말 | `cargo run -p lumen -- help` |
 | 전체 테스트 | `cargo test --workspace` |
-
-프로젝트의 `.local/` 도구 모음과 오프라인 캐시가 있으면 오프라인으로 빌드할 수 있습니다.
-
-```sh
-CARGO_HOME="$PWD/.local/cargo" PATH="$PWD/.local/cargo/bin:$PWD/.local/toolchain/bin:$PATH" \
-  cargo build --offline -p lumen
-```
 
 ## 선택 도구
 
