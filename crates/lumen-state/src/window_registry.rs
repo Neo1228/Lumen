@@ -328,4 +328,48 @@ mod tests {
         // The released workspace is immediately free for the moved window.
         assert!(workspace_owner(&data, &first).is_none());
     }
+
+    #[test]
+    fn a_move_whose_close_is_cancelled_keeps_the_window_live_and_focusable() {
+        let scratch = Scratch::new("vetoed-move");
+        let data = scratch.dir("data");
+        let workspace = scratch.dir("one");
+        let mut window = state(&data, &workspace);
+        window.ws.windows.set_launcher(record_launch);
+        window
+            .chat
+            .turn
+            .queue
+            .push_back(crate::chat::PendingPrompt {
+                text: "keeps the window busy".to_owned(),
+                workspace: None,
+                session: None,
+                remote: None,
+                notes: Vec::new(),
+                held: true,
+                terminal: None,
+                model: None,
+            });
+        let id = window.current_window_id().unwrap_or_default();
+        window.move_workspace_to_new_window();
+        assert_eq!(
+            window.take_window_command(),
+            Some(lumen_input::WindowCommand::Close)
+        );
+        assert!(!window.allow_close(), "the close asks first");
+        // While it asks, the window still counts for the update installer and image pruning.
+        let live = live_windows(&data);
+        assert!(live.iter().any(|entry| entry.id == id), "{live:?}");
+        window.confirm_cancel();
+        window.ws.windows.last_poll = None;
+        window.windows_tick();
+        let live = live_windows(&data);
+        assert!(
+            live.iter()
+                .any(|entry| entry.id == id && entry.workspace == workspace_key(&workspace)),
+            "{live:?}"
+        );
+        let rows = window.window_menu_items();
+        assert!(rows.iter().any(|row| row.label.contains("one")), "{rows:?}");
+    }
 }
