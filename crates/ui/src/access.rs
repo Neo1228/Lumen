@@ -71,6 +71,9 @@ pub struct AccessInfo {
     pub multiline: bool,
     /// Heading level (1 is the top level) of an element with role `heading`.
     pub heading_level: Option<u8>,
+    /// Where keyboard focus starts when the dialog holding this element opens
+    /// and the dialog has no text field: the safe action, never a destructive one.
+    pub initial_focus: bool,
     /// Whether this dialog blocks interaction with the surfaces behind it (ARIA `aria-modal`).
     pub modal: bool,
     /// Selected state of a tab, option or row (ARIA `aria-selected`); not a toggle.
@@ -94,6 +97,13 @@ pub struct AccessInfo {
 }
 
 impl AccessInfo {
+    /// Take the keyboard focus when the surrounding dialog opens.
+    #[must_use]
+    pub const fn with_initial_focus(mut self) -> Self {
+        self.initial_focus = true;
+        self
+    }
+
     /// Offer assistive technology page-up and page-down on an element the app scrolls.
     #[must_use]
     pub const fn with_paged_scroll(mut self) -> Self {

@@ -15,6 +15,7 @@ pub(super) fn title_row(inner: f32) -> El {
         .child(
             El::text(title, FS_TITLE, fg_text())
                 .semibold()
+                .key("frame.title")
                 .size(Size::Fixed(title_w), Size::Fixed(TITLE_ROW_H)),
         )
 }

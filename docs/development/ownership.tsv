@@ -44,6 +44,7 @@ Core	apps/lumen/src/main.rs
 Core	apps/lumen/src/view/mod.rs
 Core	apps/lumen/src/view/prelude.rs
 Core	apps/lumen/src/view/tests/fit_*
+Core	apps/lumen/src/view/tests/frames.rs
 Core	apps/lumen/src/view/tests/a11y.rs
 Core	apps/lumen/src/view/tests/mod.rs
 Core	apps/lumen/src/view/tests/placeholders.rs
@@ -99,6 +100,8 @@ Core	crates/lumen-state/src/util.rs
 Core	crates/lumen-state/src/view_jobs.rs
 Core	crates/lumen-state/src/tests/vim_*
 Core	crates/lumen-state/src/tests/save_*
+Core	crates/lumen-state/src/scenes/dialogs.rs
+Core	crates/lumen-state/src/tests/ssh_question.rs
 Core	crates/lumen-state/src/tests/background_tasks.rs
 Core	crates/lumen-state/src/tests/cold_readers.rs
 Core	crates/lumen-state/src/tests/commands.rs

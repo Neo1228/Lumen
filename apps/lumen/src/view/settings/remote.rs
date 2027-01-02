@@ -458,8 +458,8 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     };
     use crate::view::theme::{fg_text, muted};
     let question = state.askpass_prompt()?;
-    let panel_w = 440.0_f32.min(width - 32.0).max(280.0);
-    let inner = panel_w - 2.0 * PAD - 2.0;
+    let panel_w = crate::view::widgets::frame::DialogWidth::Confirm.fit(width);
+    let inner = panel_w - 2.0 * PAD;
     let title = crate::view::i18n::tr("terminal_browser.remote.askpass_title");
     // The whole question shows: a host key prompt ends with the fingerprint to compare.
     let (words, words_h) =
@@ -471,6 +471,7 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
         .child(
             El::text(title.clone(), FS_TITLE, fg_text())
                 .semibold()
+                .key("frame.title")
                 .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(words);
@@ -518,7 +519,6 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
 
 /// Add remote host modal opened by the Add host actions, or the question `ssh` is asking.
 pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: f32) -> Option<El> {
-    use crate::view::theme::fg_text;
     use crate::view::widgets::{dialog_surface, modal_overlay, scrim};
     if let Some(dialog) = askpass_overlay(state, width, height) {
         return Some(dialog);
@@ -531,8 +531,8 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     if !state.pane_prefs().remote_dialog_open {
         return None;
     }
-    let panel_w = 440.0_f32.min(width - 32.0).max(280.0);
-    let panel_h = 532.0_f32.min(height - 32.0).max(220.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Confirm.fit(width);
+    let panel_h = 544.0_f32.min(height - 32.0).max(220.0);
     let x = ((width - panel_w) / 2.0).max(0.0);
     let y = ((height - panel_h) / 2.0).max(0.0);
     let inner_w = panel_w - 2.0 * DIALOG_PAD;
@@ -543,21 +543,13 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         "Add host"
     });
     let submit = tr(if editing { "Save" } else { "Add" });
-    let header = row()
-        .size(Size::Fixed(panel_w), Size::Fixed(52.0))
-        .align(Align::Center)
-        .padding(Edges::xy(DIALOG_PAD, 0.0))
-        .child(
-            El::text(title, FS_TITLE, fg_text())
-                .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
-        )
-        .child(crate::view::widgets::controls::dialog_close(
-            state,
-            "settings.remote.dialog.close",
-            &tr("Close"),
-            |s| s.settings_remote_dialog_close(),
-        ));
+    let close = crate::view::widgets::controls::dialog_close(
+        state,
+        "settings.remote.dialog.close",
+        &tr("Close"),
+        |s| s.settings_remote_dialog_close(),
+    );
+    let header = crate::view::widgets::frame::header(panel_w, &title, close);
     let field_col = |label: &str, field: SettingsField, placeholder: &str, desc: &str| {
         let lines = crate::view::text::wrap_help(desc, FS_CAPTION, inner_w);
         let mut col_el = col()
@@ -627,6 +619,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
             &tr("terminal_browser.ssh.jump_desc"),
         ));
     let footer = row()
+        .key("frame.footer")
         .size(Size::Fixed(panel_w), Size::Fixed(64.0))
         .align(Align::Center)
         .justify(Justify::End)

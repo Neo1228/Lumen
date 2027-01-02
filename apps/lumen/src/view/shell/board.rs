@@ -11,7 +11,7 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_TINT, CONTROL_COMPACT, CONTROL_LARGE, FS_BODY, FS_CAPTION, FS_SMALL,
-    FS_TITLE, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H, SCRIM_ALPHA, SPACE_2XL,
+    FS_TITLE, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, ROW_DETAIL_H, SCRIM_ALPHA, SPACE_3XL,
     TEXT_PAIR_H, cyan, dim, fg_body, fg_text, field_edge, green, muted, over, red, yellow,
 };
 use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant, OVERFLOW_W, row_overflow};
@@ -22,8 +22,7 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 
-const BOARD_W: f32 = 920.0;
-const BOARD_PAD: f32 = SPACE_2XL;
+const BOARD_PAD: f32 = SPACE_3XL;
 const BOARD_GAP: f32 = SPACE_MD;
 const BOARD_ROW_H: f32 = ROW_DETAIL_H;
 const BOARD_TITLE_H: f32 = 48.0;
@@ -255,7 +254,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
 
 pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     let view = state.board_view()?;
-    let panel_w = BOARD_W.min(width - 48.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Workbench.fit(width);
     let inner = panel_w - 2.0 * BOARD_PAD - 2.0;
     let mut blocks: Vec<(El, f32)> = Vec::new();
     let mut heights: Vec<f32> = Vec::new();
@@ -280,7 +279,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
         col()
             .size(Size::Grow(1.0), Size::Fixed(BOARD_TITLE_H))
             .gap(SPACE_XS)
-            .child(line_label_semibold(&tr("board.title"), FS_TITLE, fg_text()))
+            .child(line_label_semibold(&tr("board.title"), FS_TITLE, fg_text()).key("frame.title"))
             .child(fixed_label(&description, FS_BODY, muted(), LINE_H_BODY)),
         BOARD_TITLE_H,
     );
@@ -388,6 +387,12 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                     .child(body),
                 |s: &mut State| s.board_focus_rows(false),
             );
+    // With the prompt taking the keys, the board opens on it: Enter runs, as it is shown.
+    let prompt_field = if prompt_focus {
+        crate::view::widgets::frame::safe_start(prompt_field)
+    } else {
+        prompt_field
+    };
     let has_prompt = !(view.prompt.before.trim().is_empty() && view.prompt.after.trim().is_empty());
     let run_button = Button::new(
         ButtonSpec::new("board.run", &tr("board.run_prompt"))
@@ -424,6 +429,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                     .gap(SPACE_MD)
                     .align(Align::Center)
                     .justify(Justify::End)
+                    .key("board.composer")
                     .child(run_button)
                     .child(close_button),
             )
@@ -431,6 +437,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
         row()
             .size(Size::Grow(1.0), Size::Fixed(prompt_h))
             .gap(SPACE_MD)
+            .key("board.composer")
             .align(Align::Center)
             .child(prompt_label)
             .child(prompt_field)

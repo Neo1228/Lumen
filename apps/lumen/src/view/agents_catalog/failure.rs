@@ -39,7 +39,7 @@ fn action_label(action: &crate::state::AgentFailureAction) -> Option<(&'static s
 
 pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let failure = state.agent_failure()?;
-    let card_w = 560.0_f32.min((width - 32.0).max(280.0));
+    let card_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     let inner_w = (card_w - 32.0).max(100.0);
     let output_count = failure
         .output

@@ -36,7 +36,7 @@ mod quick;
 mod workspace_creating;
 use cleanup::cleanup_dialog;
 use quick::quick_manage_dialog;
-pub(super) use workspace_creating::{NEW_PAD, NEW_W, new_workspace_creating};
+pub(super) use workspace_creating::{NEW_PAD, new_workspace_creating};
 pub(super) const FIELD_H: f32 = CONTROL_LARGE;
 pub(super) const LABEL_H: f32 = LINE_H_SMALL;
 pub(super) const BUTTON_H: f32 = CONTROL_LARGE;
@@ -131,6 +131,7 @@ pub(super) fn title_block(title: &str, description: &str, width: f32) -> (El, f3
             .child(
                 El::text(title, TITLE_FS_PX, fg_text())
                     .semibold()
+                    .key("frame.title")
                     .size(Size::Fixed(title_w), Size::Fixed(TITLE_LINE_H_PX)),
             )
             .child(fixed_label(&description, FS_BODY, muted(), LINE_H_BODY)),
@@ -235,7 +236,11 @@ pub(super) fn labelled_field(
             .size(Size::Grow(1.0), Size::Fixed(LABEL_H + SPACE_XS + height))
             .gap(SPACE_XS)
             .child(fixed_label_medium(label, FS_SMALL, fg_body(), LABEL_H))
-            .child(field),
+            .child(if focused {
+                crate::view::widgets::frame::safe_start(field)
+            } else {
+                field
+            }),
         LABEL_H + SPACE_XS + height,
     )
 }

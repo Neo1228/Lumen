@@ -185,7 +185,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
         return None;
     }
     let kp = "";
-    let panel_w = (width - 64.0).clamp(420.0, 920.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Workbench.fit(width);
     let panel_h = (height - 64.0).clamp(380.0, 700.0);
     let x = ((width - panel_w) / 2.0).max(0.0);
     let y = ((height - panel_h) / 2.0).max(0.0);
@@ -265,16 +265,12 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
     row()
         .size(Size::Fixed(panel_w), Size::Fixed(64.0))
         .align(Align::Center)
-        .padding(Edges {
-            left: 24.0,
-            top: 0.0,
-            right: 18.0,
-            bottom: 0.0,
-        })
+        .padding(crate::view::widgets::frame::header_pad())
         .gap(SPACE_MD)
         .child(
             El::text(tr("settings_a.mcp.add_title"), FS_TITLE, fg_text())
                 .semibold()
+                .key("frame.title")
                 .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child({

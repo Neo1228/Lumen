@@ -771,6 +771,7 @@ impl DialogFooter {
             Size::Fixed(self.width)
         };
         let mut row_el = row()
+            .key("frame.footer")
             .size(width, Size::Fixed(CONTROL_LARGE))
             .gap(SPACE_MD)
             .align(Align::Center)

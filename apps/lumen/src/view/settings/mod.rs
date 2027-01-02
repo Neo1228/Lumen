@@ -58,7 +58,8 @@ use crate::view::settings::nav::{
 };
 use crate::view::settings::rows::{SettingsCols, settings_group_cards};
 use crate::view::theme::{
-    FS_BODY, FS_DISPLAY, FS_EMPHASIS, LINE_H_BODY, SPACE_3XL, SPACE_XL, edges, fg_text, muted,
+    FS_BODY, FS_EMPHASIS, FS_TITLE, LINE_H_BODY, LINE_H_TITLE, SPACE_3XL, SPACE_XL, edges, fg_text,
+    muted,
 };
 use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, spacer};
 
@@ -228,7 +229,11 @@ fn anchor_y(children: &[El], mut y: f32, key: &str) -> Option<f32> {
 
 fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: (f32, f32)) -> El {
     let pane = state.settings_ui().pane();
-    let (mut page, outer_w) = page_column(main_w, height);
+    let (mut page, outer_w) = page_column(
+        main_w,
+        height,
+        crate::view::widgets::frame::PageWidth::Reading,
+    );
     // 720px of content. A group card adds its 1px border and 20px padding on each side. Every pane,
     // Plugins included, keeps the one settings column.
     let outer_w = outer_w.min(720.0);
@@ -254,12 +259,12 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
             .label(title.clone())
             .size(Size::Grow(1.0), Size::Fixed(PAGE_TITLE_H_PX))
             .align(Align::Center)
-            // 24px semibold on a 32px line, then 24px to the first group.
+            // The title size on the title row, then 24px to the first group.
             .child(fixed_label_semibold(
                 &title,
-                FS_DISPLAY,
+                FS_TITLE,
                 fg_text(),
-                PAGE_TITLE_H_PX,
+                LINE_H_TITLE,
             )),
     };
     // Under the title: a 14px muted line, then 24px to the first group. A sub-page has none.

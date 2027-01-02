@@ -145,8 +145,61 @@ impl State {
         false
     }
 
-    /// Keys of the topmost product dialog. True when consumed.
+    /// Keys of the topmost product dialog. True when consumed. A key that moves the dialog's
+    /// choice moves keyboard focus with it, so the button that shows focus is the one Enter
+    /// presses.
     pub fn overlay_modal_key(&mut self, key: &KeyInput) -> bool {
+        let before = self.dialog_choice_key();
+        let consumed = self.route_overlay_key(key);
+        let after = self.dialog_choice_key();
+        if before != after && after.is_some() {
+            self.layout.pending_focus_key = after.map(str::to_owned);
+        }
+        consumed
+    }
+
+    /// The button the open dialog's own choice stands on, where it keeps one.
+    fn dialog_choice_key(&self) -> Option<&'static str> {
+        let dialogs = &self.app.overlay_dialogs;
+        if dialogs.trust.open {
+            return Some(["trust.cancel", "trust.accept"][dialogs.trust.focus.min(1)]);
+        }
+        if let Some(confirm) = dialogs.confirm.as_ref() {
+            return match confirm.focus {
+                ConfirmFocus::Cancel => Some("confirm.cancel"),
+                ConfirmFocus::Confirm => Some("confirm.accept"),
+                ConfirmFocus::Alt => Some("confirm.save_all"),
+                _ => None,
+            };
+        }
+        dialogs.large_paste.open.then(|| {
+            ["paste.save", "paste.cancel", "paste.insert"][dialogs.large_paste.focus.min(2)]
+        })
+    }
+
+    /// Keyboard focus moved to `key` (Tab or a pointer press): the dialog's choice follows.
+    pub(crate) fn dialog_focus_changed(&mut self, key: Option<&str>) {
+        let dialogs = &mut self.app.overlay_dialogs;
+        let choice = |names: &[&str]| names.iter().position(|name| Some(*name) == key);
+        if dialogs.trust.open {
+            if let Some(at) = choice(&["trust.cancel", "trust.accept"]) {
+                dialogs.trust.focus = at;
+            }
+        } else if let Some(confirm) = dialogs.confirm.as_mut() {
+            match key {
+                Some("confirm.cancel") => confirm.focus = ConfirmFocus::Cancel,
+                Some("confirm.accept") => confirm.focus = ConfirmFocus::Confirm,
+                Some("confirm.save_all") => confirm.focus = ConfirmFocus::Alt,
+                _ => {}
+            }
+        } else if dialogs.large_paste.open
+            && let Some(at) = choice(&["paste.save", "paste.cancel", "paste.insert"])
+        {
+            dialogs.large_paste.focus = at;
+        }
+    }
+
+    fn route_overlay_key(&mut self, key: &KeyInput) -> bool {
         if self.app.overlay_dialogs.shortcuts.open {
             return self.shortcuts_sheet_key(key);
         }

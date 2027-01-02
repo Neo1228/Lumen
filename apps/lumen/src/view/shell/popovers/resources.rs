@@ -7,7 +7,7 @@ use crate::view::theme::{
 };
 
 pub(super) fn resources_panel(state: &State, width: f32, height: f32) -> El {
-    const PANEL_W: f32 = 320.0;
+    const PANEL_W: f32 = crate::view::widgets::frame::POPOVER_W;
     let snap = state.status_resources();
     let inner = PANEL_W - 2.0 * PAD;
     let memory = format!("{:.1} MB", snap.rss_kib as f64 / 1024.0);

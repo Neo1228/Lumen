@@ -10,7 +10,7 @@ use crate::view::widgets::inline_empty;
 use crate::view::widgets::line_label_medium;
 
 pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
-    const PANEL_W: f32 = 300.0;
+    const PANEL_W: f32 = crate::view::widgets::frame::POPOVER_W;
     if let Some(form) = state.ssh_add_form() {
         return crate::view::shell::ssh_dialog::overlay(state, form, width, height);
     }

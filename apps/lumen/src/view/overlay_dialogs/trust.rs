@@ -118,8 +118,8 @@ pub(super) fn trust_overlay(
     width: f32,
     height: f32,
 ) -> El {
-    let panel_w = (width - 48.0).clamp(360.0, 600.0);
-    let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
+    let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
+    let inner_w = panel_w - 2.0 * PANEL_PAD;
     let granting = trust_state.needs_grant();
     let label = if granting {
         tr("overlay.trust.title")

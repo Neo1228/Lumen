@@ -42,6 +42,7 @@ mod editor_webp;
 mod field_boxes;
 mod fit_audit;
 mod forge;
+mod frames;
 mod geometry;
 mod hidden_text;
 mod inline;

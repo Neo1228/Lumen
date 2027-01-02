@@ -709,7 +709,7 @@ pub(super) fn workspace_details_overlay(
     width: f32,
     height: f32,
 ) -> El {
-    let panel_w = (width - 48.0).clamp(320.0, 640.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Detail.fit(width);
     let pad = SPACE_3XL;
     let inner_w = panel_w - 2.0 * pad;
     let empty = crate::state::WorkspaceDetails::default();
@@ -854,6 +854,7 @@ pub(super) fn workspace_details_overlay(
     flow.gap(SPACE_XL);
     flow.add(
         row()
+            .key("frame.footer")
             .size(Size::Fixed(inner_w), Size::Fixed(BUTTON_H))
             .gap(SPACE_MD)
             .child(
@@ -898,9 +899,10 @@ pub(super) fn workspace_details_overlay(
         .padding(Edges::all(pad))
         .child(fitted.panel);
     // `absolute` offsets measure from the content box, 24px inside the panel's corner.
-    panel = panel.child(
-        close_button(state, confirm.focus == ConfirmFocus::Close).absolute(panel_w - 64.0, -16.0),
-    );
+    panel = panel.child(crate::view::widgets::frame::pinned(
+        close_button(state, confirm.focus == ConfirmFocus::Close),
+        panel_w,
+    ));
     if details.emoji_open {
         let left = inner_w - 252.0 + 4.0;
         panel = panel.child(

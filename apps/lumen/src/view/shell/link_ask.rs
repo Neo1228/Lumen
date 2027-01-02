@@ -12,12 +12,10 @@ use crate::view::shell::dialog_kit::{
 use crate::view::text::fit_text;
 use crate::view::theme::FS_SMALL;
 
-const W: f32 = 540.0;
-
 /// The dialog and its scrim.
 pub(in crate::view) fn overlay(state: &State, ask: &LinkAsk, width: f32, height: f32) -> El {
-    let w = W.min(width - 16.0).max(300.0);
-    let inner = w - 2.0 * PAD - 2.0;
+    let w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
+    let inner = w - 2.0 * PAD;
     let title = tr("terminal_browser.link.ask_title");
     let url = fit_text(&ask.url, FS_SMALL, inner, false);
     let (title_el, title_h) = title_block(&title, &url, inner);
@@ -26,7 +24,7 @@ pub(in crate::view) fn overlay(state: &State, ask: &LinkAsk, width: f32, height:
     } else {
         tr("terminal_browser.link.ask_remember")
     };
-    let (remember, remember_h) = footer(
+    let (mut remember, remember_h) = footer(
         vec![button(
             state,
             "link.ask.remember",
@@ -68,6 +66,8 @@ pub(in crate::view) fn overlay(state: &State, ask: &LinkAsk, width: f32, height:
         ],
         inner,
     );
+    // A choice above the answers, not part of the footer.
+    remember.key = None;
     let heights = [title_h, remember_h, buttons_h];
     frame(
         "link.ask.scrim",

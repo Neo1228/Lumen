@@ -317,6 +317,38 @@ impl State {
         if self.frame.context_menu.is_some() || self.browser_page_focused() {
             return true;
         }
+        // The quick command menu reads Enter for its list, also under the question whether to
+        // delete a command: that question's buttons take Enter themselves.
+        if self
+            .composer
+            .fields
+            .kb_focus
+            .as_deref()
+            .is_some_and(|key| key.starts_with("quick.delete."))
+        {
+            return false;
+        }
+        // A focused way out of a dialog takes Enter itself, whatever field also takes text.
+        if self.dialog_open()
+            && self.composer.fields.kb_focus.as_deref().is_some_and(|key| {
+                matches!(
+                    key.rsplit('.').next(),
+                    Some("cancel" | "close" | "close_x" | "dismiss")
+                )
+            })
+        {
+            return false;
+        }
+        // A field the automation editor draws itself types through the app's keys.
+        if self
+            .composer
+            .fields
+            .kb_focus
+            .as_deref()
+            .is_some_and(|key| key.starts_with("automation.field."))
+        {
+            return true;
+        }
         // Confirmations have no text field: Enter and Space press their focused button.
         if self.side_confirm_open() {
             return false;

@@ -44,7 +44,7 @@ impl std::fmt::Debug for AskpassPrompt {
 
 impl AskpassPrompt {
     /// A secret question with a few characters typed, for scenes.
-    pub(super) fn seeded(prompt: &str, reply: Sender<Option<String>>) -> Self {
+    pub(crate) fn seeded(prompt: &str, reply: Sender<Option<String>>) -> Self {
         Self {
             prompt: prompt.to_owned(),
             secret: true,

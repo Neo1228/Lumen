@@ -112,6 +112,7 @@ mod sidebar_drop;
 mod skill_draft;
 mod slash_paths;
 mod split_panes;
+mod ssh_question;
 mod state_ops_off_thread;
 mod status_lint;
 pub(crate) mod support;

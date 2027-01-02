@@ -18,7 +18,7 @@ pub(in super::super) fn new_workspace_dialog(
     width: f32,
     height: f32,
 ) -> El {
-    let panel_w = NEW_W.min(width - 32.0);
+    let panel_w = crate::view::widgets::frame::DialogWidth::Form.fit(width);
     // 24px padding plus the 1px border.
     let inner = panel_w - 2.0 * (NEW_PAD + 1.0);
     if view.creating {
@@ -79,7 +79,10 @@ pub(in super::super) fn new_workspace_dialog(
         panel = panel.child(block);
     }
     // `absolute` offsets measure from the content box, 24px inside the panel's corner.
-    panel = panel.child(close_button(state).absolute(panel_w - 64.0, -12.0));
+    panel = panel.child(crate::view::widgets::frame::pinned(
+        close_button(state),
+        panel_w,
+    ));
     let Fitted {
         panel,
         panel_h,
@@ -242,7 +245,7 @@ fn link_field(
         view.link_status.is_some(),
         |s: &mut State| s.new_workspace_lookup_link(),
     ));
-    let source_y = stack.push(body, FIELD_H);
+    let source_y = stack.push(crate::view::widgets::frame::safe_start(body), FIELD_H);
     fields.push(("newws.link", source_y, 1.0 + 12.0 + 14.0 + 8.0, text_w));
 }
 
@@ -306,7 +309,8 @@ fn name_field(
     ))
     .child(spacer())
     .child(El::icon(SMILE, ICON_MD, muted()));
-    let source_y = stack.push(body, FIELD_H);
+    // The field the dialog opens on.
+    let source_y = stack.push(crate::view::widgets::frame::safe_start(body), FIELD_H);
     fields.push(("newws.name", source_y, 1.0 + 12.0 + 14.0 + 8.0, text_w));
 }
 
@@ -680,6 +684,7 @@ fn footer_row(state: &State, view: &NewWorkspaceView, stack: &mut Stack) {
     let can_create = view.problem.is_none();
     stack.push(
         row()
+            .key("frame.footer")
             .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
             .gap(SPACE_LG)
             .align(Align::Center)
