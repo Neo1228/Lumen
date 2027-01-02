@@ -157,9 +157,14 @@ jobs:
           shared-key: linux-nextest
           save-if: false
       - run: >-
-          cargo test --locked -p lumen-bots -p lumen-common -p lumen-companion -p lumen-core
-          -p lumen-documents -p lumen-editor -p lumen-provider -p lumen-state
-          -p lumen-workspace
+          cargo test --locked --no-fail-fast -p lumen-bots -p lumen-common -p lumen-companion
+          -p lumen-core -p lumen-documents -p lumen-editor -p lumen-provider -p lumen-state
+          -p lumen-workspace -- --skip sandbox::tests::enforced
+      # Confined commands share the user's one sandbox temporary folder, and what stands in it
+      # for a missing file is recorded with each test's own data folder: one test at a time.
+      - if: ${{ !cancelled() }}
+        run: >-
+          cargo test --locked -p lumen-common --lib sandbox::tests::enforced -- --test-threads=1
 
   # Doctests, and the launch smoke: the binary starts and answers without a window.
   linux-smoke:

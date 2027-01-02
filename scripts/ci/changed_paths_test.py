@@ -60,7 +60,7 @@ class Threads(unittest.TestCase):
     def test_the_required_check_waits_for_a_plain_cargo_test(self):
         flow = SCRIPT.parents[2] / ".github/workflows/ci.yml"
         text = flow.read_text(encoding="utf-8")
-        self.assertIn("cargo test --locked -p lumen-bots -p lumen-common", text)
+        self.assertIn("cargo test --locked --no-fail-fast -p lumen-bots -p lumen-common", text)
         self.assertIn("needs: [changes, linux, linux-smoke, linux-threads]", text)
         self.assertIn('for result in "$TESTS" "$SMOKE" "$THREADS"; do', text)
 
