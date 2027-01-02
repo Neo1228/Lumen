@@ -107,6 +107,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and the [architecture overview]
 | [Packaging](development/packaging.md) | Release archives |
 | [Design tokens](development/design-tokens.md) | Colour, type, spacing and motion |
 | [Size scale](design/scale.md) | Text, spacing, radius, icon and control sizes, their sources and the guard |
+| [Page and dialog frames](design/frames.md) | Widths, header, footer, focus and keys of pages and dialogs, their sources and exceptions |
 | [Colour](design/colour.md) | How the palette is derived, and every contrast pair |
 | [Retrospective](development/retrospective.md) | Recurring failures and their guards |
 | [Internationalization](development/i18n.md) | Adding messages, pseudo-localization and right-to-left status |

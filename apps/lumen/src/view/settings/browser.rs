@@ -711,7 +711,7 @@ pub(in crate::view) fn browser_dialog_overlay(
         &tr("Close"),
         width,
         height,
-        140,
+        crate::view::theme::SCRIM_ALPHA,
         |s: &mut State| s.browser_dialog_close(),
     );
     Some(modal_overlay(width, height, scrim, panel))

@@ -274,7 +274,8 @@ fn editor_footer(state: &State, dialog_w: f32, footer_h: f32) -> El {
     let cancel_w = button_width(&cancel, 76.0, dialog_w / 3.0);
     let save_w = button_width(&save, 108.0, dialog_w / 2.0);
     // Padding, the spacer's two gaps and the gap between the buttons.
-    let note_w = (dialog_w - 36.0 - cancel_w - save_w - 32.0).max(80.0);
+    let note_w =
+        (dialog_w - 2.0 * crate::view::theme::SPACE_3XL - cancel_w - save_w - 32.0).max(80.0);
     let (note, _) = wrapped_text(
         &tr("automations.editor.footer_note"),
         FS_SMALL,
